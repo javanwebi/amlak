@@ -5,7 +5,7 @@ import type {
   PropertyFilters,
   PropertyType,
   PublicProperty,
-} from '../types';
+} from '../types.ts';
 import {
   ALL_AMENITIES,
   DEAL_TYPE_LABELS,
@@ -13,7 +13,7 @@ import {
   formatPropertyPrimaryPrice,
   getPrimaryArea,
   toPersianDigits,
-} from './propertyLogic';
+} from './propertyLogic.ts';
 
 export interface AiChatMessage {
   id: string;
@@ -237,3 +237,4 @@ export function sanitizeAiConsultantResponse(
     suggestViewing,
   };
 }
+

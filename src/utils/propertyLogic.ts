@@ -8,7 +8,7 @@ import type {
   PropertyType,
   PublicProperty,
   ViewingStatus,
-} from '../types';
+} from '../types.ts';
 
 export const BRAND_ADVISORS_PUBLIC = [
   {
@@ -840,3 +840,4 @@ export function canComparePricesFairly(properties: PublicProperty[]): boolean {
   const firstRental = isRentalDeal(properties[0].dealType);
   return properties.every((p) => isRentalDeal(p.dealType) === firstRental);
 }
+

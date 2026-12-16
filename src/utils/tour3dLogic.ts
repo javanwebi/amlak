@@ -6,7 +6,7 @@ import type {
   ShotAnalysisResult,
   TourRoomNode,
   TourShotPrompt,
-} from '../types';
+} from '../types.ts';
 
 export interface TourPlanInput {
   propertyType: PropertyType;
@@ -1201,3 +1201,4 @@ export function createSamplePropertyTour3D(property: Pick<
 
   return undefined;
 }
+
