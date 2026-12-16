@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request, Response, NextFunction } from 'express';
 import { Pool, type PoolClient } from 'pg';
+import { supabaseCa } from './supabaseCa.ts';
 import type { JsonDatabaseSchema } from '../src/types.ts';
 
 export const cloudMode = process.env.VERCEL === '1' || process.env.AMLAK_CLOUD === '1';
@@ -16,7 +17,7 @@ function connection() {
   if (process.env.VERCEL_ENV === 'production' && schema !== 'amlak') throw new Error('production database scope mismatch');
   if (process.env.VERCEL_ENV === 'preview' && schema !== 'amlak_preview') throw new Error('preview database scope mismatch');
   if (!process.env.AMLAK_DATABASE_URL || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('server database or session configuration missing');
-  pool ??= new Pool({ connectionString: process.env.AMLAK_DATABASE_URL, ssl: { rejectUnauthorized: true }, max: 2, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000 });
+  pool ??= new Pool({ connectionString: process.env.AMLAK_DATABASE_URL, ssl: { rejectUnauthorized: true, ca: supabaseCa }, max: 2, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000 });
   return { pool, schema };
 }
 const same = (a: unknown,b: unknown) => JSON.stringify(a) === JSON.stringify(b);
