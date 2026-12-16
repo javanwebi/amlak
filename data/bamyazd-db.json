@@ -1,0 +1,1990 @@
+{
+  "meta": {
+    "version": 1,
+    "adminClaimed": false,
+    "updatedAt": "2026-12-16T01:11:53.315Z"
+  },
+  "tables": {
+    "users": [],
+    "advisors": [
+      {
+        "id": "adv-arshia",
+        "fullName": "عرشیا رضایی",
+        "phone": "09136084068",
+        "roleTitle": "مشاور خرید، فروش و سرمایه‌گذاری ملک در یزد",
+        "bio": "همراه شما در ارزیابی، انتخاب و انجام معاملات مطمئن املاک مسکونی و ویلایی در یزد.",
+        "active": true,
+        "createdAt": "2026-01-01T08:00:00.000Z"
+      },
+      {
+        "id": "adv-hamid",
+        "fullName": "حمید طامهری",
+        "phone": "09121380003",
+        "roleTitle": "مشاور املاک مسکونی، تجاری و رهن و اجاره در یزد",
+        "bio": "مشاوره تخصصی در انتخاب واحدهای مسکونی، تجاری و هماهنگی بازدید املاک برگزیده یزد.",
+        "active": true,
+        "createdAt": "2026-01-01T08:00:00.000Z"
+      }
+    ],
+    "neighborhoods": [
+      {
+        "id": "nb-safaeieh",
+        "name": "صفائیه",
+        "district": "منطقه ۱ یزد",
+        "lat": 31.8358,
+        "lng": 54.3746,
+        "active": true
+      },
+      {
+        "id": "nb-golestan",
+        "name": "شهرک گلستان",
+        "district": "منطقه ۱ یزد",
+        "lat": 31.8495,
+        "lng": 54.3552,
+        "active": true
+      },
+      {
+        "id": "nb-bahonar",
+        "name": "بلوار باهنر",
+        "district": "منطقه ۲ یزد",
+        "lat": 31.8781,
+        "lng": 54.3612,
+        "active": true
+      },
+      {
+        "id": "nb-modares",
+        "name": "بلوار مدرس",
+        "district": "منطقه ۲ یزد",
+        "lat": 31.8692,
+        "lng": 54.3951,
+        "active": true
+      },
+      {
+        "id": "nb-imam",
+        "name": "بلوار امام",
+        "district": "منطقه ۲ یزد",
+        "lat": 31.8942,
+        "lng": 54.3675,
+        "active": true
+      },
+      {
+        "id": "nb-jomhouri",
+        "name": "بلوار جمهوری",
+        "district": "منطقه ۳ یزد",
+        "lat": 31.9085,
+        "lng": 54.3351,
+        "active": true
+      },
+      {
+        "id": "nb-azadshahr",
+        "name": "آزادشهر",
+        "district": "منطقه ۳ یزد",
+        "lat": 31.9182,
+        "lng": 54.3118,
+        "active": true
+      },
+      {
+        "id": "nb-kashani",
+        "name": "بلوار کاشانی",
+        "district": "منطقه ۲ یزد",
+        "lat": 31.8832,
+        "lng": 54.3498,
+        "active": true
+      },
+      {
+        "id": "nb-taft",
+        "name": "تفت و باغ‌شهر",
+        "district": "حومه یزد",
+        "lat": 31.7478,
+        "lng": 54.2054,
+        "active": true
+      }
+    ],
+    "owners": [
+      {
+        "id": "own-sample-1",
+        "fullName": "مالک نمونه ۱",
+        "phone": "09130000001",
+        "preferredContact": "call",
+        "notes": "رکورد مالک نمونه جهت نمایش ساختار پرونده مالکین.",
+        "createdAt": "2026-12-09T15:16:12.314Z",
+        "updatedAt": "2026-12-09T15:16:12.314Z"
+      },
+      {
+        "id": "own-sample-2",
+        "fullName": "مالک نمونه ۲",
+        "phone": "09130000002",
+        "preferredContact": "whatsapp",
+        "notes": "رکورد مالک نمونه.",
+        "createdAt": "2026-12-09T15:16:12.314Z",
+        "updatedAt": "2026-12-09T15:16:12.314Z"
+      }
+    ],
+    "properties": [
+      {
+        "id": "prop-101",
+        "trackingCode": "BY-1001",
+        "slug": "modern-apartment-bahonar-140m",
+        "title": "آپارتمان نوساز در بلوار باهنر",
+        "dealType": "sale",
+        "propertyType": "apartment",
+        "status": "published",
+        "featured": true,
+        "featuredOrder": 1,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۲ یزد",
+        "neighborhood": "بلوار باهنر",
+        "exactAddress": "بلوار باهنر، کوچه نسترن (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8781,
+        "lng": 54.3612,
+        "priceTotal": 8700000000,
+        "buildingArea": 140,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "buildYear": 1403,
+        "floor": 3,
+        "totalFloors": 5,
+        "parking": 1,
+        "deedType": "شش‌دانگ تک‌برگ",
+        "amenities": [
+          "parking",
+          "elevator",
+          "storage",
+          "balcony",
+          "central_hvac"
+        ],
+        "description": "واحد ۱۴۰ متری سه‌خوابه نوساز با نمای سنگ تراورتن روشن، نورگیری جنوبی عالی، پلان بدون پرتی و دسترسی آسان به مراکز خرید و مسیرهای اصلی بلوار باهنر.",
+        "images": [
+          {
+            "id": "img-101-1",
+            "url": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+            "alt": "نمای بیرونی آپارتمان نوساز در بلوار باهنر یزد",
+            "isPrimary": true
+          },
+          {
+            "id": "img-101-2",
+            "url": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+            "alt": "نمای محوطه و نورپردازی معماری"
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-1",
+        "ownerName": "مالک نمونه ۱",
+        "ownerPhone": "09130000001",
+        "ownerPreferredContact": "call",
+        "ownerPrivateNotes": "رکورد نمونه اولیه برای نمایش ساختار سامانه.",
+        "advisorId": "adv-arshia",
+        "isSampleData": true,
+        "createdAt": "2026-11-10T09:00:00.000Z",
+        "updatedAt": "2026-11-10T09:00:00.000Z",
+        "publishedAt": "2026-11-10T10:00:00.000Z",
+        "tour3d": {
+          "version": 1,
+          "generatedBy": "curated_sample",
+          "createdAt": "2026-12-12T14:21:08.628Z",
+          "architecturalSummary": "پلان سه‌بعدی واحد ۱۴۰ متری بلوار باهنر با پذیرایی نورگیر جنوبی، آشپزخانه جزیره‌ای، سه اتاق خواب مجزا و تراس دلباز.",
+          "entryRoomId": "room-living",
+          "rooms": [
+            {
+              "id": "room-living",
+              "name": "پذیرایی و نشیمن جنوبی",
+              "kind": "living",
+              "x": 0,
+              "z": 0.5,
+              "width": 6.4,
+              "depth": 4.8,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-kitchen",
+                "room-master",
+                "room-bed-2",
+                "room-bath"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "پذیرایی و نشیمن جنوبی",
+              "aiSummary": "سالن اصلی با نورگیری جنوبی، کف سرامیک روشن و فضای مناسب چیدمان دو دست مبلمان.",
+              "detectedFeatures": [
+                "نورگیری جنوبی",
+                "پلان بدون پرتی",
+                "سقف کناف‌کاری"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-kitchen",
+              "name": "آشپزخانه مدرن",
+              "kind": "kitchen",
+              "x": 5.2,
+              "z": 0.5,
+              "width": 4,
+              "depth": 3.4,
+              "height": 2.85,
+              "wallColor": "#ECEAE4",
+              "floorColor": "#D6CFC4",
+              "connectedTo": [
+                "room-living",
+                "room-balcony"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "آشپزخانه مدرن",
+              "aiSummary": "آشپزخانه متصل به پذیرایی با پیشخوان جزیره و کابینت‌های روشن مینیمال.",
+              "detectedFeatures": [
+                "جزیره مرکزی",
+                "تهویه مستقیم",
+                "کابینت مدرن"
+              ],
+              "cameraYaw": -1.57
+            },
+            {
+              "id": "room-master",
+              "name": "اتاق خواب مستر",
+              "kind": "master_bedroom",
+              "x": -5.3,
+              "z": 0.5,
+              "width": 4.2,
+              "depth": 3.8,
+              "height": 2.85,
+              "wallColor": "#F1E8DC",
+              "floorColor": "#B58D63",
+              "connectedTo": [
+                "room-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "اتاق خواب مستر",
+              "aiSummary": "خواب اصلی دلباز با کمد دیواری سراسری و پنجره رو به نور جنوب.",
+              "detectedFeatures": [
+                "کمد دیواری",
+                "ابعاد استاندارد تخت کینگ"
+              ],
+              "cameraYaw": 1.57
+            },
+            {
+              "id": "room-bed-2",
+              "name": "اتاق خواب دوم",
+              "kind": "bedroom",
+              "x": 0,
+              "z": -3.55,
+              "width": 3.6,
+              "depth": 3.3,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-living"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "اتاق خواب دوم",
+              "aiSummary": "اتاق خواب آرام با نور طبیعی و دسترسی نزدیک به سرویس مرکزی.",
+              "detectedFeatures": [
+                "نور طبیعی",
+                "فضای میز تحریر"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-bath",
+              "name": "سرویس و حمام مرکزی",
+              "kind": "bathroom",
+              "x": 0,
+              "z": 4.05,
+              "width": 2.6,
+              "depth": 2.3,
+              "height": 2.75,
+              "wallColor": "#F4F5F6",
+              "floorColor": "#CFCAC1",
+              "connectedTo": [
+                "room-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "سرویس و حمام مرکزی",
+              "aiSummary": "سرویس بهداشتی با کاشی‌کاری روشن، روشویی سنگی و دوش مجزا.",
+              "detectedFeatures": [
+                "شیرآلات توکار",
+                "تهویه مستقل"
+              ],
+              "cameraYaw": 3.14
+            },
+            {
+              "id": "room-balcony",
+              "name": "تراس قابل چیدمان",
+              "kind": "balcony",
+              "x": 5.3,
+              "z": 3.2,
+              "width": 4.2,
+              "depth": 2,
+              "height": 1.15,
+              "wallColor": "#EFE4D6",
+              "floorColor": "#C69572",
+              "connectedTo": [
+                "room-kitchen"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "تراس قابل چیدمان",
+              "aiSummary": "تراس کاربردی متصل به پذیرایی با چشم‌انداز باز محله باهنر.",
+              "detectedFeatures": [
+                "قابل چیدمان",
+                "چشم‌انداز باز"
+              ],
+              "cameraYaw": -3.1
+            }
+          ]
+        }
+      },
+      {
+        "id": "prop-102",
+        "trackingCode": "BY-1002",
+        "slug": "luxury-villa-golestan-320m",
+        "title": "ویلای مدرن در شهرک گلستان",
+        "dealType": "sale",
+        "propertyType": "villa",
+        "status": "published",
+        "featured": true,
+        "featuredOrder": 2,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۱ یزد",
+        "neighborhood": "شهرک گلستان",
+        "exactAddress": "شهرک گلستان، بلوار گلستان شرقی (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8495,
+        "lng": 54.3552,
+        "priceTotal": 45000000000,
+        "landArea": 450,
+        "buildingArea": 320,
+        "bedrooms": 4,
+        "bathrooms": 4,
+        "buildYear": 1403,
+        "parking": 3,
+        "deedType": "شش‌دانگ تک‌برگ",
+        "amenities": [
+          "pool",
+          "garden",
+          "roof_garden",
+          "smart_home",
+          "central_hvac",
+          "parking",
+          "cctv",
+          "storage"
+        ],
+        "description": "این ویلای مدرن با معماری سنگ و شیشه در شهرک گلستان یزد طراحی شده است. دارای استخر اختصاصی چهارفصل، محوطه‌سازی سبز، نورگیری طبیعی گسترده و سیستم خانه هوشمند.",
+        "images": [
+          {
+            "id": "img-102-1",
+            "url": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+            "alt": "ویلای مدرن در شهرک گلستان یزد با استخر اختصاصی",
+            "isPrimary": true
+          },
+          {
+            "id": "img-102-2",
+            "url": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+            "alt": "نمای غروب ویلای مدرن یزد"
+          },
+          {
+            "id": "img-102-3",
+            "url": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+            "alt": "جزئیات سنگ تراورتن و محوطه"
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-2",
+        "ownerName": "مالک نمونه ۲",
+        "ownerPhone": "09130000002",
+        "ownerPreferredContact": "whatsapp",
+        "ownerPrivateNotes": "بازدید صرفاً با هماهنگی قبلی مشاور.",
+        "advisorId": "adv-arshia",
+        "isSampleData": true,
+        "createdAt": "2026-11-12T09:00:00.000Z",
+        "updatedAt": "2026-11-12T09:00:00.000Z",
+        "publishedAt": "2026-11-12T10:00:00.000Z",
+        "tour3d": {
+          "version": 1,
+          "generatedBy": "curated_sample",
+          "createdAt": "2026-12-12T14:21:08.628Z",
+          "architecturalSummary": "مدل سه‌بعدی ویلای مدرن ۳۲۰ متری شهرک گلستان شامل سالن پذیرایی وسیع، آشپزخانه جزیره‌ای، دو سوئیت خواب، و حیاط با استخر چهارفصل.",
+          "entryRoomId": "room-villa-living",
+          "rooms": [
+            {
+              "id": "room-villa-living",
+              "name": "سالن پذیرایی اصلی",
+              "kind": "living",
+              "x": 0.1,
+              "z": -0.65,
+              "width": 7.2,
+              "depth": 5.4,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-villa-courtyard",
+                "room-villa-kitchen",
+                "room-villa-master",
+                "room-villa-bed-2"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "سالن پذیرایی اصلی",
+              "aiSummary": "سالن پذیرایی دلباز با پنجره‌های قدی مشرف به استخر و محوطه سبز.",
+              "detectedFeatures": [
+                "پنجره قدی",
+                "دید مستقیم استخر",
+                "خانه هوشمند"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-villa-courtyard",
+              "name": "حیاط و استخر چهارفصل",
+              "kind": "courtyard",
+              "x": 0.1,
+              "z": 4.45,
+              "width": 7.2,
+              "depth": 4.8,
+              "height": 1.55,
+              "wallColor": "#EFE4D6",
+              "floorColor": "#C69572",
+              "connectedTo": [
+                "room-villa-living"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "حیاط و استخر چهارفصل",
+              "aiSummary": "محوطه‌سازی سنگ تراورتن، استخر اختصاصی آب‌گرم و فضای نشیمن فضای باز.",
+              "detectedFeatures": [
+                "استخر چهارفصل",
+                "فضای سبز",
+                "نورپردازی شبانه"
+              ],
+              "cameraYaw": 3.14
+            },
+            {
+              "id": "room-villa-kitchen",
+              "name": "آشپزخانه و مطبخ",
+              "kind": "kitchen",
+              "x": 6,
+              "z": -0.65,
+              "width": 4.6,
+              "depth": 3.8,
+              "height": 2.85,
+              "wallColor": "#ECEAE4",
+              "floorColor": "#D6CFC4",
+              "connectedTo": [
+                "room-villa-living",
+                "room-villa-bath"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "آشپزخانه و مطبخ",
+              "aiSummary": "آشپزخانه بزرگ با جزیره سنگی و دسترسی مستقیم به فضای غذاخوری.",
+              "detectedFeatures": [
+                "جزیره سنگی",
+                "مطبخ مجزا",
+                "کابینت مدرن"
+              ],
+              "cameraYaw": -1.57
+            },
+            {
+              "id": "room-villa-master",
+              "name": "سوئیت مستر رویال",
+              "kind": "master_bedroom",
+              "x": -5.9,
+              "z": -0.65,
+              "width": 4.8,
+              "depth": 4.2,
+              "height": 2.85,
+              "wallColor": "#F1E8DC",
+              "floorColor": "#B58D63",
+              "connectedTo": [
+                "room-villa-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "سوئیت مستر رویال",
+              "aiSummary": "خواب مستر وسیع با کلوزت روم و نورگیری طبیعی رو به حیاط.",
+              "detectedFeatures": [
+                "کلوزت روم",
+                "نورگیری دوطرفه"
+              ],
+              "cameraYaw": 1.57
+            },
+            {
+              "id": "room-villa-bed-2",
+              "name": "اتاق خواب مهمان",
+              "kind": "bedroom",
+              "x": 0.1,
+              "z": -5.1,
+              "width": 3.8,
+              "depth": 3.5,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-villa-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "اتاق خواب مهمان",
+              "aiSummary": "اتاق خواب مستقل با فضای آرام و سرویس اختصاصی.",
+              "detectedFeatures": [
+                "خواب مهمان",
+                "کمد دیواری"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-villa-bath",
+              "name": "حمام و سرویس لوکس",
+              "kind": "bathroom",
+              "x": 6,
+              "z": -3.85,
+              "width": 3,
+              "depth": 2.6,
+              "height": 2.75,
+              "wallColor": "#F4F5F6",
+              "floorColor": "#CFCAC1",
+              "connectedTo": [
+                "room-villa-kitchen"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "حمام و سرویس لوکس",
+              "aiSummary": "سرویس مدرن با وان و سنگ اسلب روشن.",
+              "detectedFeatures": [
+                "سنگ اسلب",
+                "تهویه مرکزی"
+              ],
+              "cameraYaw": 0
+            }
+          ]
+        }
+      },
+      {
+        "id": "prop-103",
+        "trackingCode": "BY-1003",
+        "slug": "residential-land-safaeieh-450m",
+        "title": "زمین مسکونی در صفائیه",
+        "dealType": "sale",
+        "propertyType": "land",
+        "status": "published",
+        "featured": true,
+        "featuredOrder": 3,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۱ یزد",
+        "neighborhood": "صفائیه",
+        "exactAddress": "صفائیه، بلوار دانشگاه (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8358,
+        "lng": 54.3746,
+        "priceTotal": 18000000000,
+        "landArea": 450,
+        "frontage": 15,
+        "deedType": "شش‌دانگ تک‌برگ",
+        "amenities": [
+          "commercial_front",
+          "garden"
+        ],
+        "description": "قطعه زمین مسکونی با بر ۱۵ متری و موقعیت ممتاز در بافت نوساز صفائیه، مناسب ساخت ویلای اختصاصی یا آپارتمان کم‌تراکم با معبر عریض و دسترسی کامل به انشعابات.",
+        "images": [
+          {
+            "id": "img-103-1",
+            "url": "/src/assets/images/prop_land_safaeieh_1796828169606.jpg",
+            "alt": "زمین مسکونی محصور شده در صفائیه یزد",
+            "isPrimary": true
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-3",
+        "ownerName": "مالک نمونه ۳",
+        "ownerPhone": "09130000003",
+        "ownerPreferredContact": "both",
+        "ownerPrivateNotes": "امکان مذاکره جزئی در جلسه معامله.",
+        "advisorId": "adv-hamid",
+        "isSampleData": true,
+        "createdAt": "2026-11-14T09:00:00.000Z",
+        "updatedAt": "2026-11-14T09:00:00.000Z",
+        "publishedAt": "2026-11-14T10:00:00.000Z"
+      },
+      {
+        "id": "prop-104",
+        "trackingCode": "BY-1004",
+        "slug": "commercial-shop-modares-120m",
+        "title": "مغازه تجاری در بلوار مدرس",
+        "dealType": "sale",
+        "propertyType": "shop",
+        "status": "published",
+        "featured": true,
+        "featuredOrder": 4,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۲ یزد",
+        "neighborhood": "بلوار مدرس",
+        "exactAddress": "بلوار مدرس، نبش خیابان اصلی (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8692,
+        "lng": 54.3951,
+        "priceTotal": 12000000000,
+        "buildingArea": 120,
+        "buildYear": 1402,
+        "floor": 0,
+        "totalFloors": 4,
+        "frontage": 8,
+        "deedType": "سرقفلی و مالکیت شش‌دانگ",
+        "amenities": [
+          "commercial_front",
+          "central_hvac",
+          "cctv",
+          "storage"
+        ],
+        "description": "واحد تجاری ۱۲۰ متری با ویترین شیشه‌ای تمام‌قد، ارتفاع سقف استاندارد و تابلوخور عالی در محور پرتردد بلوار مدرس؛ مناسب نمایشگاه، کلینیک یا فروشگاه تخصصی.",
+        "images": [
+          {
+            "id": "img-104-1",
+            "url": "/src/assets/images/prop_commercial_modares_1796828166648.jpg",
+            "alt": "مغازه تجاری مدرن در بلوار مدرس یزد",
+            "isPrimary": true
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-4",
+        "ownerName": "مالک نمونه ۴",
+        "ownerPhone": "09130000004",
+        "ownerPreferredContact": "call",
+        "ownerPrivateNotes": "رکورد نمونه برای بخش تجاری.",
+        "advisorId": "adv-hamid",
+        "isSampleData": true,
+        "createdAt": "2026-11-15T09:00:00.000Z",
+        "updatedAt": "2026-11-15T09:00:00.000Z",
+        "publishedAt": "2026-11-15T10:00:00.000Z",
+        "tour3d": {
+          "version": 1,
+          "generatedBy": "curated_sample",
+          "createdAt": "2026-12-12T14:21:08.628Z",
+          "architecturalSummary": "نمای سه‌بعدی واحد تجاری ۱۲۰ متری بلوار مدرس شامل سالن اصلی فروش با بر ۸ متری، ویترین تمام‌قد و بخش اداری/انبار.",
+          "entryRoomId": "room-shop-main",
+          "rooms": [
+            {
+              "id": "room-shop-main",
+              "name": "سالن اصلی تجاری",
+              "kind": "shop_floor",
+              "x": 1.9,
+              "z": -1.3,
+              "width": 7,
+              "depth": 5.4,
+              "height": 3.2,
+              "wallColor": "#ECEAE4",
+              "floorColor": "#D6CFC4",
+              "connectedTo": [
+                "room-shop-facade",
+                "room-shop-office"
+              ],
+              "photoUrl": "/src/assets/images/prop_commercial_modares_1796828166648.jpg",
+              "photoAlt": "سالن اصلی تجاری",
+              "aiSummary": "سالن یک‌تکه بدون ستون مزاحم با ارتفاع سقف استاندارد برای نمایشگاه و فروشگاه.",
+              "detectedFeatures": [
+                "بدون ستون",
+                "نورپردازی ریلی",
+                "تهویه مرکزی"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-shop-facade",
+              "name": "ویترین و بر بلوار مدرس",
+              "kind": "facade",
+              "x": 1.9,
+              "z": 2.7,
+              "width": 7,
+              "depth": 2.6,
+              "height": 1.4,
+              "wallColor": "#EFE4D6",
+              "floorColor": "#C69572",
+              "connectedTo": [
+                "room-shop-main"
+              ],
+              "photoUrl": "/src/assets/images/prop_commercial_modares_1796828166648.jpg",
+              "photoAlt": "ویترین و بر بلوار مدرس",
+              "aiSummary": "بر ۸ متری تمام‌شیشه با دید مستقیم از محور پرتردد بلوار مدرس.",
+              "detectedFeatures": [
+                "بر ۸ متر",
+                "ویترین شیشه‌ای قدی"
+              ],
+              "cameraYaw": 3.14
+            },
+            {
+              "id": "room-shop-office",
+              "name": "دفتر مدیریت و انبار",
+              "kind": "office_room",
+              "x": -3.5,
+              "z": -1.3,
+              "width": 3.8,
+              "depth": 3.2,
+              "height": 2.9,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-shop-main"
+              ],
+              "photoUrl": "/src/assets/images/prop_commercial_modares_1796828166648.jpg",
+              "photoAlt": "دفتر مدیریت و انبار",
+              "aiSummary": "بخش اداری و نگهداری کالا در انتهای سالن تجاری.",
+              "detectedFeatures": [
+                "انبار مجزا",
+                "دوربین مداربسته"
+              ],
+              "cameraYaw": 1.57
+            }
+          ]
+        }
+      },
+      {
+        "id": "prop-105",
+        "trackingCode": "BY-1005",
+        "slug": "luxury-apartment-safaeieh-230m",
+        "title": "آپارتمان لوکس ۲۳۰ متری در صفائیه",
+        "dealType": "sale",
+        "propertyType": "apartment",
+        "status": "published",
+        "featured": false,
+        "featuredOrder": 10,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۱ یزد",
+        "neighborhood": "صفائیه",
+        "exactAddress": "صفائیه، بلوار تیمسار فلاحی (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8394,
+        "lng": 54.3792,
+        "priceTotal": 19500000000,
+        "buildingArea": 230,
+        "bedrooms": 3,
+        "bathrooms": 3,
+        "buildYear": 1404,
+        "floor": 5,
+        "totalFloors": 6,
+        "parking": 2,
+        "deedType": "شش‌دانگ تک‌برگ",
+        "amenities": [
+          "parking",
+          "elevator",
+          "storage",
+          "balcony",
+          "smart_home",
+          "central_hvac",
+          "gym"
+        ],
+        "description": "واحد تک‌واحدی ۲۳۰ متری با تراس قابل چیدمان، دو پارکینگ سندی، لابی مبله و تجهیزات مدرن در یکی از آرام‌ترین خیابان‌های صفائیه یزد.",
+        "images": [
+          {
+            "id": "img-105-1",
+            "url": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+            "alt": "آپارتمان ۲۳۰ متری در صفائیه یزد",
+            "isPrimary": true
+          },
+          {
+            "id": "img-105-2",
+            "url": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+            "alt": "نمای تراس و فضاهای روشن"
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-1",
+        "ownerName": "مالک نمونه ۱",
+        "ownerPhone": "09130000001",
+        "ownerPreferredContact": "call",
+        "ownerPrivateNotes": "",
+        "advisorId": "adv-arshia",
+        "isSampleData": true,
+        "createdAt": "2026-11-20T09:00:00.000Z",
+        "updatedAt": "2026-11-20T09:00:00.000Z",
+        "publishedAt": "2026-11-20T10:00:00.000Z",
+        "tour3d": {
+          "version": 1,
+          "generatedBy": "curated_sample",
+          "createdAt": "2026-12-12T14:21:08.628Z",
+          "architecturalSummary": "نمای سه‌بعدی آپارتمان ۲۳۰ متری صفائیه با سالن تک‌واحدی، آشپزخانه مدرن، اتاق مستر و تراس وسیع.",
+          "entryRoomId": "room-main-living",
+          "rooms": [
+            {
+              "id": "room-main-living",
+              "name": "پذیرایی و نشیمن اصلی",
+              "kind": "living",
+              "x": 0.15,
+              "z": -1.1,
+              "width": 6.8,
+              "depth": 5,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-main-kitchen",
+                "room-main-master",
+                "room-main-outdoor"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "پذیرایی و نشیمن اصلی",
+              "aiSummary": "فضای نشیمن روشن با ابعاد مهندسی و تفکیک عالی فضای خصوصی و عمومی.",
+              "detectedFeatures": [
+                "تک‌واحدی",
+                "نورگیری طبیعی"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-main-kitchen",
+              "name": "آشپزخانه",
+              "kind": "kitchen",
+              "x": 5.65,
+              "z": -1.1,
+              "width": 4.2,
+              "depth": 3.6,
+              "height": 2.85,
+              "wallColor": "#ECEAE4",
+              "floorColor": "#D6CFC4",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "آشپزخانه",
+              "aiSummary": "آشپزخانه جادار با پیشخوان مدرن و نور مناسب.",
+              "detectedFeatures": [
+                "فضای ناهارخوری",
+                "کابینت کامل"
+              ],
+              "cameraYaw": -1.57
+            },
+            {
+              "id": "room-main-master",
+              "name": "اتاق خواب مستر",
+              "kind": "master_bedroom",
+              "x": -5.5,
+              "z": -1.1,
+              "width": 4.5,
+              "depth": 4,
+              "height": 2.85,
+              "wallColor": "#F1E8DC",
+              "floorColor": "#B58D63",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+              "photoAlt": "اتاق خواب مستر",
+              "aiSummary": "اتاق خواب اصلی آرام با نور طبیعی و کمد سراسری.",
+              "detectedFeatures": [
+                "خواب مستر",
+                "کمد جادار"
+              ],
+              "cameraYaw": 1.57
+            },
+            {
+              "id": "room-main-outdoor",
+              "name": "تراس وسیع",
+              "kind": "balcony",
+              "x": 0.15,
+              "z": 2.5,
+              "width": 4.6,
+              "depth": 2.2,
+              "height": 1.15,
+              "wallColor": "#EFE4D6",
+              "floorColor": "#C69572",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "تراس وسیع",
+              "aiSummary": "تراس قابل چیدمان با چشم‌انداز آرام صفائیه.",
+              "detectedFeatures": [
+                "تراس قابل چیدمان"
+              ],
+              "cameraYaw": 3.14
+            }
+          ]
+        }
+      },
+      {
+        "id": "prop-106",
+        "trackingCode": "BY-1006",
+        "slug": "rent-apartment-imam-160m",
+        "title": "آپارتمان نوساز رهن و اجاره در بلوار امام",
+        "dealType": "rent",
+        "propertyType": "apartment",
+        "status": "published",
+        "featured": false,
+        "featuredOrder": 11,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۲ یزد",
+        "neighborhood": "بلوار امام",
+        "exactAddress": "بلوار امام، محدوده میدان ریاضی (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8942,
+        "lng": 54.3675,
+        "deposit": 600000000,
+        "monthlyRent": 18000000,
+        "buildingArea": 160,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "buildYear": 1402,
+        "floor": 2,
+        "totalFloors": 5,
+        "parking": 1,
+        "deedType": "شش‌دانگ",
+        "amenities": [
+          "parking",
+          "elevator",
+          "storage",
+          "balcony",
+          "central_hvac"
+        ],
+        "description": "واحد بسیار تمیز و نورگیر با کابینت‌های مدرن، سیستم سرمایش و گرمایش مرکزی و دسترسی سریع به ایستگاه‌های شهری در محدوده بلوار امام.",
+        "images": [
+          {
+            "id": "img-106-1",
+            "url": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+            "alt": "آپارتمان رهن و اجاره در بلوار امام یزد",
+            "isPrimary": true
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-2",
+        "ownerName": "مالک نمونه ۲",
+        "ownerPhone": "09130000002",
+        "ownerPreferredContact": "call",
+        "ownerPrivateNotes": "قابل تبدیل جزئی در مبلغ رهن.",
+        "advisorId": "adv-hamid",
+        "isSampleData": true,
+        "createdAt": "2026-11-22T09:00:00.000Z",
+        "updatedAt": "2026-11-22T09:00:00.000Z",
+        "publishedAt": "2026-11-22T10:00:00.000Z"
+      },
+      {
+        "id": "prop-107",
+        "trackingCode": "BY-1007",
+        "slug": "full-mortgage-villa-kashani-260m",
+        "title": "خانه ویلایی رهن کامل در بلوار کاشانی",
+        "dealType": "full_mortgage",
+        "propertyType": "house",
+        "status": "published",
+        "featured": false,
+        "featuredOrder": 12,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "منطقه ۲ یزد",
+        "neighborhood": "بلوار کاشانی",
+        "exactAddress": "بلوار کاشانی، کوچه سرو (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.8832,
+        "lng": 54.3498,
+        "deposit": 1500000000,
+        "landArea": 300,
+        "buildingArea": 260,
+        "bedrooms": 3,
+        "bathrooms": 2,
+        "buildYear": 1400,
+        "parking": 2,
+        "deedType": "شش‌دانگ",
+        "amenities": [
+          "parking",
+          "garden",
+          "storage",
+          "guest_suite"
+        ],
+        "description": "خانه ویلایی دلباز با حیاط مشجر، نورگیری دوطرفه و بازسازی کامل؛ آماده تحویل فوری برای سکونت خانواده در محدوده آرام بلوار کاشانی.",
+        "images": [
+          {
+            "id": "img-107-1",
+            "url": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+            "alt": "خانه ویلایی رهن کامل در بلوار کاشانی یزد",
+            "isPrimary": true
+          },
+          {
+            "id": "img-107-2",
+            "url": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+            "alt": "حیاط و نمای مدرن ملک"
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-3",
+        "ownerName": "مالک نمونه ۳",
+        "ownerPhone": "09130000003",
+        "ownerPreferredContact": "whatsapp",
+        "ownerPrivateNotes": "",
+        "advisorId": "adv-arshia",
+        "isSampleData": true,
+        "createdAt": "2026-11-25T09:00:00.000Z",
+        "updatedAt": "2026-11-25T09:00:00.000Z",
+        "publishedAt": "2026-11-25T10:00:00.000Z",
+        "tour3d": {
+          "version": 1,
+          "generatedBy": "curated_sample",
+          "createdAt": "2026-12-12T14:21:08.628Z",
+          "architecturalSummary": "نمای سه‌بعدی خانه ویلایی بلوار کاشانی با سالن پذیرایی دلباز، حیاط مشجر، آشپزخانه روشن و دو اتاق خواب.",
+          "entryRoomId": "room-main-living",
+          "rooms": [
+            {
+              "id": "room-main-living",
+              "name": "پذیرایی و نشیمن اصلی",
+              "kind": "living",
+              "x": 0.15,
+              "z": -2.2,
+              "width": 6.8,
+              "depth": 5,
+              "height": 2.85,
+              "wallColor": "#F3ECE1",
+              "floorColor": "#C8A984",
+              "connectedTo": [
+                "room-main-kitchen",
+                "room-main-master",
+                "room-main-outdoor"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "پذیرایی و نشیمن اصلی",
+              "aiSummary": "فضای نشیمن روشن با ابعاد مهندسی و تفکیک عالی فضای خصوصی و عمومی.",
+              "detectedFeatures": [
+                "تک‌واحدی",
+                "نورگیری طبیعی"
+              ],
+              "cameraYaw": 0
+            },
+            {
+              "id": "room-main-kitchen",
+              "name": "آشپزخانه",
+              "kind": "kitchen",
+              "x": 5.65,
+              "z": -2.2,
+              "width": 4.2,
+              "depth": 3.6,
+              "height": 2.85,
+              "wallColor": "#ECEAE4",
+              "floorColor": "#D6CFC4",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "آشپزخانه",
+              "aiSummary": "آشپزخانه جادار با پیشخوان مدرن و نور مناسب.",
+              "detectedFeatures": [
+                "فضای ناهارخوری",
+                "کابینت کامل"
+              ],
+              "cameraYaw": -1.57
+            },
+            {
+              "id": "room-main-master",
+              "name": "اتاق خواب مستر",
+              "kind": "master_bedroom",
+              "x": -5.5,
+              "z": -2.2,
+              "width": 4.5,
+              "depth": 4,
+              "height": 2.85,
+              "wallColor": "#F1E8DC",
+              "floorColor": "#B58D63",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+              "photoAlt": "اتاق خواب مستر",
+              "aiSummary": "اتاق خواب اصلی آرام با نور طبیعی و کمد سراسری.",
+              "detectedFeatures": [
+                "خواب مستر",
+                "کمد جادار"
+              ],
+              "cameraYaw": 1.57
+            },
+            {
+              "id": "room-main-outdoor",
+              "name": "حیاط مشجر",
+              "kind": "courtyard",
+              "x": 0.15,
+              "z": 2.5,
+              "width": 6.4,
+              "depth": 4.4,
+              "height": 1.55,
+              "wallColor": "#EFE4D6",
+              "floorColor": "#C69572",
+              "connectedTo": [
+                "room-main-living"
+              ],
+              "photoUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+              "photoAlt": "حیاط مشجر",
+              "aiSummary": "حیاط اختصاصی با فضای سبز و نورگیری دوطرفه.",
+              "detectedFeatures": [
+                "حیاط مشجر",
+                "پارکینگ اختصاصی"
+              ],
+              "cameraYaw": 3.14
+            }
+          ]
+        }
+      },
+      {
+        "id": "prop-108",
+        "trackingCode": "BY-1008",
+        "slug": "garden-villa-taft-900m",
+        "title": "باغ‌ویلای چهارفصل در تفت",
+        "dealType": "sale",
+        "propertyType": "garden",
+        "status": "published",
+        "featured": false,
+        "featuredOrder": 13,
+        "province": "یزد",
+        "city": "یزد",
+        "district": "حومه یزد",
+        "neighborhood": "تفت و باغ‌شهر",
+        "exactAddress": "محدوده باغ‌شهر تفت (محفوظ نزد دفتر)",
+        "showExactAddress": false,
+        "lat": 31.7478,
+        "lng": 54.2054,
+        "priceTotal": 15500000000,
+        "landArea": 900,
+        "buildingArea": 180,
+        "bedrooms": 2,
+        "bathrooms": 2,
+        "buildYear": 1401,
+        "parking": 4,
+        "deedType": "سند تک‌برگ مشاع با سهمیه آب",
+        "amenities": [
+          "pool",
+          "garden",
+          "water_well",
+          "parking",
+          "cctv"
+        ],
+        "description": "باغ‌ویلای ۹۰۰ متری با درختان انار و پسته مثمر، بنای ۱۸۰ متری مدرن، استخر آب‌گرم و سهمیه آب قنات در منطقه خوش‌آب‌وهوای تفت.",
+        "images": [
+          {
+            "id": "img-108-1",
+            "url": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+            "alt": "باغ‌ویلای چهارفصل در تفت یزد",
+            "isPrimary": true
+          },
+          {
+            "id": "img-108-2",
+            "url": "/src/assets/images/prop_land_safaeieh_1796828169606.jpg",
+            "alt": "محوطه و درختان باغ"
+          }
+        ],
+        "privateDocuments": [],
+        "ownerId": "own-sample-4",
+        "ownerName": "مالک نمونه ۴",
+        "ownerPhone": "09130000004",
+        "ownerPreferredContact": "both",
+        "ownerPrivateNotes": "",
+        "advisorId": "adv-hamid",
+        "isSampleData": true,
+        "createdAt": "2026-11-28T09:00:00.000Z",
+        "updatedAt": "2026-11-28T09:00:00.000Z",
+        "publishedAt": "2026-11-28T10:00:00.000Z"
+      }
+    ],
+    "favorites": [],
+    "saved_searches": [],
+    "viewing_requests": [],
+    "contact_messages": [],
+    "property_reports": [],
+    "hero_slides": [
+      {
+        "id": "slide-1",
+        "kicker": "مشاور املاک بام یزد",
+        "title": "خرید، فروش و اجاره ملک در یزد",
+        "subtitle": "انتخابی مطمئن برای سرمایه‌گذاری و یافتن خانه ایده‌آل در شهر یزد",
+        "ctaLabel": "مشاهده آگهی‌ها",
+        "ctaPath": "/search",
+        "imageUrl": "/src/assets/images/hero_yazd_villa_1796828166951.jpg",
+        "active": true,
+        "order": 1
+      },
+      {
+        "id": "slide-2",
+        "kicker": "گزینش املاک شاخص",
+        "title": "ویلاها و آپارتمان‌های برگزیده صفائیه و گلستان",
+        "subtitle": "جستجوی دقیق روی نقشه یزد با اطلاعات شفاف و مشاوره مستقیم",
+        "ctaLabel": "جستجو روی نقشه",
+        "ctaPath": "/search?type=villa",
+        "imageUrl": "/src/assets/images/prop_villa_golestan_1796828170281.jpg",
+        "active": true,
+        "order": 2
+      },
+      {
+        "id": "slide-3",
+        "kicker": "ثبت هوشمند ملک",
+        "title": "ملک خود را در چند گام ساده معرفی کنید",
+        "subtitle": "بررسی تخصصی، حفظ محرمانگی اطلاعات مالک و نمایش حرفه‌ای آگهی",
+        "ctaLabel": "ثبت ملک جدید",
+        "ctaPath": "/submit",
+        "imageUrl": "/src/assets/images/prop_apartment_bahonar_1796828164702.jpg",
+        "active": true,
+        "order": 3
+      }
+    ],
+    "audit_logs": [],
+    "user_activities": [],
+    "virtual_tours": [
+      {
+        "id": "vt-prop-101",
+        "propertyId": "prop-101",
+        "agencyId": "agency-bamyazd",
+        "agencyName": "املاک بام یزد",
+        "marketplaceVisible": true,
+        "status": "published",
+        "captureMethod": "panorama_360",
+        "startSceneId": "front_door",
+        "requiredScenes": [
+          "front_door",
+          "entrance_hall"
+        ],
+        "sceneFadeDurationMs": 300,
+        "scenes": [
+          {
+            "id": "front_door",
+            "type": "entrance",
+            "title": "درب ورودی",
+            "panoramaUrl": "/tours/prop-101/front_door/equirect.jpg",
+            "previewUrl": "/tours/prop-101/front_door/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/front_door",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 50,
+            "mapY": 88,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-front-enter",
+                "type": "enter",
+                "label": "ورود به خانه",
+                "yaw": 0,
+                "pitch": -12,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-front-info",
+                "type": "info",
+                "label": "درب ضد سرقت و ورودی اصلی",
+                "yaw": 14,
+                "pitch": 6,
+                "infoText": "پاگرد اختصاصی با درب ضدسرقت مدرن و آیفون تصویری هوشمند"
+              }
+            ]
+          },
+          {
+            "id": "entrance_hall",
+            "type": "hall",
+            "title": "هال ورودی",
+            "panoramaUrl": "/tours/prop-101/entrance_hall/equirect.jpg",
+            "previewUrl": "/tours/prop-101/entrance_hall/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/entrance_hall",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 50,
+            "mapY": 66,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-hall-living",
+                "type": "navigation",
+                "label": "ورود به پذیرایی",
+                "yaw": -22,
+                "pitch": -14,
+                "targetSceneId": "living_room",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hall-hallway",
+                "type": "navigation",
+                "label": "ورود به راهرو اتاق‌ها",
+                "yaw": 52,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hall-front",
+                "type": "navigation",
+                "label": "خروج به درب ورودی",
+                "yaw": 180,
+                "pitch": -12,
+                "targetSceneId": "front_door",
+                "targetYaw": 0,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "living_room",
+            "type": "living",
+            "title": "پذیرایی و نشیمن",
+            "panoramaUrl": "/tours/prop-101/living_room/equirect.jpg",
+            "previewUrl": "/tours/prop-101/living_room/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/living_room",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 24,
+            "mapY": 42,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-living-kitchen",
+                "type": "navigation",
+                "label": "ورود به آشپزخانه",
+                "yaw": 68,
+                "pitch": -14,
+                "targetSceneId": "kitchen",
+                "targetYaw": 30,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-living-hall",
+                "type": "navigation",
+                "label": "بازگشت به هال ورودی",
+                "yaw": 158,
+                "pitch": -14,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": 150,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-living-info",
+                "type": "info",
+                "label": "پنجره‌های قدی و نورگیری جنوبی",
+                "yaw": 0,
+                "pitch": 4,
+                "infoText": "پنجره‌های دوجداره قدی با نورگیری طبیعی در طول روز و سقف کناف با نورپردازی مخفی"
+              }
+            ]
+          },
+          {
+            "id": "kitchen",
+            "type": "kitchen",
+            "title": "آشپزخانه",
+            "panoramaUrl": "/tours/prop-101/kitchen/equirect.jpg",
+            "previewUrl": "/tours/prop-101/kitchen/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/kitchen",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 30,
+            "initialPitch": -4,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 48,
+            "mapY": 22,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-kitchen-living",
+                "type": "navigation",
+                "label": "بازگشت به پذیرایی",
+                "yaw": -112,
+                "pitch": -14,
+                "targetSceneId": "living_room",
+                "targetYaw": -90,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-kitchen-info",
+                "type": "info",
+                "label": "کابینت مدرن و جزیره سنگ",
+                "yaw": 82,
+                "pitch": -2,
+                "infoText": "کابینت‌های مات، نور زیرکابینتی گرم و جزیره مرکزی با سنگ رگه‌دار"
+              }
+            ]
+          },
+          {
+            "id": "hallway",
+            "type": "hallway",
+            "title": "راهرو اتاق‌ها",
+            "panoramaUrl": "/tours/prop-101/hallway/equirect.jpg",
+            "previewUrl": "/tours/prop-101/hallway/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/hallway",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 74,
+            "mapY": 48,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-hallway-bed1",
+                "type": "navigation",
+                "label": "ورود به اتاق خواب مستر",
+                "yaw": -26,
+                "pitch": -14,
+                "targetSceneId": "bedroom_1",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hallway-bath",
+                "type": "navigation",
+                "label": "ورود به سرویس و حمام",
+                "yaw": 42,
+                "pitch": -14,
+                "targetSceneId": "bathroom",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hallway-entrance",
+                "type": "navigation",
+                "label": "بازگشت به هال ورودی",
+                "yaw": 180,
+                "pitch": -14,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": -115,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "bedroom_1",
+            "type": "bedroom",
+            "title": "اتاق خواب مستر",
+            "panoramaUrl": "/tours/prop-101/bedroom_1/equirect.jpg",
+            "previewUrl": "/tours/prop-101/bedroom_1/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/bedroom_1",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 78,
+            "mapY": 22,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-bed1-hallway",
+                "type": "navigation",
+                "label": "بازگشت به راهرو",
+                "yaw": 160,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": 155,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "bathroom",
+            "type": "bathroom",
+            "title": "سرویس بهداشتی و حمام",
+            "panoramaUrl": "/tours/prop-101/bathroom/equirect.jpg",
+            "previewUrl": "/tours/prop-101/bathroom/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-101/bathroom",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -3,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 88,
+            "mapY": 66,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-bath-hallway",
+                "type": "navigation",
+                "label": "بازگشت به راهرو",
+                "yaw": 180,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": -140,
+                "targetPitch": -2
+              }
+            ]
+          }
+        ],
+        "attachedVideos": [],
+        "isSampleTour": true,
+        "createdAt": "2026-12-16T01:11:49.425Z",
+        "updatedAt": "2026-12-16T01:11:49.425Z",
+        "publishedAt": "2026-12-16T01:11:49.425Z"
+      },
+      {
+        "id": "vt-prop-102",
+        "propertyId": "prop-102",
+        "agencyId": "agency-bamyazd",
+        "agencyName": "املاک بام یزد",
+        "marketplaceVisible": true,
+        "status": "published",
+        "captureMethod": "panorama_360",
+        "startSceneId": "front_door",
+        "requiredScenes": [
+          "front_door",
+          "entrance_hall"
+        ],
+        "sceneFadeDurationMs": 300,
+        "scenes": [
+          {
+            "id": "front_door",
+            "type": "entrance",
+            "title": "درب ورودی",
+            "panoramaUrl": "/tours/prop-102/front_door/equirect.jpg",
+            "previewUrl": "/tours/prop-102/front_door/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/front_door",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 50,
+            "mapY": 88,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-front-enter",
+                "type": "enter",
+                "label": "ورود به خانه",
+                "yaw": 0,
+                "pitch": -12,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-front-info",
+                "type": "info",
+                "label": "درب ضد سرقت و ورودی اصلی",
+                "yaw": 14,
+                "pitch": 6,
+                "infoText": "ورودی اختصاصی با درب ضدسرقت تمام‌چوب و قفل هوشمند اثرانگشتی"
+              }
+            ]
+          },
+          {
+            "id": "entrance_hall",
+            "type": "hall",
+            "title": "هال ورودی",
+            "panoramaUrl": "/tours/prop-102/entrance_hall/equirect.jpg",
+            "previewUrl": "/tours/prop-102/entrance_hall/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/entrance_hall",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 50,
+            "mapY": 66,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-hall-living",
+                "type": "navigation",
+                "label": "ورود به پذیرایی",
+                "yaw": -22,
+                "pitch": -14,
+                "targetSceneId": "living_room",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hall-hallway",
+                "type": "navigation",
+                "label": "ورود به راهرو اتاق‌ها",
+                "yaw": 52,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hall-front",
+                "type": "navigation",
+                "label": "خروج به درب ورودی",
+                "yaw": 180,
+                "pitch": -12,
+                "targetSceneId": "front_door",
+                "targetYaw": 0,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "living_room",
+            "type": "living",
+            "title": "پذیرایی و نشیمن",
+            "panoramaUrl": "/tours/prop-102/living_room/equirect.jpg",
+            "previewUrl": "/tours/prop-102/living_room/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/living_room",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 24,
+            "mapY": 42,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-living-kitchen",
+                "type": "navigation",
+                "label": "ورود به آشپزخانه",
+                "yaw": 68,
+                "pitch": -14,
+                "targetSceneId": "kitchen",
+                "targetYaw": 30,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-living-hall",
+                "type": "navigation",
+                "label": "بازگشت به هال ورودی",
+                "yaw": 158,
+                "pitch": -14,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": 150,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-living-info",
+                "type": "info",
+                "label": "پنجره‌های قدی و نورگیری جنوبی",
+                "yaw": 0,
+                "pitch": 4,
+                "infoText": "پنجره‌های دوجداره قدی با نورگیری طبیعی در طول روز و سقف کناف با نورپردازی مخفی"
+              }
+            ]
+          },
+          {
+            "id": "kitchen",
+            "type": "kitchen",
+            "title": "آشپزخانه",
+            "panoramaUrl": "/tours/prop-102/kitchen/equirect.jpg",
+            "previewUrl": "/tours/prop-102/kitchen/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/kitchen",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 30,
+            "initialPitch": -4,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 48,
+            "mapY": 22,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-kitchen-living",
+                "type": "navigation",
+                "label": "بازگشت به پذیرایی",
+                "yaw": -112,
+                "pitch": -14,
+                "targetSceneId": "living_room",
+                "targetYaw": -90,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-kitchen-info",
+                "type": "info",
+                "label": "کابینت مدرن و جزیره سنگ",
+                "yaw": 82,
+                "pitch": -2,
+                "infoText": "کابینت‌های مات، نور زیرکابینتی گرم و جزیره مرکزی با سنگ رگه‌دار"
+              }
+            ]
+          },
+          {
+            "id": "hallway",
+            "type": "hallway",
+            "title": "راهرو اتاق‌ها",
+            "panoramaUrl": "/tours/prop-102/hallway/equirect.jpg",
+            "previewUrl": "/tours/prop-102/hallway/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/hallway",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 74,
+            "mapY": 48,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-hallway-bed1",
+                "type": "navigation",
+                "label": "ورود به اتاق خواب مستر",
+                "yaw": -26,
+                "pitch": -14,
+                "targetSceneId": "bedroom_1",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hallway-bath",
+                "type": "navigation",
+                "label": "ورود به سرویس و حمام",
+                "yaw": 42,
+                "pitch": -14,
+                "targetSceneId": "bathroom",
+                "targetYaw": 0,
+                "targetPitch": -2
+              },
+              {
+                "id": "hs-hallway-entrance",
+                "type": "navigation",
+                "label": "بازگشت به هال ورودی",
+                "yaw": 180,
+                "pitch": -14,
+                "targetSceneId": "entrance_hall",
+                "targetYaw": -115,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "bedroom_1",
+            "type": "bedroom",
+            "title": "اتاق خواب مستر",
+            "panoramaUrl": "/tours/prop-102/bedroom_1/equirect.jpg",
+            "previewUrl": "/tours/prop-102/bedroom_1/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/bedroom_1",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -2,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 78,
+            "mapY": 22,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-bed1-hallway",
+                "type": "navigation",
+                "label": "بازگشت به راهرو",
+                "yaw": 160,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": 155,
+                "targetPitch": -2
+              }
+            ]
+          },
+          {
+            "id": "bathroom",
+            "type": "bathroom",
+            "title": "سرویس بهداشتی و حمام",
+            "panoramaUrl": "/tours/prop-102/bathroom/equirect.jpg",
+            "previewUrl": "/tours/prop-102/bathroom/preview.jpg",
+            "renderMode": "multires",
+            "multiRes": {
+              "basePath": "/tours/prop-102/bathroom",
+              "path": "/%l/%s%y_%x",
+              "fallbackPath": "/fallback/%s",
+              "extension": "jpg",
+              "tileResolution": 512,
+              "maxLevel": 1,
+              "cubeResolution": 512
+            },
+            "initialYaw": 0,
+            "initialPitch": -3,
+            "initialHfov": 98,
+            "minPitch": -85,
+            "maxPitch": 85,
+            "minHfov": 52,
+            "maxHfov": 118,
+            "mapX": 88,
+            "mapY": 66,
+            "sourceWidth": 1536,
+            "sourceHeight": 768,
+            "processingStatus": "ready",
+            "hotspots": [
+              {
+                "id": "hs-bath-hallway",
+                "type": "navigation",
+                "label": "بازگشت به راهرو",
+                "yaw": 180,
+                "pitch": -14,
+                "targetSceneId": "hallway",
+                "targetYaw": -140,
+                "targetPitch": -2
+              }
+            ]
+          }
+        ],
+        "attachedVideos": [],
+        "isSampleTour": true,
+        "createdAt": "2026-12-16T01:11:53.315Z",
+        "updatedAt": "2026-12-16T01:11:53.315Z",
+        "publishedAt": "2026-12-16T01:11:53.315Z"
+      }
+    ]
+  },
+  "virtual_tours": []
+}

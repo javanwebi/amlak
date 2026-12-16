@@ -1,0 +1,6 @@
+{
+  "name": "املاک بام یزد | BAM YAZD REAL ESTATE",
+  "description": "پلتفرم تخصصی خرید، فروش، رهن و اجاره ملک در شهر یزد با جستجوی پیشرفته روی نقشه، ثبت هوشمند ملک و پنل مدیریت یکپارچه.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
