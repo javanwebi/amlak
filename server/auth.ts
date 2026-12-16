@@ -1,3 +1,4 @@
+import {getCloudContext} from './cloudPersistence.ts';
 import crypto from 'node:crypto';
 import type { PublicUser, UserRecord, UserRole } from '../src/types.ts';
 
@@ -15,6 +16,7 @@ interface RateLimitBucket {
   resetAt: number;
 }
 const loginRateLimits = new Map<string, RateLimitBucket>();
+const rateLimits = () => getCloudContext()?.limits ?? loginRateLimits;
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -39,7 +41,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export function checkLoginRateLimit(key: string): { allowed: boolean; retryAfterSec?: number } {
   const now = Date.now();
-  const existing = loginRateLimits.get(key);
+  const existing = rateLimits().get(key);
   if (!existing || existing.resetAt <= now) {
     return { allowed: true };
   }
@@ -51,16 +53,16 @@ export function checkLoginRateLimit(key: string): { allowed: boolean; retryAfter
 
 export function recordFailedLogin(key: string): void {
   const now = Date.now();
-  const existing = loginRateLimits.get(key);
+  const existing = rateLimits().get(key);
   if (!existing || existing.resetAt <= now) {
-    loginRateLimits.set(key, { attempts: 1, resetAt: now + 15 * 60 * 1000 });
+    rateLimits().set(key, { attempts: 1, resetAt: now + 15 * 60 * 1000 });
   } else {
     existing.attempts += 1;
   }
 }
 
 export function clearFailedLogin(key: string): void {
-  loginRateLimits.delete(key);
+  rateLimits().delete(key);
 }
 
 export interface SessionPayload {
@@ -105,7 +107,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
     if (!payload.uid || !payload.jti || !payload.exp) return null;
     if (Date.now() > payload.exp) return null;
-    if (revokedTokenIds.has(payload.jti)) return null;
+    if (getCloudContext()?.revoked.has(payload.jti) || revokedTokenIds.has(payload.jti)) return null;
     return payload;
   } catch {
     return null;
@@ -115,7 +117,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
 export function revokeSessionToken(token: string): void {
   const payload = verifySessionToken(token);
   if (payload?.jti) {
-    revokedTokenIds.add(payload.jti);
+    const ctx=getCloudContext();if(ctx)ctx.revoked.set(payload.jti,payload.exp);else revokedTokenIds.add(payload.jti);
   }
 }
 
@@ -131,3 +133,4 @@ export function toPublicUser(user: UserRecord): PublicUser {
     createdAt: user.createdAt,
   };
 }
+

@@ -148,11 +148,12 @@ export function SubmitPropertyPage() {
 
   const handleFileUpload = async (files: FileList | null, isPrivate = false) => {
     if (!files || files.length === 0) return;
+    if(!user){notify('برای بارگذاری تصویر ابتدا وارد حساب کاربری شوید.','error');navigate('/auth');return;}
     setUploading(true);
     try {
       for (const file of Array.from(files).slice(0, isPrivate ? 3 : 6)) {
-        if (file.size > 5 * 1024 * 1024) {
-          notify(`حجم فایل ${file.name} بیش از ۵ مگابایت است.`, 'error');
+        if (file.size > 3 * 1024 * 1024) {
+          notify(`حجم فایل ${file.name} بیش از ۳ مگابایت است.`, 'error');
           continue;
         }
         const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -209,6 +210,7 @@ export function SubmitPropertyPage() {
 
   const handleFinalSubmit = async () => {
     if (submitting) return;
+    if(!user){notify('برای ثبت ملک ابتدا وارد حساب کاربری شوید.','error');navigate('/auth');return;}
     const allErrors = {
       ...validateSubmissionStep(1, draft),
       ...validateSubmissionStep(2, draft),
@@ -1634,3 +1636,4 @@ export function SubmitPropertyPage() {
     </main>
   );
 }
+

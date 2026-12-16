@@ -1,3 +1,4 @@
+import {cloudMode,getCloudContext} from './cloudPersistence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -519,6 +520,8 @@ function ensureDataDir(): void {
 }
 
 export function loadDb(): JsonDatabaseSchema {
+  const ctx=getCloudContext(); if(ctx) return ctx.db;
+  if(cloudMode) throw new Error('database request scope required');
   if (cachedDb) return cachedDb;
   ensureDataDir();
   if (!fs.existsSync(DB_FILE)) {
@@ -562,6 +565,8 @@ export function loadDb(): JsonDatabaseSchema {
 }
 
 export function saveDb(db: JsonDatabaseSchema): void {
+  const ctx=getCloudContext(); if(ctx){if(!ctx.write) throw new Error('write scope required');db.meta.updatedAt=new Date().toISOString();ctx.db=db;ctx.dirty=true;return;}
+  if(cloudMode) throw new Error('database request scope required');
   ensureDataDir();
   db.meta.updatedAt = new Date().toISOString();
   const tmpFile = `${DB_FILE}.tmp`;
@@ -639,3 +644,4 @@ export async function ensureSampleVirtualTours(): Promise<void> {
     saveDb(db);
   }
 }
+

@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "/api/handler?__amlakPath=:path*"
+    },
+    {
       "source": "/",
       "destination": "/index.html"
     },
@@ -48,5 +52,8 @@
       "source": "/admin/:path*",
       "destination": "/index.html"
     }
+  ],
+  "regions": [
+    "fra1"
   ]
 }

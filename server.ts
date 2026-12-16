@@ -1,3 +1,4 @@
+import {cloudMode,cloudDatabaseMiddleware,writeImage,readImage,ownsImages} from './server/cloudPersistence.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,8 +61,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads', 'public');
 const PRIVATE_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads', 'private');
 
-fs.mkdirSync(PUBLIC_UPLOADS_DIR, { recursive: true });
-fs.mkdirSync(PRIVATE_UPLOADS_DIR, { recursive: true });
+if(!cloudMode){fs.mkdirSync(PUBLIC_UPLOADS_DIR, { recursive: true });fs.mkdirSync(PRIVATE_UPLOADS_DIR, { recursive: true });}
 
 interface AuthedRequest extends Request {
   authUser?: UserRecord;
@@ -169,12 +169,14 @@ const VALID_TYPES: PropertyType[] = [
   'other',
 ];
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '40mb' }));
+  app.use(express.json({ limit: cloudMode ? '4300kb' : '40mb' }));
+  app.use(cloudDatabaseMiddleware);
   app.use(attachAuth);
-  registerVirtualTourRoutes(app);
+  if(!cloudMode) registerVirtualTourRoutes(app);
+  else app.use('/api/tours', (_req,res)=>res.status(503).json({error:'تور مجازی در نسخه ابری هنوز آماده نیست.'}));
 
   // ---------- Public Bootstrap ----------
   app.get('/api/bootstrap', (_req, res) => {
@@ -188,7 +190,7 @@ async function startServer() {
       heroSlides: db.tables.hero_slides
         .filter((s) => s.active)
         .sort((a, b) => a.order - b.order),
-      adminSetupRequired: !envPasscodeConfigured && !hasAdmin,
+      adminSetupRequired: !cloudMode && !envPasscodeConfigured && !hasAdmin,
       adminPasscodeEnabled: envPasscodeConfigured,
     });
   });
@@ -288,6 +290,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/admin-setup', (req, res) => {
+    if(cloudMode){res.status(403).json({error:'راه‌اندازی عمومی مدیر در محیط ابری غیرفعال است.'});return;}
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
     if (envPasscode) {
       res.status(403).json({
@@ -430,7 +433,8 @@ async function startServer() {
   });
 
   // ---------- Uploads (Public property photos + Private owner documents) ----------
-  app.post('/api/uploads', (req: AuthedRequest, res) => {
+  app.post('/api/uploads', async (req: AuthedRequest, res) => {
+    if(cloudMode&&!req.authUser){res.status(401).json({error:'برای بارگذاری تصویر وارد حساب کاربری شوید.'});return;}
     const { dataUrl, fileName, isPrivate } = req.body ?? {};
     if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
       res.status(400).json({ error: 'فرمت تصویر نامعتبر است. فقط JPG، PNG و WebP مجاز هستند.' });
@@ -443,7 +447,7 @@ async function startServer() {
     }
     const base64Part = dataUrl.slice(commaIdx + 1);
     const buf = Buffer.from(base64Part, 'base64');
-    if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
+    if (buf.length === 0 || buf.length > (cloudMode ? 3 : 5) * 1024 * 1024) {
       res.status(400).json({ error: 'حجم تصویر باید کمتر از ۵ مگابایت باشد.' });
       return;
     }
@@ -455,6 +459,12 @@ async function startServer() {
 
     const targetDir = isPrivate ? PRIVATE_UPLOADS_DIR : PUBLIC_UPLOADS_DIR;
     const safeFile = `${crypto.randomUUID()}${detected.ext}`;
+    const uploadId=`up-${crypto.randomUUID()}`;
+    if(cloudMode){
+      try{await writeImage({id:uploadId,key:safeFile,ownerId:req.authUser!.id,private:Boolean(isPrivate),mime:detected.mime,content:buf});}
+      catch(e){res.status(503).json({error:'ذخیره تصویر ناموفق بود. حجم و تعداد فایل‌ها را بررسی کنید.'});return;}
+      res.status(201).json({id:uploadId,url:`/api/uploads/${isPrivate?'private':'public'}/${safeFile}`,name:typeof fileName==='string'?fileName.slice(0,80):safeFile,mime:detected.mime,size:buf.length});return;
+    }
     const targetPath = path.resolve(targetDir, safeFile);
     if (!targetPath.startsWith(targetDir + path.sep)) {
       res.status(400).json({ error: 'مسیر فایل نامعتبر است.' });
@@ -472,8 +482,9 @@ async function startServer() {
     });
   });
 
-  app.get('/api/uploads/public/:filename', (req, res) => {
+  app.get('/api/uploads/public/:filename', async (req, res) => {
     const filename = path.basename(req.params.filename);
+    if(cloudMode){try{const image=await readImage(filename,false);if(!image?.content){res.status(404).json({error:'تصویر یافت نشد.'});return;}res.setHeader('Cache-Control','public, max-age=86400');res.setHeader('X-Content-Type-Options','nosniff');res.type(image.mime_type).send(image.content);}catch{res.status(503).json({error:'خواندن تصویر ناموفق بود.'});}return;}
     const resolved = path.resolve(PUBLIC_UPLOADS_DIR, filename);
     if (!resolved.startsWith(PUBLIC_UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
       res.status(404).json({ error: 'تصویر یافت نشد.' });
@@ -485,8 +496,9 @@ async function startServer() {
   app.get(
     '/api/uploads/private/:filename',
     requireRole(['super_admin', 'listing_manager', 'advisor']),
-    (req, res) => {
+    async (req, res) => {
       const filename = path.basename(req.params.filename);
+      if(cloudMode){try{const image=await readImage(filename,true);if(!image?.content){res.status(404).json({error:'مدرک یافت نشد.'});return;}res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(image.mime_type).send(image.content);}catch{res.status(503).json({error:'خواندن مدرک ناموفق بود.'});}return;}
       const resolved = path.resolve(PRIVATE_UPLOADS_DIR, filename);
       if (!resolved.startsWith(PRIVATE_UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
         res.status(404).json({ error: 'مدرک یافت نشد.' });
@@ -562,7 +574,8 @@ async function startServer() {
   });
 
   // Public / Owner Property Submission -> ALWAYS pending_review (never auto-published)
-  app.post('/api/properties', (req: AuthedRequest, res) => {
+  app.post('/api/properties', async (req: AuthedRequest, res) => {
+    if(cloudMode&&!req.authUser){res.status(401).json({error:'برای ثبت ملک ابتدا وارد حساب کاربری شوید.'});return;}
     const body = req.body ?? {};
     if (!VALID_DEALS.includes(body.dealType) || !VALID_TYPES.includes(body.propertyType)) {
       res.status(400).json({ error: 'نوع ملک یا نوع معامله معتبر نیست.' });
@@ -625,6 +638,7 @@ async function startServer() {
         }))
       : [];
 
+    if(cloudMode){try{if(!await ownsImages(req.authUser!.id,safeImages.map((i:{url:string})=>i.url),false)||!await ownsImages(req.authUser!.id,safeDocs.map((d:{url:string})=>d.url),true)){res.status(400).json({error:'تصاویر و مدارک باید متعلق به حساب شما باشند.'});return;}}catch{res.status(503).json({error:'بررسی تصاویر ناموفق بود.'});return;}}
     const parseOptNum = (v: unknown): number | undefined => {
       if (v === undefined || v === null || v === '') return undefined;
       const n = Number(v);
@@ -1516,6 +1530,7 @@ async function startServer() {
   });
 
   // ---------- Vite Dev Middleware / Production Static ----------
+  if(cloudMode){app.use((_req,res)=>res.status(404).json({error:'مسیر API یافت نشد.'}));return app;}
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -1532,10 +1547,14 @@ async function startServer() {
   }
 
   await ensureSampleVirtualTours();
+  return app;
+}
 
+async function startServer(){const app=await createApp();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`BAM YAZD server listening on http://localhost:${PORT}`);
   });
 }
 
-startServer();
+if(!cloudMode) void startServer();
+

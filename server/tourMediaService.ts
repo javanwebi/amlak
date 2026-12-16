@@ -19,7 +19,7 @@ import {
 } from '../src/tour360/tourGraphLogic.ts';
 
 export const TOURS_STORAGE_ROOT = path.resolve(process.cwd(), 'uploads', 'tours');
-fs.mkdirSync(TOURS_STORAGE_ROOT, { recursive: true });
+if(process.env.VERCEL !== '1' && process.env.AMLAK_CLOUD !== '1') fs.mkdirSync(TOURS_STORAGE_ROOT, { recursive: true });
 
 // In-memory job tracker for background multi-resolution tile pyramid processing
 const processingJobs = new Map<string, TourProcessingJob>();
@@ -1187,3 +1187,4 @@ export function deleteTourSceneAssets(propertyId: string, sceneId: string): void
     // Ignore cleanup errors on already-removed folders
   }
 }
+
