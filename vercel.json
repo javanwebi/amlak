@@ -1,0 +1,52 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "bun run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/search/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/property/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/submit/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/auth/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/favorites/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/compare/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/about/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/contact/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    }
+  ]
+}
