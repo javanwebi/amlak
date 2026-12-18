@@ -4,7 +4,6 @@ import {
   ArrowUpDown,
   Bath,
   BedDouble,
-  Box,
   Building2,
   Calendar,
   Car,
@@ -42,7 +41,6 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PropertyCard } from '../components/PropertyCard';
-import { PropertyTour3DViewer } from '../components/PropertyTour3DViewer';
 import { EmptyState } from '../components/ToastHost';
 import { YazdMap } from '../components/YazdMap';
 import { YazdPageHero } from '../components/YazdPageHero';
@@ -113,7 +111,6 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
-  const [mediaMode, setMediaMode] = useState<'gallery' | 'tour3d'>('gallery');
   const [virtualTourOpen, setVirtualTourOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
@@ -126,7 +123,6 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
     setLoading(true);
     setError(null);
     setActiveImageIdx(0);
-    setMediaMode('gallery');
     setVirtualTourOpen(false);
     setDescExpanded(false);
 
@@ -227,7 +223,6 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
   const isCompared = compareIds.includes(property.id);
   const pricePerSqm = calculatePricePerSqm(property);
   const advisor = property.advisor || BRAND_ADVISORS_PUBLIC[0];
-  const has3DTour = Boolean(property.tour3d && property.tour3d.rooms.length > 0);
   const hasVirtualTour = Boolean(property.hasVirtualTour);
 
   // Top 5 Architectural Spec Tiles (Matches Screenshot 2 exact 5-tile strip!)
@@ -314,34 +309,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT / MAIN COLUMN (8 cols on desktop) */}
           <div className="lg:col-span-8 space-y-4 sm:space-y-5">
-            {/* 2. Hero Media Gallery / Interactive 3D House Tour (Matches Screenshot 2!) */}
-            <section aria-label="تصاویر و تور سه‌بعدی ملک" className="space-y-3">
-              {mediaMode === 'tour3d' && has3DTour && property.tour3d ? (
-                <div className="card-luxury p-3 sm:p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#2C2118]">
-                      <Box className="w-4 h-4 text-[#C69022]" />
-                      <span>
-                        نمای سه‌بعدی خانه ({toPersianDigits(property.tour3d.rooms.length)} فضا)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setMediaMode('gallery')}
-                      className="btn-secondary h-8 px-3.5 text-xs"
-                    >
-                      <Images className="w-3.5 h-3.5 text-[#C69022]" />
-                      <span>بازگشت به گالری عکس</span>
-                    </button>
-                  </div>
-                  <PropertyTour3DViewer tour={property.tour3d} propertyTitle={property.title} />
-                  {property.tour3d.architecturalSummary && (
-                    <p className="text-xs text-[#5A493A] leading-relaxed bg-[#F7EFE6] border border-[#EADBC8] rounded-2xl px-3.5 py-2.5">
-                      {property.tour3d.architecturalSummary}
-                    </p>
-                  )}
-                </div>
-              ) : (
+            {/* 2. Hero Media Gallery & 360° Virtual Walkthrough Trigger (Matches Screenshot 2!) */}
+            <section aria-label="تصاویر و بازدید مجازی ۳۶۰ درجه ملک" className="space-y-3">
                 <div className="relative rounded-[24px] overflow-hidden bg-[#EFE4D6] aspect-[16/10] shadow-[0_14px_34px_-12px_rgba(44,33,24,0.28)] border border-white/60">
                   {activeImg ? (
                     <img
@@ -379,17 +348,6 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       >
                         <DoorOpen className="w-3.5 h-3.5" />
                         <span>بازدید مجازی ۳۶۰°</span>
-                      </button>
-                    )}
-
-                    {has3DTour && (
-                      <button
-                        type="button"
-                        onClick={() => setMediaMode('tour3d')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#241A12]/80 hover:bg-[#241A12] text-[#F6CC56] border border-[#F5C74F]/50 text-xs font-bold backdrop-blur-xs transition-colors"
-                      >
-                        <Box className="w-3.5 h-3.5" />
-                        <span>نمای سه‌بعدی</span>
                       </button>
                     )}
                   </div>
@@ -458,32 +416,17 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                     </div>
                   )}
                 </div>
-              )}
 
               {/* Rounded Horizontal Thumbnail Strip (Matches Screenshot 2 — includes 360° Tour tile!) */}
-              {(images.length > 1 || hasVirtualTour || has3DTour) && (
+              {(images.length > 1 || hasVirtualTour) && (
                 <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
-                  {(hasVirtualTour || has3DTour) && (
+                  {hasVirtualTour && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (hasVirtualTour) {
-                          setVirtualTourOpen(true);
-                        } else {
-                          setMediaMode('tour3d');
-                        }
-                      }}
+                      onClick={() => setVirtualTourOpen(true)}
                       data-testid="open-virtual-tour-thumb-btn"
-                      aria-label={
-                        hasVirtualTour
-                          ? 'ورود به بازدید مجازی ۳۶۰ درجه از درب ورودی'
-                          : 'ورود به تور سه‌بعدی اتاق‌ها'
-                      }
-                      className={`relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 transition-all ${
-                        mediaMode === 'tour3d'
-                          ? 'border-[#DF9E18] ring-2 ring-[#F4C43F]/45'
-                          : 'border-[#ECB122] hover:border-[#C69022]'
-                      }`}
+                      aria-label="ورود به بازدید مجازی ۳۶۰ درجه از درب ورودی"
+                      className="relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 border-[#ECB122] hover:border-[#C69022] transition-all"
                     >
                       {images[0] ? (
                         <img
@@ -510,13 +453,10 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                     <button
                       key={img.id}
                       type="button"
-                      onClick={() => {
-                        setMediaMode('gallery');
-                        setActiveImageIdx(idx);
-                      }}
+                      onClick={() => setActiveImageIdx(idx)}
                       aria-label={`انتخاب تصویر ${toPersianDigits(idx + 1)}`}
                       className={`relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 transition-all ${
-                        mediaMode === 'gallery' && idx === activeImageIdx
+                        idx === activeImageIdx
                           ? 'border-[#DF9E18] ring-2 ring-[#F4C43F]/40'
                           : 'border-transparent opacity-80 hover:opacity-100'
                       }`}
@@ -974,7 +914,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       {virtualTourOpen && property && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-[70] bg-[#F7F2E9] flex items-center justify-center text-sm font-extrabold text-[#2C2118]">
+            <div className="fixed inset-0 z-[90] bg-[#F7F2E9] flex items-center justify-center text-sm font-extrabold text-[#2C2118]">
               در حال بارگذاری بازدید مجازی ۳۶۰ درجه...
             </div>
           }

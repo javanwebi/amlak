@@ -45,9 +45,7 @@ export function PropertyCard({
   const area = getPrimaryArea(property);
   const priceText = formatPropertyPrimaryPrice(property);
   const isNewBuild = Boolean(property.buildYear && property.buildYear >= 1401);
-  const has3DTour = Boolean(
-    property.hasVirtualTour || (property.tour3d && property.tour3d.rooms.length > 0)
-  );
+  const has3DTour = Boolean(property.hasVirtualTour);
 
   const openDetail = () => {
     navigate(`/property/${property.slug || property.id}`);
@@ -232,7 +230,7 @@ export function PropertyCard({
               {has3DTour && (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[#A87314] font-bold">
                   <Box className="w-3 h-3" />
-                  <span>{property.hasVirtualTour ? 'بازدید ۳۶۰°' : 'نمای سه‌بعدی'}</span>
+                  <span>بازدید ۳۶۰°</span>
                 </span>
               )}
             </div>

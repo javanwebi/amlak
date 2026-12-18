@@ -4,7 +4,6 @@ import type {
   PropertyFilters,
   PropertyRecord,
   PropertyStatus,
-  PropertyTour3D,
   PropertyType,
   PublicProperty,
   ViewingStatus,
@@ -432,7 +431,7 @@ export function parseFiltersFromQuery(search: string): PropertyFilters {
 export function sanitizePublicProperty(
   record: PropertyRecord,
   advisor?: AdvisorRecord,
-  virtualTourMeta?: { hasVirtualTour: boolean; sceneCount: number; hasAttachedVideos?: boolean }
+  virtualTourMeta?: { hasVirtualTour: boolean; sceneCount: number }
 ): PublicProperty {
   return {
     id: record.id,
@@ -473,10 +472,8 @@ export function sanitizePublicProperty(
     amenities: record.amenities,
     description: record.description,
     images: record.images,
-    tour3d: record.tour3d,
     hasVirtualTour: virtualTourMeta?.hasVirtualTour ?? false,
     virtualTourSceneCount: virtualTourMeta?.sceneCount ?? 0,
-    hasAttachedVideos: virtualTourMeta?.hasAttachedVideos ?? false,
     advisorId: record.advisorId,
     advisor,
     isSampleData: record.isSampleData,
@@ -764,7 +761,6 @@ export interface SubmissionDraft {
   amenities: string[];
   description: string;
   images: { id: string; url: string; alt: string; isPrimary?: boolean }[];
-  tour3d?: PropertyTour3D;
   privateDocuments: { id: string; name: string; url: string; uploadedAt: string }[];
   ownerName: string;
   ownerPhone: string;

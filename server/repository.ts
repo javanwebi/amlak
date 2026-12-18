@@ -9,8 +9,8 @@ import type {
   PropertyRecord,
   UserActivityRecord,
 } from '../src/types.ts';
-import { createSamplePropertyTour3D } from '../src/utils/tour3dLogic.ts';
-import { buildSampleVirtualTourOnDisk } from './tourMediaService.ts';
+import type { VirtualTourRecord } from '../src/tour360/types.ts';
+import { TOURS_STORAGE_ROOT, isSafeStorageSegment } from './tourMediaService.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'bamyazd-db.json');
@@ -460,10 +460,7 @@ function createDefaultDatabase(): JsonDatabaseSchema {
           updatedAt: now,
         },
       ],
-      properties: SEED_PROPERTIES.map((prop) => ({
-        ...prop,
-        tour3d: prop.tour3d ?? createSamplePropertyTour3D(prop),
-      })),
+      properties: SEED_PROPERTIES,
       favorites: [],
       saved_searches: [],
       viewing_requests: [],
@@ -507,6 +504,8 @@ function createDefaultDatabase(): JsonDatabaseSchema {
       audit_logs: [],
       user_activities: [],
       virtual_tours: [],
+      tour_capture_sessions: [],
+      tour_migration_logs: [],
     },
   };
 }
@@ -537,23 +536,21 @@ export function loadDb(): JsonDatabaseSchema {
       saveDb(cachedDb);
       return cachedDb;
     }
-    // Non-destructive backfill: attach ready-to-explore 3D tours on featured sample properties if missing
-    let backfilled = false;
-    for (const prop of parsed.tables.properties) {
-      if (prop.isSampleData && !prop.tour3d) {
-        const sampleTour = createSamplePropertyTour3D(prop);
-        if (sampleTour) {
-          prop.tour3d = sampleTour;
-          backfilled = true;
-        }
-      }
-    }
+    let initialized = false;
     if (!Array.isArray(parsed.tables.virtual_tours)) {
       parsed.tables.virtual_tours = [];
-      backfilled = true;
+      initialized = true;
+    }
+    if (!Array.isArray(parsed.tables.tour_capture_sessions)) {
+      parsed.tables.tour_capture_sessions = [];
+      initialized = true;
+    }
+    if (!Array.isArray(parsed.tables.tour_migration_logs)) {
+      parsed.tables.tour_migration_logs = [];
+      initialized = true;
     }
     cachedDb = parsed;
-    if (backfilled) {
+    if (initialized) {
       saveDb(cachedDb);
     }
     return cachedDb;
@@ -609,38 +606,107 @@ export function generateTrackingCode(prefix: 'BY' | 'VR'): string {
 }
 
 /**
- * Ensures two isolated demonstration 360° virtual tours (prop-101 & prop-102) exist on disk
- * with real Pannellum multi-resolution tile pyramids starting strictly at front_door -> entrance_hall.
+ * Idempotent startup cleanup migration:
+ * Removes legacy 3D dollhouse `tour3d` blocks and sample/demo tours (`vt-prop-101`, `vt-prop-102`,
+ * or any `isSampleTour: true` record + their disk folders), logging exact deleted IDs & disk paths.
+ * Preserves ALL properties, advisors, users, owners, photos, videos, and descriptions.
  */
-export async function ensureSampleVirtualTours(): Promise<void> {
+export function runLegacyTourCleanupMigration(): void {
   const db = loadDb();
-  if (!Array.isArray(db.tables.virtual_tours)) {
-    db.tables.virtual_tours = [];
-  }
+  if (!Array.isArray(db.tables.virtual_tours)) db.tables.virtual_tours = [];
+  if (!Array.isArray(db.tables.tour_capture_sessions)) db.tables.tour_capture_sessions = [];
+  if (!Array.isArray(db.tables.tour_migration_logs)) db.tables.tour_migration_logs = [];
 
-  const targets: { propertyId: string; variant: 'apartment' | 'villa' }[] = [
-    { propertyId: 'prop-101', variant: 'apartment' },
-    { propertyId: 'prop-102', variant: 'villa' },
-  ];
-
-  let changed = false;
-  for (const target of targets) {
-    const propExists = db.tables.properties.some((p) => p.id === target.propertyId);
-    if (!propExists) continue;
-
-    const existing = db.tables.virtual_tours.find((t) => t.propertyId === target.propertyId);
-    const built = await buildSampleVirtualTourOnDisk(target.propertyId, target.variant);
-
-    if (!existing) {
-      db.tables.virtual_tours.push(built);
-      changed = true;
-    } else if (existing.isSampleTour && existing.scenes.length < 2) {
-      Object.assign(existing, built);
-      changed = true;
+  const clearedPropertyTour3dIds: string[] = [];
+  for (const rawProp of db.tables.properties as (PropertyRecord & { tour3d?: unknown })[]) {
+    if ('tour3d' in rawProp && rawProp.tour3d !== undefined) {
+      delete rawProp.tour3d;
+      clearedPropertyTour3dIds.push(rawProp.id);
     }
   }
 
-  if (changed) {
+  const LEGACY_SAMPLE_IDS = new Set(['vt-prop-101', 'vt-prop-102']);
+  const removedTourIds: string[] = [];
+  const removedDiskPaths: string[] = [];
+  const removedPropertyIds = new Set<string>();
+
+  const keptTours = db.tables.virtual_tours.filter((tour) => {
+    const legacyFlag = Boolean((tour as VirtualTourRecord & { isSampleTour?: boolean }).isSampleTour);
+    const isLegacy = legacyFlag || LEGACY_SAMPLE_IDS.has(tour.id);
+    if (isLegacy) {
+      removedTourIds.push(tour.id);
+      removedPropertyIds.add(tour.propertyId);
+      return false;
+    }
+    return true;
+  });
+
+  if (removedTourIds.length > 0) {
+    db.tables.virtual_tours = keptTours;
+  }
+
+  // Also check if orphaned sample tour directories exist on disk when tour record was already stripped or matched
+  for (const samplePropId of ['prop-101', 'prop-102']) {
+    const hasHandheldTour = db.tables.virtual_tours.some(
+      (t) =>
+        t.propertyId === samplePropId &&
+        !(t as VirtualTourRecord & { isSampleTour?: boolean }).isSampleTour
+    );
+    if (!hasHandheldTour && isSafeStorageSegment(samplePropId)) {
+      const sampleDir = path.resolve(TOURS_STORAGE_ROOT, samplePropId);
+      if (sampleDir.startsWith(TOURS_STORAGE_ROOT + path.sep) && fs.existsSync(sampleDir)) {
+        fs.rmSync(sampleDir, { recursive: true, force: true });
+        removedDiskPaths.push(path.relative(process.cwd(), sampleDir));
+        removedPropertyIds.add(samplePropId);
+      }
+    }
+  }
+
+  for (const propId of removedPropertyIds) {
+    if (isSafeStorageSegment(propId)) {
+      const dir = path.resolve(TOURS_STORAGE_ROOT, propId);
+      if (dir.startsWith(TOURS_STORAGE_ROOT + path.sep) && fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+        const rel = path.relative(process.cwd(), dir);
+        if (!removedDiskPaths.includes(rel)) {
+          removedDiskPaths.push(rel);
+        }
+      }
+    }
+  }
+
+  if (removedPropertyIds.size > 0) {
+    db.tables.tour_capture_sessions = db.tables.tour_capture_sessions.filter(
+      (s) => !removedPropertyIds.has(s.propertyId)
+    );
+  }
+
+  if (
+    clearedPropertyTour3dIds.length > 0 ||
+    removedTourIds.length > 0 ||
+    removedDiskPaths.length > 0
+  ) {
+    const migratedAt = new Date().toISOString();
+    db.tables.tour_migration_logs.unshift({
+      id: `mig-${Date.now().toString(36)}`,
+      migratedAt,
+      deletedLegacyTourIds: removedTourIds,
+      clearedPropertyTour3dIds,
+      deletedDiskPaths: removedDiskPaths,
+      preservedPropertyCount: db.tables.properties.length,
+      preservedUserCount: db.tables.users.length,
+      preservedAdvisorCount: db.tables.advisors.length,
+      note: 'پاکسازی کامل تورهای نمایشی قدیمی و مدل‌های ۳بعدی قبلی بدون حذف آگهی‌ها، تصاویر و مشاوران.',
+    });
+    appendAuditLog(db, {
+      actorUserId: 'system-migration',
+      actorName: 'سیستم مهاجرت بام یزد',
+      actorRole: 'super_admin',
+      action: 'legacy_tours_cleaned',
+      entityType: 'system',
+      entityId: 'tour_migration',
+      summary: `حذف ${removedTourIds.length} تور نمونه، ${clearedPropertyTour3dIds.length} tour3d و ${removedDiskPaths.length} مسیر دیسک قدیمی`,
+    });
     saveDb(db);
   }
 }

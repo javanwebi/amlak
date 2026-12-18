@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Compass,
@@ -50,6 +51,26 @@ export function VirtualTourViewerModal({
   const prefetchedUrlsRef = useRef<Set<string>>(new Set());
   const hasEnteredRef = useRef(false);
   const currentSceneIdRef = useRef<string>(MANDATORY_START_SCENE_ID);
+  const transitionTimerRef = useRef<number | null>(null);
+  const redrawTimersRef = useRef<number[]>([]);
+  const userInteractedRef = useRef(false);
+
+  const triggerTileSettle = useCallback((delays: number[] = [100, 320, 600, 950, 1400]) => {
+    for (const id of redrawTimersRef.current) window.clearTimeout(id);
+    redrawTimersRef.current = delays.map((delay, idx) =>
+      window.setTimeout(() => {
+        if (userInteractedRef.current) return;
+        const inst = viewerRef.current;
+        if (!inst) return;
+        try {
+          const delta = idx % 2 === 0 ? 0.04 : -0.04;
+          inst.setYaw(inst.getYaw() + delta, 150);
+        } catch {
+          // ignore
+        }
+      }, delay)
+    );
+  }, []);
 
   const [tour, setTour] = useState<VirtualTourRecord | null>(initialTour ?? null);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -177,8 +198,18 @@ export function VirtualTourViewerModal({
   );
 
   // Navigate to a target scene while strictly enforcing the front_door -> entrance_hall entry rule
+  // and animating a forward step-in zoom toward the clicked doorway before crossfading scenes.
   const navigateToScene = useCallback(
-    (targetSceneId: string, opts?: { yaw?: number; pitch?: number; pushHistory?: boolean }) => {
+    (
+      targetSceneId: string,
+      opts?: {
+        yaw?: number;
+        pitch?: number;
+        doorwayYaw?: number;
+        doorwayPitch?: number;
+        pushHistory?: boolean;
+      }
+    ) => {
       if (!tour) return;
       const exists = tour.scenes.some((s) => s.id === targetSceneId);
       if (!exists) return;
@@ -197,37 +228,69 @@ export function VirtualTourViewerModal({
       const prevId = currentSceneIdRef.current;
       if (prevId === targetSceneId) return;
 
-      setActiveInfo(null);
-      setSceneLoading(true);
-
-      if (targetSceneId === MANDATORY_INTERIOR_SCENE_ID) {
-        hasEnteredRef.current = true;
-        setHasEnteredHouse(true);
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
       }
 
-      if (opts?.pushHistory !== false && prevId) {
-        setHistoryStack((prev) => [...prev.slice(-18), prevId]);
-      }
+      const executeSwitch = () => {
+        setActiveInfo(null);
+        setSceneLoading(true);
 
-      currentSceneIdRef.current = targetSceneId;
-      setCurrentSceneId(targetSceneId);
-      setVisitedSceneIds((prev) => (prev.includes(targetSceneId) ? prev : [...prev, targetSceneId]));
+        if (targetSceneId === MANDATORY_INTERIOR_SCENE_ID) {
+          hasEnteredRef.current = true;
+          setHasEnteredHouse(true);
+        }
 
-      const targetScene = tour.scenes.find((s) => s.id === targetSceneId);
-      if (viewerRef.current) {
-        viewerRef.current.loadScene(
-          targetSceneId,
-          opts?.pitch ?? targetScene?.initialPitch ?? 0,
-          opts?.yaw ?? targetScene?.initialYaw ?? 0,
-          targetScene?.initialHfov ?? 98
+        if (opts?.pushHistory !== false && prevId) {
+          setHistoryStack((prev) => [...prev.slice(-18), prevId]);
+        }
+
+        currentSceneIdRef.current = targetSceneId;
+        setCurrentSceneId(targetSceneId);
+        setVisitedSceneIds((prev) =>
+          prev.includes(targetSceneId) ? prev : [...prev, targetSceneId]
         );
-        window.setTimeout(() => setSceneLoading(false), 900);
-      } else {
-        // Non-WebGL fallback settles quickly
-        setTimeout(() => setSceneLoading(false), 180);
+
+        const targetScene = tour.scenes.find((s) => s.id === targetSceneId);
+        if (viewerRef.current) {
+          userInteractedRef.current = false;
+          viewerRef.current.loadScene(
+            targetSceneId,
+            opts?.pitch ?? targetScene?.initialPitch ?? 0,
+            opts?.yaw ?? targetScene?.initialYaw ?? 0,
+            targetScene?.initialHfov ?? 98
+          );
+          triggerTileSettle([110, 340, 620, 980, 1450]);
+          window.setTimeout(() => setSceneLoading(false), 650);
+        } else {
+          setTimeout(() => setSceneLoading(false), 180);
+        }
+      };
+
+      const v = viewerRef.current;
+      if (v && (opts?.doorwayYaw !== undefined || opts?.doorwayPitch !== undefined)) {
+        try {
+          const curHfov = v.getHfov?.() ?? 98;
+          v.lookAt(
+            opts.doorwayPitch ?? v.getPitch(),
+            opts.doorwayYaw ?? v.getYaw(),
+            Math.max(46, curHfov - 28),
+            210
+          );
+          transitionTimerRef.current = window.setTimeout(() => {
+            transitionTimerRef.current = null;
+            executeSwitch();
+          }, 200);
+          return;
+        } catch {
+          // fallback to direct switch
+        }
       }
+
+      executeSwitch();
     },
-    [tour]
+    [tour, triggerTileSettle]
   );
 
   const handleGoBackRoom = useCallback(() => {
@@ -246,6 +309,8 @@ export function VirtualTourViewerModal({
     navigateToScene(MANDATORY_INTERIOR_SCENE_ID, {
       yaw: enterHs?.targetYaw,
       pitch: enterHs?.targetPitch,
+      doorwayYaw: enterHs?.yaw,
+      doorwayPitch: enterHs?.pitch,
     });
   }, [tour, navigateToScene]);
 
@@ -284,8 +349,8 @@ export function VirtualTourViewerModal({
 
         const config = buildPannellumTourConfig({
           tour,
-          onNavigate: (targetId, yaw, pitch) => {
-            navigateToScene(targetId, { yaw, pitch });
+          onNavigate: (targetId, yaw, pitch, doorwayYaw, doorwayPitch) => {
+            navigateToScene(targetId, { yaw, pitch, doorwayYaw, doorwayPitch });
           },
           onInfoClick: (hs) => {
             setActiveInfo(hs);
@@ -294,6 +359,7 @@ export function VirtualTourViewerModal({
 
         const instance = pannellum.viewer(containerRef.current, config);
         viewerRef.current = instance;
+        userInteractedRef.current = false;
 
         const clearLoadingTimer = window.setTimeout(() => {
           if (!disposed) {
@@ -302,16 +368,27 @@ export function VirtualTourViewerModal({
           }
         }, 900);
 
+        instance.on('mousedown', () => {
+          userInteractedRef.current = true;
+        });
+        instance.on('touchstart', () => {
+          userInteractedRef.current = true;
+        });
+
+        triggerTileSettle([140, 380, 680, 1050, 1520]);
+
         instance.on('load', () => {
           if (disposed) return;
           window.clearTimeout(clearLoadingTimer);
           setSceneLoading(false);
           const loadedScene = instance.getScene() || currentSceneIdRef.current;
           prefetchImmediateNeighbors(loadedScene);
+          triggerTileSettle([110, 340, 620, 980, 1450]);
         });
 
         instance.on('scenechange', (newSceneId: unknown) => {
           if (disposed || typeof newSceneId !== 'string') return;
+          userInteractedRef.current = false;
           currentSceneIdRef.current = newSceneId;
           setCurrentSceneId(newSceneId);
           if (newSceneId === MANDATORY_INTERIOR_SCENE_ID) {
@@ -319,6 +396,7 @@ export function VirtualTourViewerModal({
             setHasEnteredHouse(true);
           }
           setVisitedSceneIds((prev) => (prev.includes(newSceneId) ? prev : [...prev, newSceneId]));
+          triggerTileSettle([110, 340, 620, 980, 1450]);
         });
 
         instance.on('error', () => {
@@ -337,6 +415,12 @@ export function VirtualTourViewerModal({
 
     return () => {
       disposed = true;
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
+      for (const id of redrawTimersRef.current) window.clearTimeout(id);
+      redrawTimersRef.current = [];
       if (viewerRef.current) {
         try {
           if (viewerRef.current.isOrientationActive?.()) {
@@ -349,7 +433,7 @@ export function VirtualTourViewerModal({
         viewerRef.current = null;
       }
     };
-  }, [tour, navigateToScene, prefetchImmediateNeighbors]);
+  }, [tour, navigateToScene, prefetchImmediateNeighbors, triggerTileSettle]);
 
   const handleZoom = (delta: number) => {
     const v = viewerRef.current;
@@ -426,14 +510,14 @@ export function VirtualTourViewerModal({
 
   const isAtFrontDoor = currentScene?.id === MANDATORY_START_SCENE_ID;
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`بازدید مجازی ۳۶۰ درجه ${propertyTitle}`}
       data-testid="virtual-tour-viewer"
       data-current-scene={currentScene?.id || ''}
-      className="fixed inset-0 z-[70] bg-[#F7F2E9] text-[#55534E] flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 z-[90] bg-[#F7F2E9] text-[#55534E] flex flex-col select-none overflow-hidden"
     >
       {/* Full-Viewport Panorama Canvas Stage */}
       <div className="relative flex-1 w-full h-full bg-[#F7F2E9] overflow-hidden">
@@ -832,4 +916,6 @@ export function VirtualTourViewerModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

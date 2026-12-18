@@ -7,23 +7,20 @@ import type {
   OwnerRecord,
   PropertyRecord,
   PropertyReportRecord,
-  PropertyTour3D,
-  PropertyType,
   PublicProperty,
   PublicUser,
   SavedSearchRecord,
-  ShotAnalysisResult,
-  TourShotPrompt,
   UserActivityRecord,
   UserRole,
   ViewingRequestRecord,
 } from '../types';
 import type { AiConsultantResponse } from '../utils/aiConsultantLogic';
-import type { CapturedRoomInput } from '../utils/tour3dLogic';
 import type {
-  NonInteractiveVideoAsset,
+  CaptureRingType,
+  CapturedFrameMetrics,
+  CapturedFrameRecord,
+  TourCaptureSession,
   TourProcessingJob,
-  TourScene,
   TourSceneType,
   TourValidationResult,
   VirtualTourRecord,
@@ -151,41 +148,6 @@ export const api = {
       body: JSON.stringify({ messages }),
     }),
 
-  planAiTour: (payload: {
-    propertyType: PropertyType;
-    bedrooms?: number;
-    bathrooms?: number;
-    buildingArea?: number;
-    landArea?: number;
-    amenities?: string[];
-    title?: string;
-  }) =>
-    request<{ shots: TourShotPrompt[]; guidanceSummary: string }>('/api/ai/tour/plan', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  analyzeAiTourShot: (payload: {
-    imageDataUrl: string;
-    shot: TourShotPrompt;
-    propertyType: PropertyType;
-  }) =>
-    request<{ analysis: ShotAnalysisResult }>('/api/ai/tour/analyze-shot', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  buildAiTourModel: (payload: {
-    propertyType: PropertyType;
-    title?: string;
-    buildingArea?: number;
-    capturedRooms: CapturedRoomInput[];
-  }) =>
-    request<{ tour3d: PropertyTour3D }>('/api/ai/tour/build-model', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
   // Auth
   me: () => request<{ user: PublicUser | null }>('/api/auth/me'),
 
@@ -298,7 +260,7 @@ export const api = {
     return res.blob();
   },
 
-  // 360° Virtual Walkthrough Tours (Lazy-loaded on demand only)
+  // 360° Handheld Virtual Tour Studio & Lazy Viewer (Zero upfront bytes)
   getVirtualToursSummary: () =>
     request<{
       tours: {
@@ -319,6 +281,7 @@ export const api = {
       tour: VirtualTourRecord;
       exists: boolean;
       validation: TourValidationResult;
+      sessions?: TourCaptureSession[];
     }>(`/api/tours/${encodeURIComponent(propertyId)}`),
 
   saveVirtualTour: (propertyId: string, payload: Partial<VirtualTourRecord>) =>
@@ -327,35 +290,108 @@ export const api = {
       { method: 'PUT', body: JSON.stringify(payload) }
     ),
 
-  uploadTourScenePanorama: (
+  createOrResumeCaptureSession: (
     propertyId: string,
     payload: {
-      dataUrl: string;
-      sceneId: string;
-      sceneType: TourSceneType;
-      title: string;
-      mapX?: number;
-      mapY?: number;
+      roomId: string;
+      roomType: TourSceneType;
+      roomName: string;
+      hfovDeg?: number;
+      vfovDeg?: number;
     }
   ) =>
     request<{
-      scene: TourScene;
-      tour: VirtualTourRecord;
-      job: TourProcessingJob;
-      ratioCheck: { isSpherical2to1: boolean; ratio: number; feedback: string };
-      validation: TourValidationResult;
-    }>(`/api/tours/${encodeURIComponent(propertyId)}/scenes/upload`, {
+      session: TourCaptureSession;
+      coverage: {
+        coveragePercent: number;
+        requiredCoveragePercent: number;
+        horizonCovered: number;
+        horizonTotal: number;
+        upperCovered: number;
+        upperTotal: number;
+        lowerCovered: number;
+        lowerTotal: number;
+        missingRequiredSlotIds: string[];
+        weakQualitySlotIds: string[];
+        readyForStitching: boolean;
+      };
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/sessions`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  uploadTourVideo: (
+  uploadCaptureFrame: (
     propertyId: string,
-    payload: { dataUrl: string; title: string; is360Video: boolean }
+    sessionId: string,
+    payload: {
+      slotId: string;
+      ring: CaptureRingType;
+      dataUrl: string;
+      yawDeg: number;
+      pitchDeg: number;
+      rollDeg: number;
+      hfovDeg: number;
+      vfovDeg: number;
+      angularVelocityDegPerSec?: number;
+      captureSource: 'mobile_sensor' | 'desktop_webcam_manual';
+      clientMetrics?: CapturedFrameMetrics;
+    }
   ) =>
-    request<{ video: NonInteractiveVideoAsset; tour: VirtualTourRecord }>(
-      `/api/tours/${encodeURIComponent(propertyId)}/videos/upload`,
-      { method: 'POST', body: JSON.stringify(payload) }
+    request<{
+      frame: CapturedFrameRecord;
+      session: TourCaptureSession;
+      coverage: {
+        coveragePercent: number;
+        requiredCoveragePercent: number;
+        horizonCovered: number;
+        horizonTotal: number;
+        upperCovered: number;
+        upperTotal: number;
+        lowerCovered: number;
+        lowerTotal: number;
+        missingRequiredSlotIds: string[];
+        weakQualitySlotIds: string[];
+        readyForStitching: boolean;
+      };
+    }>(
+      `/api/tours/${encodeURIComponent(propertyId)}/sessions/${encodeURIComponent(sessionId)}/frames`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  startSessionStitching: (propertyId: string, sessionId: string, isRetry = false) =>
+    request<{ job: TourProcessingJob }>(
+      `/api/tours/${encodeURIComponent(propertyId)}/sessions/${encodeURIComponent(sessionId)}/stitch`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ isRetry }),
+      }
+    ),
+
+  decideCvDoorwayCandidate: (
+    propertyId: string,
+    sessionId: string,
+    candidateId: string,
+    payload: { action: 'approve' | 'reject'; targetSceneId?: string; label?: string }
+  ) =>
+    request<{
+      session: TourCaptureSession;
+      tour: VirtualTourRecord;
+      validation: TourValidationResult;
+    }>(
+      `/api/tours/${encodeURIComponent(propertyId)}/sessions/${encodeURIComponent(sessionId)}/cv-doorways/${encodeURIComponent(candidateId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  resetCaptureSession: (propertyId: string, sessionId: string) =>
+    request<{ ok: boolean }>(
+      `/api/tours/${encodeURIComponent(propertyId)}/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
     ),
 
   getTourProcessingJob: (propertyId: string, jobId: string) =>

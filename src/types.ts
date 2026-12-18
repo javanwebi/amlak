@@ -107,66 +107,6 @@ export interface PropertyPrivateDocument {
   uploadedAt: string;
 }
 
-export type RoomKind =
-  | 'living'
-  | 'kitchen'
-  | 'bedroom'
-  | 'master_bedroom'
-  | 'bathroom'
-  | 'hallway'
-  | 'courtyard'
-  | 'balcony'
-  | 'facade'
-  | 'shop_floor'
-  | 'office_room';
-
-export interface TourRoomNode {
-  id: string;
-  name: string;
-  kind: RoomKind;
-  x: number;
-  z: number;
-  width: number;
-  depth: number;
-  height: number;
-  wallColor: string;
-  floorColor: string;
-  connectedTo: string[];
-  photoUrl?: string;
-  photoAlt?: string;
-  aiSummary?: string;
-  detectedFeatures?: string[];
-  cameraYaw?: number;
-}
-
-export interface PropertyTour3D {
-  version: 1;
-  generatedBy: 'ai' | 'standard' | 'curated_sample';
-  createdAt: string;
-  architecturalSummary: string;
-  entryRoomId: string;
-  rooms: TourRoomNode[];
-}
-
-export interface TourShotPrompt {
-  id: string;
-  roomName: string;
-  kind: RoomKind;
-  required: boolean;
-  instruction: string;
-  angleTip: string;
-  lightingTip: string;
-}
-
-export interface ShotAnalysisResult {
-  approved: boolean;
-  qualityLabel: 'عالی' | 'خوب' | 'نیازمند تکرار';
-  feedback: string;
-  detectedFeatures: string[];
-  estimatedWidthM: number;
-  estimatedDepthM: number;
-  dominantTone: 'warm_cream' | 'light_stone' | 'wood_warm' | 'cool_white' | 'terracotta';
-}
 
 export interface PropertyRecord {
   id: string;
@@ -207,7 +147,6 @@ export interface PropertyRecord {
   amenities: string[];
   description: string;
   images: PropertyImage[];
-  tour3d?: PropertyTour3D;
   privateDocuments: PropertyPrivateDocument[];
   ownerId?: string;
   ownerName: string;
@@ -262,10 +201,8 @@ export interface PublicProperty {
   amenities: string[];
   description: string;
   images: PropertyImage[];
-  tour3d?: PropertyTour3D;
   hasVirtualTour?: boolean;
   virtualTourSceneCount?: number;
-  hasAttachedVideos?: boolean;
   advisorId?: string;
   advisor?: AdvisorRecord;
   isSampleData: boolean;
@@ -398,5 +335,7 @@ export interface JsonDatabaseSchema {
     audit_logs: AuditLogRecord[];
     user_activities: UserActivityRecord[];
     virtual_tours: VirtualTourRecord[];
+    tour_capture_sessions?: import('./tour360/types').TourCaptureSession[];
+    tour_migration_logs?: import('./tour360/types').LegacyMigrationAuditRecord[];
   };
 }

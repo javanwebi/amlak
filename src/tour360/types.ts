@@ -11,11 +11,124 @@ export type TourSceneType =
 
 export type TourHotspotType = 'enter' | 'navigation' | 'info';
 
-export type TourCaptureMethod = 'panorama_360' | 'video_360' | 'standard_video';
+export type TourCaptureMethod = 'handheld_studio' | 'panorama_360';
 
 export type TourPublishStatus = 'draft' | 'published';
 
 export type PanoramaRenderMode = 'multires' | 'equirectangular';
+
+export type CaptureRingType = 'horizon' | 'upper' | 'lower' | 'zenith' | 'nadir';
+
+export interface CaptureSlotPlan {
+  slotId: string;
+  ring: CaptureRingType;
+  ringLabel: string;
+  targetYawDeg: number; // -180..180
+  targetPitchDeg: number; // -90..90
+  yawToleranceDeg: number;
+  pitchToleranceDeg: number;
+  required: boolean;
+  orderIndex: number;
+}
+
+export interface CapturedFrameMetrics {
+  sharpnessScore: number; // 0..100
+  exposureScore: number; // 0..100
+  meanLuma: number; // 0..255
+  overexposedRatio: number; // 0..1
+  underexposedRatio: number; // 0..1
+  stabilityScore: number; // 0..100
+  angularVelocityDegPerSec: number;
+  rollDeg: number;
+  dHash: string; // 16-char hex perceptual hash
+  passed: boolean;
+  warnings: string[];
+}
+
+export interface CapturedFrameRecord {
+  slotId: string;
+  ring: CaptureRingType;
+  frameUrl: string;
+  width: number;
+  height: number;
+  yawDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  hfovDeg: number;
+  vfovDeg: number;
+  capturedAt: string;
+  captureSource: 'mobile_sensor' | 'desktop_webcam_manual';
+  metrics: CapturedFrameMetrics;
+}
+
+export interface CvDoorwayCandidate {
+  id: string;
+  yawDeg: number;
+  pitchDeg: number;
+  confidence: number; // 0..100
+  suggestedLabel: string;
+  suggestedTargetType: TourSceneType;
+  suggestedTargetSceneId?: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface CvRoomAnalysis {
+  detectedSceneType: TourSceneType;
+  detectedTypeLabel: string;
+  confidence: number;
+  lightingSummary: string;
+  doorwayCandidates: CvDoorwayCandidate[];
+  notes: string[];
+}
+
+export interface StitchProcessingLog {
+  timestamp: string;
+  stage: 'session' | 'validation' | 'alignment' | 'stitching' | 'tiling' | 'cv_analysis' | 'error';
+  level: 'info' | 'warn' | 'error';
+  message: string;
+}
+
+export type CaptureSessionStatus =
+  | 'capturing'
+  | 'ready_to_stitch'
+  | 'queued'
+  | 'stitching'
+  | 'completed'
+  | 'needs_recapture'
+  | 'error';
+
+export interface StitchQualityReport {
+  coveragePercent: number;
+  overlapScore: number;
+  seamErrorScore: number;
+  sharpnessAverage: number;
+  stitchEngine: 'node_visual' | 'opencv_bridge';
+  framesCount: number;
+  needsRecaptureSlotIds: string[];
+  diagnosticMessage: string;
+}
+
+export interface TourCaptureSession {
+  sessionId: string;
+  propertyId: string;
+  roomId: string;
+  roomType: TourSceneType;
+  roomName: string;
+  capturePlan: CaptureSlotPlan[];
+  estimatedHfovDeg: number;
+  estimatedVfovDeg: number;
+  frames: CapturedFrameRecord[];
+  coveragePercent: number;
+  stitchingStatus: CaptureSessionStatus;
+  retryCount: number;
+  lastError?: string;
+  qualityReport?: StitchQualityReport;
+  cvAnalysis?: CvRoomAnalysis;
+  processingLogs: StitchProcessingLog[];
+  activeJobId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface TourHotspot {
   id: string;
@@ -27,6 +140,8 @@ export interface TourHotspot {
   targetYaw?: number;
   targetPitch?: number;
   infoText?: string; // optional for 'info' hotspots
+  suggestedByCv?: boolean;
+  approved?: boolean;
 }
 
 export interface TourMultiResConfig {
@@ -56,25 +171,15 @@ export interface TourScene {
   maxPitch?: number;
   minHfov?: number;
   maxHfov?: number;
-  /** Optional 2D floor-graph placement (0..100%) for the mobile mini navigation map */
   mapX?: number;
   mapY?: number;
-  /** Source capture metadata */
   sourceWidth?: number;
   sourceHeight?: number;
-  processingStatus?: 'processing' | 'ready' | 'error';
+  processingStatus?: 'processing' | 'ready' | 'needs_recapture' | 'error';
+  sessionId?: string;
+  stitchQuality?: StitchQualityReport;
+  cvAnalysis?: CvRoomAnalysis;
   hotspots: TourHotspot[];
-}
-
-export interface NonInteractiveVideoAsset {
-  id: string;
-  title: string;
-  url: string;
-  mimeType: string;
-  sizeBytes: number;
-  uploadedAt: string;
-  is360Video: boolean;
-  note?: string;
 }
 
 export interface VirtualTourRecord {
@@ -89,9 +194,6 @@ export interface VirtualTourRecord {
   requiredScenes: ['front_door', 'entrance_hall'];
   sceneFadeDurationMs: number;
   scenes: TourScene[];
-  /** Non-interactive regular videos or 360° video uploads kept strictly separate from interactive 360 scenes */
-  attachedVideos: NonInteractiveVideoAsset[];
-  isSampleTour?: boolean;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
@@ -107,7 +209,8 @@ export interface TourValidationIssue {
     | 'UNREACHABLE_SCENE'
     | 'MISSING_PANORAMA_MEDIA'
     | 'DUPLICATE_SCENE_ID'
-    | 'SCENE_STILL_PROCESSING';
+    | 'SCENE_STILL_PROCESSING'
+    | 'SCENE_NEEDS_RECAPTURE';
   severity: 'error' | 'warning';
   sceneId?: string;
   hotspotId?: string;
@@ -137,9 +240,23 @@ export interface TourProcessingJob {
   id: string;
   propertyId: string;
   sceneId: string;
-  status: 'queued' | 'processing' | 'ready' | 'error';
+  sessionId?: string;
+  status: 'queued' | 'processing' | 'ready' | 'needs_recapture' | 'error';
   progress: number;
   message: string;
+  retryCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LegacyMigrationAuditRecord {
+  id: string;
+  migratedAt: string;
+  deletedLegacyTourIds: string[];
+  clearedPropertyTour3dIds: string[];
+  deletedDiskPaths: string[];
+  preservedPropertyCount: number;
+  preservedUserCount: number;
+  preservedAdvisorCount: number;
+  note: string;
 }

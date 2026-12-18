@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
+import sharp from 'sharp';
+import {
+  clampPitch,
+  evaluateSphericalCoverage,
+  normalizeCompassYaw,
+} from '../src/tour360/captureMath.ts';
+import { analyzeRgbaFrameQuality } from '../src/tour360/localCvAnalyzer.ts';
 import {
   DEFAULT_AGENCY_ID,
   DEFAULT_AGENCY_NAME,
@@ -11,7 +18,6 @@ import {
   SCENE_TYPE_LABELS,
   clampAngle,
   createEmptyVirtualTour,
-  evaluateEquirectangularRatio,
   isSafeAssetPath,
   isValidSceneId,
   normalizeYaw,
@@ -19,8 +25,10 @@ import {
   validateVirtualTourGraph,
 } from '../src/tour360/tourGraphLogic.ts';
 import type {
-  NonInteractiveVideoAsset,
+  CaptureRingType,
+  CapturedFrameRecord,
   TourCaptureMethod,
+  TourHotspot,
   TourScene,
   TourSceneType,
   VirtualTourRecord,
@@ -32,9 +40,13 @@ import {
   deleteTourSceneAssets,
   getTourProcessingJob,
   isSafeStorageSegment,
-  queuePanoramaUploadProcessing,
-  resolveTourVideosDir,
 } from './tourMediaService.ts';
+import {
+  createOrResumeCaptureSession,
+  getStitchJob,
+  queueSessionStitching,
+  resolveRawFramesDir,
+} from './tourStitcherService.ts';
 
 interface AuthedRequest extends Request {
   authUser?: UserRecord;
@@ -52,7 +64,8 @@ const VALID_SCENE_TYPES: TourSceneType[] = [
   'other',
 ];
 
-const VALID_CAPTURE_METHODS: TourCaptureMethod[] = ['panorama_360', 'video_360', 'standard_video'];
+const VALID_RINGS: CaptureRingType[] = ['horizon', 'upper', 'lower', 'zenith', 'nadir'];
+const VALID_CAPTURE_METHODS: TourCaptureMethod[] = ['handheld_studio', 'panorama_360'];
 
 function detectImageMagic(buf: Buffer): { ext: string; mime: string } | null {
   if (buf.length < 12) return null;
@@ -69,19 +82,6 @@ function detectImageMagic(buf: Buffer): { ext: string; mime: string } | null {
   return null;
 }
 
-function detectVideoMagic(buf: Buffer): { ext: string; mime: string } | null {
-  if (buf.length < 16) return null;
-  // MP4 / MOV ISO Base Media ('ftyp' at bytes 4..8)
-  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
-    return { ext: '.mp4', mime: 'video/mp4' };
-  }
-  // WebM / Matroska EBML header
-  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
-    return { ext: '.webm', mime: 'video/webm' };
-  }
-  return null;
-}
-
 function canManagePropertyTour(req: AuthedRequest, propertyId: string): {
   allowed: boolean;
   reason?: string;
@@ -89,7 +89,11 @@ function canManagePropertyTour(req: AuthedRequest, propertyId: string): {
 } {
   const user = req.authUser;
   if (!user) {
-    return { allowed: false, reason: 'برای مدیریت بازدید مجازی ابتدا وارد حساب کاربری شوید.', agencyId: DEFAULT_AGENCY_ID };
+    return {
+      allowed: false,
+      reason: 'برای استفاده از استودیوی تصویربرداری ۳۶۰ درجه ابتدا وارد حساب کاربری شوید.',
+      agencyId: DEFAULT_AGENCY_ID,
+    };
   }
   const db = loadDb();
   const prop = db.tables.properties.find((p) => p.id === propertyId);
@@ -109,12 +113,10 @@ function canManagePropertyTour(req: AuthedRequest, propertyId: string): {
     return { allowed: true, agencyId: DEFAULT_AGENCY_ID };
   }
 
-  // Property owner managing their own draft or submitted property tour
   if (prop && prop.createdByUserId === user.id) {
     return { allowed: true, agencyId: DEFAULT_AGENCY_ID };
   }
 
-  // Allow authenticated user to prepare a draft tour keyed to their own draft registration ID
   if (!prop && propertyId.startsWith(`draft-${user.id.slice(0, 8)}`)) {
     return { allowed: true, agencyId: DEFAULT_AGENCY_ID };
   }
@@ -145,7 +147,7 @@ function getOrCreateTourInDb(
 
 export function registerVirtualTourRoutes(app: Express): void {
   // 1. CDN-Compatible Static Delivery for Multi-Resolution Panorama Tiles & Previews
-  app.get('/tours/:propertyId/:sceneId/*', (req, res) => {
+  app.get('/tours/:propertyId/:sceneId/*', (req: AuthedRequest, res) => {
     const { propertyId, sceneId } = req.params;
     const rawRest = (req.params as Record<string, string>)['0'] || '';
 
@@ -154,7 +156,15 @@ export function registerVirtualTourRoutes(app: Express): void {
       return;
     }
 
-    // Strict file confinement against path traversal
+    // Raw individual camera captures require authenticated tour management permission or thumbnail review
+    if (rawRest.startsWith('raw/') || rawRest === 'raw') {
+      const perm = canManagePropertyTour(req, propertyId);
+      if (!perm.allowed) {
+        res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
+        return;
+      }
+    }
+
     const sceneBase = path.resolve(TOURS_STORAGE_ROOT, propertyId, sceneId);
     const resolved = path.resolve(sceneBase, rawRest);
     if (
@@ -167,34 +177,15 @@ export function registerVirtualTourRoutes(app: Express): void {
       return;
     }
 
-    // Immutable CDN & browser caching for tile pyramids; short revalidation for preview/equirect
     const isTile = rawRest.startsWith('1/') || rawRest.startsWith('2/') || rawRest.startsWith('fallback/');
     res.setHeader(
       'Cache-Control',
-      isTile ? 'public, max-age=31536000, immutable' : 'public, max-age=86400'
+      isTile ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
     );
     res.sendFile(resolved);
   });
 
-  // 2. Serve Uploaded Videos (360° video or separate non-interactive walkthrough video)
-  app.get('/tours/:propertyId/videos/:filename', (req, res) => {
-    const { propertyId } = req.params;
-    const filename = path.basename(req.params.filename || '');
-    if (!isSafeStorageSegment(propertyId) || !filename) {
-      res.status(400).json({ error: 'مسیر ویدیو نامعتبر است.' });
-      return;
-    }
-    const videosDir = resolveTourVideosDir(propertyId);
-    const resolved = path.resolve(videosDir, filename);
-    if (!resolved.startsWith(videosDir + path.sep) || !fs.existsSync(resolved)) {
-      res.status(404).json({ error: 'ویدیو یافت نشد.' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'public, max-age=604800');
-    res.sendFile(resolved);
-  });
-
-  // 3. List all virtual tours (staff gets drafts + published; public gets published marketplace tours)
+  // 2. List all virtual tours (staff gets drafts + published; public gets published marketplace tours)
   app.get('/api/tours', (req: AuthedRequest, res) => {
     const db = loadDb();
     const isStaff = Boolean(
@@ -220,7 +211,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     });
   });
 
-  // 4. Get Single Property Virtual Tour (lazy-fetched ONLY when visitor opens the 360 tour or admin edits it)
+  // 3. Get Single Property Virtual Tour (+ resumable room capture sessions if staff/owner)
   app.get('/api/tours/:propertyId', (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;
     if (!isSafeStorageSegment(propertyId)) {
@@ -233,15 +224,24 @@ export function registerVirtualTourRoutes(app: Express): void {
       req.authUser && ['super_admin', 'listing_manager', 'advisor'].includes(req.authUser.role)
     );
     const prop = db.tables.properties.find((p) => p.id === propertyId);
-    const isOwner = Boolean(req.authUser && prop?.createdByUserId === req.authUser.id);
+    const isOwner = Boolean(
+      req.authUser &&
+        (prop?.createdByUserId === req.authUser.id ||
+          propertyId.startsWith(`draft-${req.authUser.id.slice(0, 8)}`))
+    );
+    const canEdit = isStaff || isOwner;
+    const sessions = canEdit
+      ? (db.tables.tour_capture_sessions || []).filter((s) => s.propertyId === propertyId)
+      : [];
 
     if (!tour) {
-      if (isStaff || isOwner) {
+      if (canEdit) {
         const empty = createEmptyVirtualTour({ propertyId });
         res.json({
           tour: empty,
           exists: false,
           validation: validateVirtualTourGraph(empty),
+          sessions,
         });
         return;
       }
@@ -249,7 +249,7 @@ export function registerVirtualTourRoutes(app: Express): void {
       return;
     }
 
-    if (tour.status !== 'published' && !isStaff && !isOwner) {
+    if (tour.status !== 'published' && !canEdit) {
       res.status(404).json({ error: 'بازدید مجازی این ملک هنوز منتشر نشده است.' });
       return;
     }
@@ -258,248 +258,348 @@ export function registerVirtualTourRoutes(app: Express): void {
       tour,
       exists: true,
       validation: validateVirtualTourGraph(tour),
+      sessions,
     });
   });
 
-  // 5. Upload a 360° Panoramic Scene (multipart-free JSON dataUrl up to 24MB -> stored on disk, NEVER in DB)
-  app.post('/api/tours/:propertyId/scenes/upload', async (req: AuthedRequest, res) => {
+  // 4. Create or Resume a Per-Room Handheld Capture Session
+  app.post('/api/tours/:propertyId/sessions', (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;
     if (!isSafeStorageSegment(propertyId)) {
       res.status(400).json({ error: 'شناسه ملک نامعتبر است.' });
       return;
     }
-
     const perm = canManagePropertyTour(req, propertyId);
     if (!perm.allowed) {
       res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
       return;
     }
 
-    const { dataUrl, sceneId: rawSceneId, sceneType: rawType, title: rawTitle, mapX, mapY } = req.body ?? {};
-    const sceneId = typeof rawSceneId === 'string' ? rawSceneId.trim().toLowerCase() : '';
-    if (!isValidSceneId(sceneId)) {
-      res.status(400).json({
-        error: 'شناسه صحنه معتبر نیست (فقط حروف انگلیسی کوچک، عدد و خط زیر، مثلاً front_door یا living_room).',
-      });
+    const body = req.body ?? {};
+    const roomId = typeof body.roomId === 'string' ? body.roomId.trim().toLowerCase() : '';
+    if (!isValidSceneId(roomId)) {
+      res.status(400).json({ error: 'شناسه فضای موردنظر معتبر نیست.' });
       return;
     }
-
-    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
-      res.status(400).json({ error: 'لطفاً یک تصویر معتبر پانورامای ۳۶۰ درجه (JPG، PNG یا WebP) انتخاب کنید.' });
-      return;
-    }
-
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx === -1) {
-      res.status(400).json({ error: 'داده تصویر ارسالی ناقص است.' });
-      return;
-    }
-
-    const buf = Buffer.from(dataUrl.slice(commaIdx + 1), 'base64');
-    if (buf.length === 0 || buf.length > 24 * 1024 * 1024) {
-      res.status(400).json({ error: 'حجم فایل پانوراما باید کمتر از ۲۴ مگابایت باشد.' });
-      return;
-    }
-
-    const magic = detectImageMagic(buf);
-    if (!magic) {
-      res.status(400).json({ error: 'فایل انتخاب‌شده یک تصویر معتبر JPG، PNG یا WebP نیست.' });
-      return;
-    }
-
-    const sceneType: TourSceneType = VALID_SCENE_TYPES.includes(rawType) ? rawType : 'other';
-    const title =
-      typeof rawTitle === 'string' && rawTitle.trim()
-        ? rawTitle.trim().slice(0, 64)
-        : SCENE_TYPE_LABELS[sceneType];
+    const roomType: TourSceneType = VALID_SCENE_TYPES.includes(body.roomType)
+      ? body.roomType
+      : 'other';
+    const roomName =
+      typeof body.roomName === 'string' && body.roomName.trim()
+        ? body.roomName.trim().slice(0, 64)
+        : SCENE_TYPE_LABELS[roomType];
 
     try {
-      const { job, immediatePreviewUrl, immediatePanoramaUrl, sourceWidth, sourceHeight } =
-        await queuePanoramaUploadProcessing({
-          propertyId,
-          sceneId,
-          inputBuffer: buf,
-          onComplete: (result) => {
-            const freshDb = loadDb();
-            const freshTour = (freshDb.tables.virtual_tours || []).find(
-              (t) => t.propertyId === propertyId
-            );
-            const targetScene = freshTour?.scenes.find((s) => s.id === sceneId);
-            if (targetScene && freshTour) {
-              targetScene.panoramaUrl = result.panoramaUrl;
-              targetScene.previewUrl = result.previewUrl;
-              targetScene.renderMode = 'multires';
-              targetScene.multiRes = result.multiRes;
-              targetScene.sourceWidth = result.sourceWidth;
-              targetScene.sourceHeight = result.sourceHeight;
-              targetScene.processingStatus = 'ready';
-              freshTour.updatedAt = new Date().toISOString();
-              saveDb(freshDb);
-            }
-          },
-          onError: () => {
-            const freshDb = loadDb();
-            const freshTour = (freshDb.tables.virtual_tours || []).find(
-              (t) => t.propertyId === propertyId
-            );
-            const targetScene = freshTour?.scenes.find((s) => s.id === sceneId);
-            if (targetScene && freshTour) {
-              targetScene.renderMode = 'equirectangular';
-              targetScene.processingStatus = 'ready';
-              freshTour.updatedAt = new Date().toISOString();
-              saveDb(freshDb);
-            }
-          },
-        });
-
       const db = loadDb();
-      const tour = getOrCreateTourInDb(propertyId, perm.agencyId);
-      const existingIdx = tour.scenes.findIndex((s) => s.id === sceneId);
-      const existingScene = existingIdx >= 0 ? tour.scenes[existingIdx] : undefined;
-
-      const updatedScene: TourScene = {
-        id: sceneId,
-        type: sceneType,
-        title,
-        panoramaUrl: immediatePanoramaUrl,
-        previewUrl: immediatePreviewUrl,
-        renderMode: 'equirectangular',
-        initialYaw: existingScene?.initialYaw ?? 0,
-        initialPitch: existingScene?.initialPitch ?? 0,
-        initialHfov: existingScene?.initialHfov ?? 100,
-        minPitch: -85,
-        maxPitch: 85,
-        minHfov: 52,
-        maxHfov: 118,
-        mapX: Number.isFinite(Number(mapX)) ? clampAngle(Number(mapX), 8, 92) : existingScene?.mapX ?? 50,
-        mapY: Number.isFinite(Number(mapY)) ? clampAngle(Number(mapY), 8, 92) : existingScene?.mapY ?? 50,
-        sourceWidth,
-        sourceHeight,
-        processingStatus: 'processing',
-        hotspots: existingScene?.hotspots ?? [],
-      };
-
-      // Helpful default entry hotspot when front_door is uploaded and entrance_hall already exists (or vice-versa)
-      if (
-        sceneId === 'front_door' &&
-        updatedScene.hotspots.length === 0 &&
-        tour.scenes.some((s) => s.id === 'entrance_hall')
-      ) {
-        updatedScene.hotspots.push({
-          id: 'hs-front-enter',
-          type: 'enter',
-          label: 'ورود به خانه',
-          yaw: 0,
-          pitch: -10,
-          targetSceneId: 'entrance_hall',
-        });
-      }
-
-      if (existingIdx >= 0) {
-        tour.scenes[existingIdx] = updatedScene;
-      } else {
-        tour.scenes.push(updatedScene);
-      }
-
-      // If entrance_hall was just added and front_door exists without an entry link, keep it draft so agent can place hotspot accurately
-      tour.captureMethod = 'panorama_360';
-      tour.updatedAt = new Date().toISOString();
+      getOrCreateTourInDb(propertyId, perm.agencyId);
       saveDb(db);
 
-      const ratioCheck = evaluateEquirectangularRatio(sourceWidth, sourceHeight);
-
-      res.status(201).json({
-        scene: updatedScene,
-        tour,
-        job,
-        ratioCheck,
-        validation: validateVirtualTourGraph(tour),
+      const session = createOrResumeCaptureSession({
+        propertyId,
+        roomId,
+        roomType,
+        roomName,
+        hfovDeg: Number.isFinite(Number(body.hfovDeg)) ? Number(body.hfovDeg) : 62,
+        vfovDeg: Number.isFinite(Number(body.vfovDeg)) ? Number(body.vfovDeg) : 50,
       });
+
+      const coverage = evaluateSphericalCoverage({
+        plan: session.capturePlan,
+        frames: session.frames,
+      });
+
+      res.status(201).json({ session, coverage });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'خطا در ذخیره‌سازی و پردازش پانوراما.',
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'ایجاد جلسه تصویربرداری ناموفق بود.',
       });
     }
   });
 
-  // 6. Upload 360° Video or Separate Ordinary Non-Interactive Property Video
-  app.post('/api/tours/:propertyId/videos/upload', (req: AuthedRequest, res) => {
-    const propertyId = req.params.propertyId;
-    if (!isSafeStorageSegment(propertyId)) {
-      res.status(400).json({ error: 'شناسه ملک نامعتبر است.' });
+  // 5. Resumable Per-Frame Camera Upload into Active Room Capture Session
+  app.post('/api/tours/:propertyId/sessions/:sessionId/frames', async (req: AuthedRequest, res) => {
+    const { propertyId, sessionId } = req.params;
+    if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(sessionId)) {
+      res.status(400).json({ error: 'شناسه جلسه یا ملک نامعتبر است.' });
       return;
     }
-
     const perm = canManagePropertyTour(req, propertyId);
     if (!perm.allowed) {
       res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
       return;
     }
 
-    const { dataUrl, title, is360Video } = req.body ?? {};
-    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:video/')) {
-      res.status(400).json({ error: 'فرمت ویدیو نامعتبر است. فرمت‌های MP4 و WebM پشتیبانی می‌شوند.' });
+    const body = req.body ?? {};
+    const slotId = typeof body.slotId === 'string' ? body.slotId.trim() : '';
+    if (!/^[a-z0-9_]{2,20}$/.test(slotId)) {
+      res.status(400).json({ error: 'شناسه اسلات کروی نامعتبر است.' });
+      return;
+    }
+    const ring: CaptureRingType = VALID_RINGS.includes(body.ring) ? body.ring : 'horizon';
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+    if (!dataUrl.startsWith('data:image/')) {
+      res.status(400).json({ error: 'فریم دوربین ارسالی معتبر نیست.' });
       return;
     }
 
     const commaIdx = dataUrl.indexOf(',');
     if (commaIdx === -1) {
-      res.status(400).json({ error: 'داده ویدیو ناقص است.' });
+      res.status(400).json({ error: 'داده تصویر ناقص است.' });
       return;
     }
-
     const buf = Buffer.from(dataUrl.slice(commaIdx + 1), 'base64');
-    if (buf.length === 0 || buf.length > 35 * 1024 * 1024) {
-      res.status(400).json({ error: 'حجم ویدیو باید کمتر از ۳۵ مگابایت باشد.' });
+    if (buf.length === 0 || buf.length > 8 * 1024 * 1024) {
+      res.status(400).json({ error: 'حجم هر فریم دوربین باید کمتر از ۸ مگابایت باشد.' });
       return;
     }
-
-    const magic = detectVideoMagic(buf);
+    const magic = detectImageMagic(buf);
     if (!magic) {
-      res.status(400).json({ error: 'فایل انتخابی یک ویدیوی معتبر MP4 یا WebM نیست.' });
+      res.status(400).json({ error: 'فرمت تصویر دوربین معتبر نیست.' });
       return;
     }
-
-    const videosDir = resolveTourVideosDir(propertyId);
-    fs.mkdirSync(videosDir, { recursive: true });
-    const safeFile = `vid-${crypto.randomUUID().slice(0, 10)}${magic.ext}`;
-    const targetPath = path.resolve(videosDir, safeFile);
-    if (!targetPath.startsWith(videosDir + path.sep)) {
-      res.status(400).json({ error: 'مسیر ذخیره‌سازی ویدیو نامعتبر است.' });
-      return;
-    }
-    fs.writeFileSync(targetPath, buf);
 
     const db = loadDb();
-    const tour = getOrCreateTourInDb(propertyId, perm.agencyId);
-    const asset: NonInteractiveVideoAsset = {
-      id: `vasset-${crypto.randomUUID().slice(0, 8)}`,
-      title:
-        typeof title === 'string' && title.trim()
-          ? title.trim().slice(0, 80)
-          : is360Video
-          ? 'ویدیوی ۳۶۰ درجه ملک'
-          : 'ویدیوی معرفی ملک (غیرتعاملی)',
-      url: `/tours/${propertyId}/videos/${safeFile}`,
-      mimeType: magic.mime,
-      sizeBytes: buf.length,
-      uploadedAt: new Date().toISOString(),
-      is360Video: Boolean(is360Video),
-      note: is360Video
-        ? 'ویدیوی ۳۶۰ درجه ذخیره شد. برای حرکت اتاق‌به‌اتاق با فلش‌های درب، استخراج فریم‌های کروی (Equirectangular) از دوربین ۳۶۰ درجه پیشنهاد می‌شود.'
-        : 'ویدیوی معمولی گوشی به‌صورت مستقل از تور ۳۶۰ درجه نمایش داده می‌شود و جایگزین تور کروی تعاملی نیست.',
-    };
+    const session = (db.tables.tour_capture_sessions || []).find(
+      (s) => s.sessionId === sessionId && s.propertyId === propertyId
+    );
+    if (!session) {
+      res.status(404).json({ error: 'جلسه تصویربرداری یافت نشد.' });
+      return;
+    }
 
-    tour.attachedVideos = [asset, ...(tour.attachedVideos || [])].slice(0, 4);
-    tour.updatedAt = new Date().toISOString();
-    saveDb(db);
+    try {
+      // Save original frame on disk under raw/ (never inside JSON DB)
+      const rawDir = resolveRawFramesDir(propertyId, session.roomId);
+      fs.mkdirSync(rawDir, { recursive: true });
+      const fileName = `${slotId}.jpg`;
+      const targetPath = path.resolve(rawDir, fileName);
+      if (!targetPath.startsWith(rawDir + path.sep)) {
+        res.status(400).json({ error: 'مسیر ذخیره فریم نامعتبر است.' });
+        return;
+      }
 
-    res.status(201).json({ video: asset, tour });
+      const processed = sharp(buf).rotate();
+      const meta = await processed.metadata();
+      const width = meta.width || 1280;
+      const height = meta.height || 960;
+
+      await processed.clone().jpeg({ quality: 90 }).toFile(targetPath);
+
+      // Server-side deterministic CV verification on actual uploaded frame pixels
+      const { data: rgbaSmall, info: smallInfo } = await processed
+        .clone()
+        .resize(160, 120, { fit: 'inside' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+      const yawDeg = normalizeCompassYaw(Number(body.yawDeg ?? 0));
+      const pitchDeg = clampPitch(Number(body.pitchDeg ?? 0));
+      const rollDeg = clampAngle(Number(body.rollDeg ?? 0), -45, 45);
+      const angularVelocity = Number.isFinite(Number(body.angularVelocityDegPerSec))
+        ? Number(body.angularVelocityDegPerSec)
+        : 2;
+
+      const existingHashes = session.frames
+        .filter((f) => f.slotId !== slotId)
+        .map((f) => f.metrics.dHash);
+
+      const metrics = analyzeRgbaFrameQuality({
+        rgba: rgbaSmall,
+        width: smallInfo.width,
+        height: smallInfo.height,
+        angularVelocityDegPerSec: angularVelocity,
+        rollDeg,
+        existingHashes,
+        ignoreMovementGate: true, // Frame already captured
+      });
+
+      const frameRecord: CapturedFrameRecord = {
+        slotId,
+        ring,
+        frameUrl: `/tours/${propertyId}/${session.roomId}/raw/${fileName}`,
+        width,
+        height,
+        yawDeg,
+        pitchDeg,
+        rollDeg,
+        hfovDeg: Number.isFinite(Number(body.hfovDeg))
+          ? Math.max(42, Math.min(96, Number(body.hfovDeg)))
+          : session.estimatedHfovDeg,
+        vfovDeg: Number.isFinite(Number(body.vfovDeg))
+          ? Math.max(36, Math.min(90, Number(body.vfovDeg)))
+          : session.estimatedVfovDeg,
+        capturedAt: new Date().toISOString(),
+        captureSource:
+          body.captureSource === 'desktop_webcam_manual'
+            ? 'desktop_webcam_manual'
+            : 'mobile_sensor',
+        metrics,
+      };
+
+      const prevIdx = session.frames.findIndex((f) => f.slotId === slotId);
+      if (prevIdx >= 0) {
+        session.frames[prevIdx] = frameRecord;
+      } else {
+        session.frames.push(frameRecord);
+      }
+
+      const coverage = evaluateSphericalCoverage({
+        plan: session.capturePlan,
+        frames: session.frames,
+      });
+      session.coveragePercent = coverage.coveragePercent;
+      session.stitchingStatus = coverage.readyForStitching ? 'ready_to_stitch' : 'capturing';
+      session.updatedAt = new Date().toISOString();
+      saveDb(db);
+
+      res.status(201).json({ frame: frameRecord, session, coverage });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'ذخیره‌سازی فریم با خطا مواجه شد.',
+      });
+    }
   });
 
-  // 7. Poll Background Multi-Resolution Tile Processing Job
+  // 6. Trigger or Retry Background Server-Side Panorama Stitching for a Room Session
+  app.post('/api/tours/:propertyId/sessions/:sessionId/stitch', async (req: AuthedRequest, res) => {
+    const { propertyId, sessionId } = req.params;
+    if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(sessionId)) {
+      res.status(400).json({ error: 'شناسه نامعتبر است.' });
+      return;
+    }
+    const perm = canManagePropertyTour(req, propertyId);
+    if (!perm.allowed) {
+      res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
+      return;
+    }
+
+    try {
+      const isRetry = Boolean(req.body?.isRetry);
+      const job = await queueSessionStitching({ propertyId, sessionId, isRetry });
+      res.status(202).json({ job });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'شروع دوخت پانوراما ممکن نیست.',
+      });
+    }
+  });
+
+  // 7. Agent Approval or Rejection of Local CV Suggested Doorway Hotspots
+  app.post(
+    '/api/tours/:propertyId/sessions/:sessionId/cv-doorways/:candidateId',
+    (req: AuthedRequest, res) => {
+      const { propertyId, sessionId, candidateId } = req.params;
+      if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(sessionId)) {
+        res.status(400).json({ error: 'شناسه نامعتبر است.' });
+        return;
+      }
+      const perm = canManagePropertyTour(req, propertyId);
+      if (!perm.allowed) {
+        res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
+        return;
+      }
+
+      const db = loadDb();
+      const session = (db.tables.tour_capture_sessions || []).find(
+        (s) => s.sessionId === sessionId && s.propertyId === propertyId
+      );
+      const tour = (db.tables.virtual_tours || []).find((t) => t.propertyId === propertyId);
+      if (!session || !session.cvAnalysis || !tour) {
+        res.status(404).json({ error: 'تحلیل درب یا جلسه تصویربرداری یافت نشد.' });
+        return;
+      }
+
+      const candidate = session.cvAnalysis.doorwayCandidates.find((c) => c.id === candidateId);
+      if (!candidate) {
+        res.status(404).json({ error: 'پیشنهاد درب موردنظر یافت نشد.' });
+        return;
+      }
+
+      const action = req.body?.action === 'reject' ? 'rejected' : 'approved';
+      candidate.status = action;
+
+      const scene = tour.scenes.find((s) => s.id === session.roomId);
+      if (scene) {
+        if (action === 'approved') {
+          const targetSceneId =
+            typeof req.body?.targetSceneId === 'string' && req.body.targetSceneId.trim()
+              ? req.body.targetSceneId.trim()
+              : candidate.suggestedTargetSceneId ||
+                (scene.id === 'front_door' ? 'entrance_hall' : undefined);
+          const targetTitle = tour.scenes.find((s) => s.id === targetSceneId)?.title;
+          const label =
+            typeof req.body?.label === 'string' && req.body.label.trim()
+              ? req.body.label.trim().slice(0, 64)
+              : scene.id === 'front_door' && targetSceneId === 'entrance_hall'
+              ? 'ورود به خانه'
+              : targetTitle
+              ? `ورود به ${targetTitle}`
+              : candidate.suggestedLabel;
+
+          const hsId = `hs-${candidateId}`;
+          const newHotspot: TourHotspot = sanitizeHotspot(
+            {
+              id: hsId,
+              type: scene.id === 'front_door' && targetSceneId === 'entrance_hall' ? 'enter' : 'navigation',
+              label,
+              yaw: candidate.yawDeg,
+              pitch: candidate.pitchDeg,
+              targetSceneId,
+              suggestedByCv: true,
+              approved: true,
+            },
+            scene.hotspots.length
+          );
+
+          const existingHsIdx = scene.hotspots.findIndex((h) => h.id === hsId);
+          if (existingHsIdx >= 0) {
+            scene.hotspots[existingHsIdx] = newHotspot;
+          } else {
+            scene.hotspots.push(newHotspot);
+          }
+        } else {
+          scene.hotspots = scene.hotspots.filter((h) => h.id !== `hs-${candidateId}`);
+        }
+        scene.cvAnalysis = session.cvAnalysis;
+      }
+
+      tour.updatedAt = new Date().toISOString();
+      session.updatedAt = new Date().toISOString();
+      saveDb(db);
+
+      res.json({ session, tour, validation: validateVirtualTourGraph(tour) });
+    }
+  );
+
+  // 8. Delete / Reset a Capture Session
+  app.delete('/api/tours/:propertyId/sessions/:sessionId', (req: AuthedRequest, res) => {
+    const { propertyId, sessionId } = req.params;
+    if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(sessionId)) {
+      res.status(400).json({ error: 'شناسه نامعتبر است.' });
+      return;
+    }
+    const perm = canManagePropertyTour(req, propertyId);
+    if (!perm.allowed) {
+      res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
+      return;
+    }
+    const db = loadDb();
+    const list = db.tables.tour_capture_sessions || [];
+    const target = list.find((s) => s.sessionId === sessionId && s.propertyId === propertyId);
+    if (!target) {
+      res.status(404).json({ error: 'جلسه یافت نشد.' });
+      return;
+    }
+    db.tables.tour_capture_sessions = list.filter((s) => s.sessionId !== sessionId);
+    deleteTourSceneAssets(propertyId, target.roomId);
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  // 9. Poll Background Multi-Resolution Tile or Stitching Job
   app.get('/api/tours/:propertyId/jobs/:jobId', (req: AuthedRequest, res) => {
-    const job = getTourProcessingJob(req.params.jobId);
+    const job = getStitchJob(req.params.jobId) || getTourProcessingJob(req.params.jobId);
     if (!job || job.propertyId !== req.params.propertyId) {
       res.status(404).json({ error: 'وضعیت پردازش یافت نشد.' });
       return;
@@ -507,7 +607,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     res.json({ job });
   });
 
-  // 8. Save Virtual Tour Scene Graph & Hotspots (Strict Validation + Ownership Check)
+  // 10. Save Virtual Tour Scene Graph & Hotspots (Strict Validation + Ownership Check)
   app.put('/api/tours/:propertyId', (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;
     if (!isSafeStorageSegment(propertyId)) {
@@ -528,16 +628,21 @@ export function registerVirtualTourRoutes(app: Express): void {
     if (typeof body.marketplaceVisible === 'boolean') {
       tour.marketplaceVisible = body.marketplaceVisible;
     }
-    if (typeof body.captureMethod === 'string' && VALID_CAPTURE_METHODS.includes(body.captureMethod as TourCaptureMethod)) {
+    if (
+      typeof body.captureMethod === 'string' &&
+      VALID_CAPTURE_METHODS.includes(body.captureMethod as TourCaptureMethod)
+    ) {
       tour.captureMethod = body.captureMethod as TourCaptureMethod;
     }
     if (Number.isFinite(Number(body.sceneFadeDurationMs))) {
-      tour.sceneFadeDurationMs = Math.max(200, Math.min(450, Math.round(Number(body.sceneFadeDurationMs))));
+      tour.sceneFadeDurationMs = Math.max(
+        200,
+        Math.min(450, Math.round(Number(body.sceneFadeDurationMs)))
+      );
     } else {
       tour.sceneFadeDurationMs = DEFAULT_SCENE_FADE_MS;
     }
 
-    // Always enforce front_door start rule
     tour.startSceneId = MANDATORY_START_SCENE_ID;
     tour.requiredScenes = [...REQUIRED_SCENE_IDS];
 
@@ -565,7 +670,9 @@ export function registerVirtualTourRoutes(app: Express): void {
           : existing?.type || 'other';
 
         const hotspots = Array.isArray(rawScene.hotspots)
-          ? rawScene.hotspots.slice(0, 24).map((h: Record<string, unknown>, idx: number) => sanitizeHotspot(h, idx))
+          ? rawScene.hotspots
+              .slice(0, 24)
+              .map((h: Record<string, unknown>, idx: number) => sanitizeHotspot(h, idx))
           : existing?.hotspots || [];
 
         sanitizedScenes.push({
@@ -580,8 +687,16 @@ export function registerVirtualTourRoutes(app: Express): void {
           renderMode: existing?.multiRes ? 'multires' : existing?.renderMode || 'equirectangular',
           multiRes: existing?.multiRes,
           initialYaw: normalizeYaw(Number(rawScene.initialYaw ?? existing?.initialYaw ?? 0)),
-          initialPitch: clampAngle(Number(rawScene.initialPitch ?? existing?.initialPitch ?? 0), -60, 60),
-          initialHfov: clampAngle(Number(rawScene.initialHfov ?? existing?.initialHfov ?? 100), 55, 120),
+          initialPitch: clampAngle(
+            Number(rawScene.initialPitch ?? existing?.initialPitch ?? 0),
+            -60,
+            60
+          ),
+          initialHfov: clampAngle(
+            Number(rawScene.initialHfov ?? existing?.initialHfov ?? 100),
+            55,
+            120
+          ),
           minPitch: clampAngle(Number(rawScene.minPitch ?? existing?.minPitch ?? -85), -90, 0),
           maxPitch: clampAngle(Number(rawScene.maxPitch ?? existing?.maxPitch ?? 85), 0, 90),
           minHfov: clampAngle(Number(rawScene.minHfov ?? existing?.minHfov ?? 52), 40, 80),
@@ -595,6 +710,9 @@ export function registerVirtualTourRoutes(app: Express): void {
           sourceWidth: existing?.sourceWidth,
           sourceHeight: existing?.sourceHeight,
           processingStatus: existing?.processingStatus || 'ready',
+          sessionId: existing?.sessionId,
+          stitchQuality: existing?.stitchQuality,
+          cvAnalysis: existing?.cvAnalysis,
           hotspots,
         });
       }
@@ -603,7 +721,6 @@ export function registerVirtualTourRoutes(app: Express): void {
 
     const validation = validateVirtualTourGraph(tour);
 
-    // Never allow an invalid or incomplete tour to stay or become published
     if (body.status === 'published') {
       if (!validation.canPublish) {
         res.status(400).json({
@@ -633,7 +750,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     res.json({ tour, validation });
   });
 
-  // 9. Explicit Publish / Unpublish Endpoint with Mandatory Graph Verification
+  // 11. Explicit Publish / Unpublish Endpoint with Mandatory Graph Verification
   app.post('/api/tours/:propertyId/publish', (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;
     if (!isSafeStorageSegment(propertyId)) {
@@ -659,7 +776,9 @@ export function registerVirtualTourRoutes(app: Express): void {
 
     if (desiredStatus === 'published' && !validation.canPublish) {
       res.status(400).json({
-        error: validation.issues[0]?.message || 'پیش از انتشار باید درب ورودی، هال ورودی و تمام اتصالات کامل باشند.',
+        error:
+          validation.issues[0]?.message ||
+          'پیش از انتشار باید درب ورودی، هال ورودی و تمام اتصالات کامل باشند.',
         validation,
       });
       return;
@@ -685,7 +804,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     res.json({ tour, validation });
   });
 
-  // 10. Delete a Scene & Clean Up Its Disk Storage
+  // 12. Delete a Scene & Clean Up Its Disk Storage & Capture Session
   app.delete('/api/tours/:propertyId/scenes/:sceneId', (req: AuthedRequest, res) => {
     const { propertyId, sceneId } = req.params;
     if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(sceneId)) {
@@ -712,6 +831,12 @@ export function registerVirtualTourRoutes(app: Express): void {
         ...s,
         hotspots: s.hotspots.filter((h) => h.targetSceneId !== sceneId),
       }));
+
+    if (Array.isArray(db.tables.tour_capture_sessions)) {
+      db.tables.tour_capture_sessions = db.tables.tour_capture_sessions.filter(
+        (s) => !(s.propertyId === propertyId && s.roomId === sceneId)
+      );
+    }
 
     deleteTourSceneAssets(propertyId, sceneId);
 

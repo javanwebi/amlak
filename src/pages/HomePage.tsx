@@ -55,7 +55,7 @@ export function HomePage() {
   const advisorList = advisors.length > 0 ? advisors : BRAND_ADVISORS_PUBLIC;
 
   const firstTourProperty = useMemo(
-    () => properties.find((p) => p.tour3d && p.tour3d.rooms.length > 0),
+    () => properties.find((p) => p.hasVirtualTour),
     [properties]
   );
 
@@ -382,14 +382,14 @@ export function HomePage() {
             <div className="relative z-10 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 w-full md:w-2/3">
               <div className="space-y-1.5">
                 <div className="text-[11px] font-bold text-[#F5C74F]">
-                  ثبت رایگان + تور سه‌بعدی هوشمند
+                  ثبت رایگان + بازدید مجازی ۳۶۰ درجه
                 </div>
                 <h2 className="text-lg sm:text-2xl font-extrabold text-white">
                   مالک هستید؟ ملک خود را در بام یزد ثبت کنید
                 </h2>
                 <p className="text-xs sm:text-sm text-[#DFD0BF] leading-6 max-w-xl">
-                  شماره تماس شما کاملاً محرمانه می‌ماند و می‌توانید با دوربین گوشی، نمای سه‌بعدی
-                  اتاق‌های ملک را برای خریداران واقعی بسازید.
+                  شماره تماس شما کاملاً محرمانه می‌ماند و می‌توانید با دوربین گوشی، بازدید مجازی
+                  ۳۶۰ درجه اتاق‌های ملک را برای خریداران واقعی بسازید.
                 </p>
               </div>
               <button

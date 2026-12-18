@@ -22,15 +22,8 @@ import {
   type ConsultantConversationTurn,
 } from './server/aiConsultant.ts';
 import {
-  AiTourError,
-  analyzeCapturedRoomShot,
-  generateTourCapturePlan,
-  synthesizeTour3DModel,
-} from './server/aiTour.ts';
-import {
   appendAuditLog,
   appendUserActivity,
-  ensureSampleVirtualTours,
   generateTrackingCode,
   loadDb,
   saveDb,
@@ -49,11 +42,6 @@ import {
   normalizeDigitsToAscii,
   sanitizePublicProperty,
 } from './src/utils/propertyLogic.ts';
-import {
-  type CapturedRoomInput,
-  normalizeTour3D,
-  VALID_ROOM_KINDS,
-} from './src/utils/tour3dLogic.ts';
 
 dotenv.config();
 
@@ -528,7 +516,6 @@ export async function createApp() {
             ? {
                 hasVirtualTour: true,
                 sceneCount: vt.scenes.length,
-                hasAttachedVideos: (vt.attachedVideos || []).length > 0,
               }
             : undefined
         );
@@ -566,7 +553,6 @@ export async function createApp() {
           ? {
               hasVirtualTour: true,
               sceneCount: vt.scenes.length,
-              hasAttachedVideos: (vt.attachedVideos || []).length > 0,
             }
           : undefined
       ),
@@ -686,7 +672,6 @@ export async function createApp() {
         : [],
       description: typeof body.description === 'string' ? body.description.trim().slice(0, 2000) : '',
       images: safeImages,
-      tour3d: body.tour3d ? normalizeTour3D(body.tour3d) ?? undefined : undefined,
       privateDocuments: safeDocs,
       ownerId: owner.id,
       ownerName,
@@ -894,168 +879,6 @@ export async function createApp() {
       }
       res.status(500).json({
         error: 'خطایی در ارتباط با مشاور هوشمند رخ داد. لطفاً دوباره تلاش کنید.',
-      });
-    }
-  });
-
-  // ---------- AI-Guided Camera Capture & 3D Tour Builder ----------
-  const aiTourRateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-  function checkAiTourRateLimit(ip: string): boolean {
-    const nowMs = Date.now();
-    const bucket = aiTourRateBuckets.get(ip);
-    if (!bucket || nowMs > bucket.resetAt) {
-      aiTourRateBuckets.set(ip, { count: 1, resetAt: nowMs + 60_000 });
-      return true;
-    }
-    bucket.count += 1;
-    return bucket.count <= 30;
-  }
-
-  app.post('/api/ai/tour/plan', async (req, res) => {
-    if (!checkAiTourRateLimit(req.ip || 'unknown')) {
-      res.status(429).json({
-        error: 'تعداد درخواست‌های هوش مصنوعی در یک دقیقه بیش از حد مجاز است. لطفاً کمی صبر کنید.',
-      });
-      return;
-    }
-
-    const body = req.body ?? {};
-    const propertyType: PropertyType = VALID_TYPES.includes(body.propertyType)
-      ? body.propertyType
-      : 'apartment';
-
-    try {
-      const result = await generateTourCapturePlan({
-        propertyType,
-        bedrooms: Number.isFinite(Number(body.bedrooms)) ? Number(body.bedrooms) : undefined,
-        bathrooms: Number.isFinite(Number(body.bathrooms)) ? Number(body.bathrooms) : undefined,
-        buildingArea: Number.isFinite(Number(body.buildingArea)) ? Number(body.buildingArea) : undefined,
-        landArea: Number.isFinite(Number(body.landArea)) ? Number(body.landArea) : undefined,
-        amenities: Array.isArray(body.amenities)
-          ? body.amenities.filter((a: unknown): a is string => typeof a === 'string').slice(0, 20)
-          : [],
-        title: typeof body.title === 'string' ? body.title.trim().slice(0, 100) : undefined,
-      });
-      res.json(result);
-    } catch (err) {
-      if (err instanceof AiTourError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: 'خطایی در دریافت برنامه عکاسی هوشمند رخ داد. لطفاً دوباره تلاش کنید.',
-      });
-    }
-  });
-
-  app.post('/api/ai/tour/analyze-shot', async (req, res) => {
-    if (!checkAiTourRateLimit(req.ip || 'unknown')) {
-      res.status(429).json({
-        error: 'تعداد درخواست‌های تحلیل تصویر در یک دقیقه بیش از حد مجاز است. لطفاً لحظه‌ای صبر کنید.',
-      });
-      return;
-    }
-
-    const body = req.body ?? {};
-    const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
-    const shot = body.shot;
-    const propertyType: PropertyType = VALID_TYPES.includes(body.propertyType)
-      ? body.propertyType
-      : 'apartment';
-
-    if (!imageDataUrl || !shot || typeof shot !== 'object' || typeof shot.roomName !== 'string') {
-      res.status(400).json({ error: 'تصویر یا اطلاعات فضای موردنظر برای تحلیل کامل نیست.' });
-      return;
-    }
-
-    try {
-      const analysis = await analyzeCapturedRoomShot({
-        imageDataUrl,
-        shot: {
-          id: typeof shot.id === 'string' ? shot.id.slice(0, 40) : 'shot-1',
-          roomName: String(shot.roomName).slice(0, 48),
-          kind: VALID_ROOM_KINDS.includes(shot.kind) ? shot.kind : 'living',
-          required: Boolean(shot.required),
-          instruction: typeof shot.instruction === 'string' ? shot.instruction.slice(0, 240) : '',
-          angleTip: typeof shot.angleTip === 'string' ? shot.angleTip.slice(0, 160) : '',
-          lightingTip: typeof shot.lightingTip === 'string' ? shot.lightingTip.slice(0, 160) : '',
-        },
-        propertyType,
-      });
-      res.json({ analysis });
-    } catch (err) {
-      if (err instanceof AiTourError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: 'تحلیل تصویر با خطا مواجه شد. می‌توانید دوباره تلاش کنید یا عکس را تأیید نمایید.',
-      });
-    }
-  });
-
-  app.post('/api/ai/tour/build-model', async (req, res) => {
-    if (!checkAiTourRateLimit(req.ip || 'unknown')) {
-      res.status(429).json({
-        error: 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی صبر کنید.',
-      });
-      return;
-    }
-
-    const body = req.body ?? {};
-    const propertyType: PropertyType = VALID_TYPES.includes(body.propertyType)
-      ? body.propertyType
-      : 'apartment';
-
-    const rawRooms: unknown[] = Array.isArray(body.capturedRooms) ? body.capturedRooms : [];
-    const capturedRooms: CapturedRoomInput[] = rawRooms
-      .slice(0, 9)
-      .filter((r: unknown): r is Record<string, unknown> => Boolean(r) && typeof r === 'object')
-      .map((r: Record<string, unknown>, idx: number) => ({
-        id: typeof r.id === 'string' ? r.id.slice(0, 36) : `room-${idx + 1}`,
-        roomName: typeof r.roomName === 'string' ? r.roomName.trim().slice(0, 48) : `فضای ${idx + 1}`,
-        kind: VALID_ROOM_KINDS.includes(r.kind as (typeof VALID_ROOM_KINDS)[number])
-          ? (r.kind as CapturedRoomInput['kind'])
-          : 'living',
-        photoUrl: typeof r.photoUrl === 'string' ? r.photoUrl : '',
-        photoAlt: typeof r.photoAlt === 'string' ? r.photoAlt.slice(0, 120) : undefined,
-        estimatedWidthM: Number.isFinite(Number(r.estimatedWidthM)) ? Number(r.estimatedWidthM) : undefined,
-        estimatedDepthM: Number.isFinite(Number(r.estimatedDepthM)) ? Number(r.estimatedDepthM) : undefined,
-        dominantTone:
-          r.dominantTone === 'warm_cream' ||
-          r.dominantTone === 'light_stone' ||
-          r.dominantTone === 'wood_warm' ||
-          r.dominantTone === 'cool_white' ||
-          r.dominantTone === 'terracotta'
-            ? r.dominantTone
-            : undefined,
-        aiSummary: typeof r.aiSummary === 'string' ? r.aiSummary.slice(0, 220) : undefined,
-        detectedFeatures: Array.isArray(r.detectedFeatures)
-          ? r.detectedFeatures.filter((f: unknown): f is string => typeof f === 'string').slice(0, 6)
-          : [],
-      }));
-
-    if (capturedRooms.length < 1) {
-      res.status(400).json({ error: 'حداقل یک تصویر اتاق برای ساخت مدل سه‌بعدی لازم است.' });
-      return;
-    }
-
-    try {
-      const tour3d = await synthesizeTour3DModel({
-        propertyType,
-        title: typeof body.title === 'string' ? body.title.trim().slice(0, 120) : undefined,
-        buildingArea: Number.isFinite(Number(body.buildingArea)) ? Number(body.buildingArea) : undefined,
-        capturedRooms,
-      });
-      res.json({ tour3d });
-    } catch (err) {
-      if (err instanceof AiTourError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      res.status(500).json({
-        error: 'ساخت مدل سه‌بعدی هوشمند با خطا مواجه شد. می‌توانید از چیدمان استاندارد استفاده کنید.',
       });
     }
   });
@@ -1546,7 +1369,6 @@ export async function createApp() {
     app.use(vite.middlewares);
   }
 
-  await ensureSampleVirtualTours();
   return app;
 }
 

@@ -2,27 +2,21 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Box,
   Building2,
-  Camera,
   Check,
   CheckCircle2,
-  Compass,
-  DoorOpen,
   FileLock2,
   Home,
   ImagePlus,
   LandPlot,
   Phone,
   Save,
-  Sparkles,
   Star,
   Store,
   Trash2,
   Trees,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { AiCameraTourStudio } from '../components/AiCameraTourStudio';
 import { YazdMap } from '../components/YazdMap';
 import { YazdPageHero } from '../components/YazdPageHero';
 import { useApp } from '../context/AppContext';
@@ -45,12 +39,14 @@ import {
   validateSubmissionStep,
 } from '../utils/propertyLogic';
 
+import type { VisionStudioSummary } from '../vision360';
+
 const DRAFT_KEY = 'bamyazd_property_submission_draft_v1';
 const KEYS_IMG = '/src/assets/images/banner_owner_keys_1796828170878.jpg';
 
-const VirtualTourBuilderSection = lazy(() =>
-  import('../tour360/VirtualTourBuilderSection').then((m) => ({
-    default: m.VirtualTourBuilderSection,
+const BamYazdVisionStudio = lazy(() =>
+  import('../vision360/components/BamYazdVisionStudio').then((m) => ({
+    default: m.BamYazdVisionStudio,
   }))
 );
 
@@ -58,7 +54,7 @@ const STEPS = [
   { num: 1, title: 'نوع ملک و معامله', desc: 'انتخاب کاربری و نوع واگذاری' },
   { num: 2, title: 'موقعیت و مشخصات', desc: 'محله، نوع سند و ابعاد ملک' },
   { num: 3, title: 'قیمت و ویژگی‌ها', desc: 'ارزش‌گذاری، انشعابات و امکانات' },
-  { num: 4, title: 'تور سه‌بعدی و تصاویر', desc: 'عکاسی هوشمند سه‌بعدی، گالری و مدارک' },
+  { num: 4, title: 'بازدید مجازی ۳۶۰° و تصاویر', desc: 'استودیوی BamYazd Vision 360، گالری و مدارک' },
   { num: 5, title: 'اطلاعات مالک', desc: 'شماره تماس محفوظ برای مشاور' },
   { num: 6, title: 'بررسی و ثبت نهایی', desc: 'بازبینی نهایی و ارسال به دفتر' },
 ];
@@ -96,8 +92,7 @@ export function SubmitPropertyPage() {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
-  const [tourStudioOpen, setTourStudioOpen] = useState(false);
-  const [virtualTour360Open, setVirtualTour360Open] = useState(false);
+  const [visionSummary, setVisionSummary] = useState<VisionStudioSummary | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
     trackingCode: string;
@@ -1045,140 +1040,21 @@ export function SubmitPropertyPage() {
           {/* STEP 4 */}
           {step === 4 && (
             <div className="space-y-6">
-              {/* BAM YAZD 360° Real Estate Virtual Walkthrough Builder ("ساخت بازدید مجازی") */}
-              <div className="rounded-2xl border border-[#DFCEB5] bg-[#F7F2E9] p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#ECB122] text-[#2C2118] flex items-center justify-center shrink-0 mt-0.5">
-                      <DoorOpen className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm sm:text-base font-extrabold text-[#2C2118]">
-                          ساخت بازدید مجازی ۳۶۰ درجه (شروع از درب ورودی)
-                        </h3>
-                        <span className="text-[11px] font-bold text-[#8C5C0C]">
-                          · آپلود عکس ۳۶۰°، ویدیو ۳۶۰° یا ویدیو معمولی
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#55534E] mt-1 leading-6">
-                        تصاویر پانورامای واقعی از بیرون درب ورودی تا هال و اتاق‌ها را بارگذاری کرده و فلش‌های حرکت بین درب‌ها را تنظیم کنید. ویدیوهای عادی موبایل به‌صورت مجزا و غیرتعاملی ثبت می‌شوند.
-                      </p>
-                    </div>
+              {/* Standalone BamYazd Vision 360 Studio */}
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl bg-[#141416] text-white p-6 text-center text-xs font-bold">
+                    در حال بارگذاری استودیوی BamYazd Vision 360...
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!user) {
-                        notify('برای ذخیره و ساخت بازدید مجازی ۳۶۰ درجه ابتدا وارد حساب خود شوید.', 'info');
-                        navigate('/auth');
-                        return;
-                      }
-                      setVirtualTour360Open((v) => !v);
-                    }}
-                    className="h-10 px-4 rounded-full bg-[#ECB122] hover:bg-[#DFA314] text-[#2C2118] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    <Compass className="w-4 h-4" />
-                    <span>
-                      {virtualTour360Open ? 'بستن ابزار بازدید مجازی' : 'باز کردن ساخت بازدید مجازی'}
-                    </span>
-                  </button>
-                </div>
-
-                {virtualTour360Open && user && (
-                  <Suspense
-                    fallback={
-                      <div className="rounded-2xl bg-[#FCF8F3] p-6 text-center text-xs font-bold text-[#55534E]">
-                        در حال بارگذاری ابزار ساخت بازدید مجازی...
-                      </div>
-                    }
-                  >
-                    <VirtualTourBuilderSection
-                      propertyId={`draft-${user.id.slice(0, 8)}`}
-                      propertyTitle={draft.title || 'پیش‌نویس ملک جدید'}
-                      compact
-                    />
-                  </Suspense>
-                )}
-              </div>
-
-              {/* Optional AI-Guided Direct Camera 3D House Tour Studio */}
-              <div className="rounded-2xl border border-[#D8CBB8] bg-white p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#2F3035] flex items-center justify-center shrink-0 mt-0.5">
-                      <Box className="w-5 h-5 text-[#DFC07D]" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm sm:text-base font-bold text-[#232428]">
-                          ساخت تور سه‌بعدی هوشمند با دوربین
-                        </h3>
-                        <span className="text-[11px] font-semibold text-[#8A6D32]">
-                          · اختیاری و هوشمند
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#625F5B] mt-1 leading-6">
-                        هوش مصنوعی دقیقاً می‌گوید از کدام اتاق‌ها و با چه زاویه‌ای با دوربین عکاسی کنید، سپس به‌صورت خودکار نمای سه‌بعدی کل خانه را می‌سازد تا خریداران با کلیک وارد هر اتاق شوند.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {draft.tour3d && draft.tour3d.rooms.length > 0 ? (
-                  <div className="rounded-xl border border-[#DFD4C2] bg-[#FAF7F1] p-3.5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#232428]">
-                        <Sparkles className="w-4 h-4 text-[#A6843E]" />
-                        <span>
-                          تور سه‌بعدی با {toPersianDigits(draft.tour3d.rooms.length)} فضای قابل ورود آماده است
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-[#75716B]">
-                        {draft.tour3d.generatedBy === 'ai' ? 'ساخته‌شده با تحلیل هوشمند' : 'چیدمان استاندارد سه‌بعدی'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#54524E] leading-relaxed">
-                      {draft.tour3d.architecturalSummary}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setTourStudioOpen(true)}
-                        className="btn-primary h-9 px-4 text-xs"
-                      >
-                        <Box className="w-3.5 h-3.5" />
-                        <span>پیش‌نمایش یا ویرایش تور سه‌بعدی</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateDraft({ tour3d: undefined });
-                          notify('تور سه‌بعدی از پیش‌نویس حذف شد.', 'info');
-                        }}
-                        className="btn-secondary h-9 px-3.5 text-xs text-[#9E2A2B]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>حذف تور سه‌بعدی</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#EFE8DE]">
-                    <span className="text-[11px] text-[#75716B]">
-                      تصاویر ثبت‌شده در استودیو دوربین به‌طور خودکار به گالری آگهی نیز اضافه می‌شوند.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setTourStudioOpen(true)}
-                      className="btn-primary h-10 px-4 text-xs"
-                    >
-                      <Camera className="w-4 h-4" />
-                      <span>شروع عکاسی هوشمند با دوربین</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+                }
+              >
+                <BamYazdVisionStudio
+                  propertyDraftKey={`draft-${user ? user.id.slice(0, 8) : 'guest'}`}
+                  propertyTitle={draft.title || 'پیش‌نویس ملک جدید'}
+                  neighborhood={draft.neighborhood || undefined}
+                  onStatusChange={setVisionSummary}
+                />
+              </Suspense>
 
               <div className="pt-2 border-t border-[#EAE2D7]">
                 <span className="block text-sm font-bold text-[#232428] mb-2">
@@ -1449,14 +1325,18 @@ export function SubmitPropertyPage() {
                   <dt className="text-[#75716B]">تصاویر</dt>
                   <dd className="font-bold text-[#232428] mt-0.5">{toPersianDigits(draft.images.length)} عدد</dd>
                 </div>
-                <div className="pt-2 border-t border-[#EAE2D7]">
-                  <dt className="text-[#75716B]">تور سه‌بعدی</dt>
-                  <dd className="font-bold text-[#232428] mt-0.5">
-                    {draft.tour3d && draft.tour3d.rooms.length > 0
-                      ? `فعال (${toPersianDigits(draft.tour3d.rooms.length)} فضا)`
-                      : 'ثبت نشده'}
-                  </dd>
-                </div>
+                {visionSummary && (
+                  <div className="pt-2 border-t border-[#EAE2D7]">
+                    <dt className="text-[#75716B]">تور ۳۶۰ درجه</dt>
+                    <dd className="font-bold text-[#232428] mt-0.5">
+                      {visionSummary.status === 'deferred'
+                        ? 'موکول‌شده به بعد'
+                        : visionSummary.readySpaces > 0
+                        ? `${toPersianDigits(visionSummary.readySpaces)} فضای آماده`
+                        : 'پیش‌نویس'}
+                    </dd>
+                  </div>
+                )}
               </dl>
 
               {draft.amenities.length > 0 && (
@@ -1532,37 +1412,6 @@ export function SubmitPropertyPage() {
             )}
           </div>
         </section>
-
-        {tourStudioOpen && (
-          <AiCameraTourStudio
-            propertyType={draft.propertyType}
-            title={draft.title}
-            bedrooms={draft.bedrooms}
-            bathrooms={draft.bathrooms}
-            buildingArea={draft.buildingArea}
-            landArea={draft.landArea}
-            amenities={draft.amenities}
-            existingTour={draft.tour3d}
-            onClose={() => setTourStudioOpen(false)}
-            onComplete={(tour, capturedImages) => {
-              setDraft((prev) => {
-                const existingUrls = new Set(prev.images.map((i) => i.url));
-                const newlyAdded = capturedImages.filter((i) => i.url && !existingUrls.has(i.url));
-                const mergedImages = [...prev.images, ...newlyAdded].map((img, idx) => ({
-                  ...img,
-                  isPrimary: prev.images.some((x) => x.isPrimary) ? img.isPrimary : idx === 0,
-                }));
-                return {
-                  ...prev,
-                  tour3d: tour,
-                  images: mergedImages,
-                };
-              });
-              setTourStudioOpen(false);
-              notify('تور سه‌بعدی هوشمند با موفقیت روی پیش‌نویس آگهی ذخیره شد.', 'success');
-            }}
-          />
-        )}
 
         {/* Sticky Sidebar Summary */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">

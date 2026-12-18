@@ -78,7 +78,13 @@ export function detectWebGLSupport(): boolean {
 
 interface HotspotDomArgs {
   hotspot: TourHotspot;
-  onNavigate?: (targetSceneId: string, targetYaw?: number, targetPitch?: number) => void;
+  onNavigate?: (
+    targetSceneId: string,
+    targetYaw?: number,
+    targetPitch?: number,
+    doorwayYaw?: number,
+    doorwayPitch?: number
+  ) => void;
   onInfoClick?: (hotspot: TourHotspot) => void;
 }
 
@@ -153,7 +159,13 @@ function createBamYazdHotspotDom(hotSpotDiv: HTMLElement, args: HotspotDomArgs):
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (hotspot.targetSceneId) {
-        onNavigate?.(hotspot.targetSceneId, hotspot.targetYaw, hotspot.targetPitch);
+        onNavigate?.(
+          hotspot.targetSceneId,
+          hotspot.targetYaw,
+          hotspot.targetPitch,
+          hotspot.yaw,
+          hotspot.pitch
+        );
       }
     });
   }
@@ -167,7 +179,13 @@ function createBamYazdHotspotDom(hotSpotDiv: HTMLElement, args: HotspotDomArgs):
  */
 export function buildPannellumTourConfig(params: {
   tour: VirtualTourRecord;
-  onNavigate: (targetSceneId: string, targetYaw?: number, targetPitch?: number) => void;
+  onNavigate: (
+    targetSceneId: string,
+    targetYaw?: number,
+    targetPitch?: number,
+    doorwayYaw?: number,
+    doorwayPitch?: number
+  ) => void;
   onInfoClick: (hotspot: TourHotspot) => void;
 }): Record<string, unknown> {
   const { tour, onNavigate, onInfoClick } = params;
@@ -212,7 +230,13 @@ export function buildPannellumTourConfig(params: {
 
 function buildSingleSceneConfig(
   scene: TourScene,
-  onNavigate: (targetSceneId: string, targetYaw?: number, targetPitch?: number) => void,
+  onNavigate: (
+    targetSceneId: string,
+    targetYaw?: number,
+    targetPitch?: number,
+    doorwayYaw?: number,
+    doorwayPitch?: number
+  ) => void,
   onInfoClick: (hotspot: TourHotspot) => void
 ): Record<string, unknown> {
   const hotSpots = (scene.hotspots || []).map((hs) => ({

@@ -32,26 +32,27 @@ export const SCENE_TYPE_LABELS: Record<TourSceneType, string> = {
 };
 
 /**
- * Mandatory 9-position capture guide for real-estate agents building a real 360° walkthrough.
+ * Guided smartphone handheld capture route for real-estate agents building a 360° tour.
+ * Strictly handheld—no tripod, no monopod, no external camera, no gallery upload.
  */
 export const CAPTURE_CHECKLIST_STEPS: CaptureChecklistStep[] = [
   {
     sceneId: 'front_door',
     type: 'entrance',
-    title: 'بیرون درب ورودی',
+    title: 'درب ورودی (بیرون خانه)',
     required: true,
     order: 1,
-    guidance: 'دوربین ۳۶۰ درجه را بیرون درب اصلی واحد یا ویلا، دقیقاً روبه‌روی درب ورودی قرار دهید.',
-    cameraHeightTip: 'ارتفاع سه‌پایه حدود ۱۴۰ سانتی‌متر و فاصله ۱ تا ۱.۵ متر از درب',
+    guidance: 'با گوشی در دست، ۱.۵ تا ۲.۵ متر بیرون درب ورودی بایستید و روبه‌روی درب اصلی قرار بگیرید.',
+    cameraHeightTip: 'گوشی را در ارتفاع سینه/چشم با دو دست ثابت نگه دارید و دور یک نقطه ثابت بچرخید',
   },
   {
     sceneId: 'entrance_hall',
     type: 'hall',
-    title: 'هال ورودی (داخل درب)',
+    title: 'ورودی داخل خانه (هال ورودی)',
     required: true,
     order: 2,
-    guidance: 'بلافاصله پس از عبور از درب ورودی، از مرکز هال ورودی تصویربرداری کنید تا مسیر پذیرایی و راهرو دیده شود.',
-    cameraHeightTip: 'درب ورودی بسته یا نیمه‌باز باشد تا دید تمیز و واقعی ایجاد شود',
+    guidance: 'بلافاصله پشت درب ورودی در مرکز هال بایستید تا درب ورود، راهرو و سالن پذیرایی دیده شوند.',
+    cameraHeightTip: 'بدون جابه‌جایی قدم‌ها، گوشی را روی محور بدن به آرامی ۳۶۰ درجه بچرخانید',
   },
   {
     sceneId: 'hallway',
@@ -59,8 +60,8 @@ export const CAPTURE_CHECKLIST_STEPS: CaptureChecklistStep[] = [
     title: 'راهرو و فضای ارتباطی',
     required: false,
     order: 3,
-    guidance: 'در مرکز راهروی ارتباطی بین اتاق‌ها و سرویس‌ها قرار بگیرید تا همه درب‌های جانبی قابل مشاهده باشند.',
-    cameraHeightTip: 'چراغ‌های راهرو روشن و درب اتاق‌ها نیمه‌باز باشد',
+    guidance: 'در مرکز راهروی ارتباطی بایستید و با چراغ‌های روشن، تمام درب‌های متصل را ثبت کنید.',
+    cameraHeightTip: 'درها نیمه‌باز باشند تا جهت اتصال به اتاق‌ها واضح بماند',
   },
   {
     sceneId: 'living_room',
@@ -68,8 +69,8 @@ export const CAPTURE_CHECKLIST_STEPS: CaptureChecklistStep[] = [
     title: 'پذیرایی و نشیمن',
     required: false,
     order: 4,
-    guidance: 'از مرکز سالن پذیرایی با دید کامل به پنجره‌ها، ورودی آشپزخانه و هال ورودی ثبت کنید.',
-    cameraHeightTip: 'پرده‌ها کنار زده شوند تا نور طبیعی یزد فضا را روشن کند',
+    guidance: 'از مرکز پذیرایی با دید به پنجره‌ها، ورودی آشپزخانه و هال، حلقه کامل افقی، بالا و پایین را ثبت کنید.',
+    cameraHeightTip: 'پرده‌ها را کنار بزنید تا نور متعادل و بدون سایه شدید داشته باشید',
   },
   {
     sceneId: 'kitchen',
@@ -77,44 +78,53 @@ export const CAPTURE_CHECKLIST_STEPS: CaptureChecklistStep[] = [
     title: 'آشپزخانه',
     required: false,
     order: 5,
-    guidance: 'از مرکز آشپزخانه به گونه‌ای که کابینت‌ها، جزیره و مسیر بازگشت به پذیرایی دیده شود ثبت کنید.',
-    cameraHeightTip: 'سطح کانتر مرتب و نور زیرکابینتی روشن باشد',
+    guidance: 'در مرکز آشپزخانه بایستید تا کابینت‌ها، جزیره و مسیر بازگشت به پذیرایی به‌طور کامل ثبت شوند.',
+    cameraHeightTip: 'در فضاهای کوچک دست‌ها را نزدیک‌تر به بدن نگه دارید تا خطای پارالاکس کم شود',
   },
   {
     sceneId: 'bedroom_1',
     type: 'bedroom',
-    title: 'اتاق خواب مستر / اول',
+    title: 'اتاق خواب اول / مستر',
     required: false,
     order: 6,
-    guidance: 'در مرکز اتاق خواب با دید به درب ورود، پنجره و کمد دیواری ثبت کنید.',
-    cameraHeightTip: 'درب ورودی اتاق نیمه‌باز باشد تا محل فلش بازگشت واضح باشد',
+    guidance: 'از مرکز اتاق خواب با دید به درب ورود، پنجره و کمدها تصویربرداری کروی کامل انجام دهید.',
+    cameraHeightTip: 'درب اتاق را نیمه‌باز بگذارید تا نقطه حرکت بازگشت دقیق قرار گیرد',
+  },
+  {
+    sceneId: 'bedroom_2',
+    type: 'bedroom',
+    title: 'اتاق خواب دوم',
+    required: false,
+    order: 7,
+    guidance: 'در مرکز اتاق خواب دوم بایستید و بدون قدم زدن، چرخش کامل دست را با راهنمای قطب‌نما تکمیل کنید.',
+    cameraHeightTip: 'نور اصلی اتاق روشن و حرکت دست آرام و یکنواخت باشد',
   },
   {
     sceneId: 'bathroom',
     type: 'bathroom',
     title: 'سرویس بهداشتی و حمام',
     required: false,
-    order: 7,
-    guidance: 'از آستانه یا مرکز سرویس بهداشتی/حمام با نور کامل تصویر ۳۶۰ درجه بگیرید.',
-    cameraHeightTip: 'از زاویه‌ای ثبت کنید که آینه بازتاب نامناسب نداشته باشد',
+    order: 8,
+    guidance: 'در مرکز سرویس بهداشتی یا حمام با نور کامل و چرخش آرام گوشی تصویربرداری کنید.',
+    cameraHeightTip: 'طوری بایستید که گوشی روبه‌روی آینه در کمترین زاویه مزاحم باشد',
   },
   {
     sceneId: 'balcony',
     type: 'balcony',
     title: 'بالکن، تراس یا حیاط',
     required: false,
-    order: 8,
-    guidance: 'در صورت وجود تراس، بالکن یا حیاط اختصاصی، یک نمای ۳۶۰ از دید بیرونی و درب بازگشت ثبت کنید.',
-    cameraHeightTip: 'در زمان نور ملایم (صبح یا عصر) ثبت کنید تا آسمان نسوزد',
+    order: 9,
+    guidance: 'روی بالکن یا حیاط بایستید تا نمای بیرونی و درب بازگشت به خانه در یک نقطه ثبت شوند.',
+    cameraHeightTip: 'مراقب نور مستقیم خورشید باشید تا آسمان و دیوار نسوزد',
   },
   {
     sceneId: 'other_space',
     type: 'other',
-    title: 'سایر فضاها (پارکینگ، استخر، روف‌گاردن)',
+    title: 'سایر فضاها (اتاق بیشتر، پارکینگ، روف‌گاردن)',
     required: false,
-    order: 9,
-    guidance: 'فضاهای ویژه مانند پارکینگ، استخر، انباری یا اتاق خواب‌های بیشتر را با شناسه اختصاصی اضافه کنید.',
-    cameraHeightTip: 'حتماً مسیر اتصال واقعی آن را به فضای مجاور وصل کنید',
+    order: 10,
+    guidance: 'فضاهای اضافه مانند اتاق خواب سوم، پارکینگ یا استخر را با نام اختصاصی ثبت کنید.',
+    cameraHeightTip: 'مسیر اتصال واقعی این فضا به راهرو یا ورودی را در ویرایشگر وصل کنید',
   },
 ];
 
@@ -161,12 +171,11 @@ export function createEmptyVirtualTour(params: {
     agencyName: params.agencyName || DEFAULT_AGENCY_NAME,
     marketplaceVisible: true,
     status: 'draft',
-    captureMethod: 'panorama_360',
+    captureMethod: 'handheld_studio',
     startSceneId: MANDATORY_START_SCENE_ID,
     requiredScenes: [...REQUIRED_SCENE_IDS],
     sceneFadeDurationMs: DEFAULT_SCENE_FADE_MS,
     scenes: [],
-    attachedVideos: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -222,7 +231,16 @@ export function validateVirtualTourGraph(
         code: 'SCENE_STILL_PROCESSING',
         severity: 'error',
         sceneId: scene.id,
-        message: `پردازش کاشی‌های چندوضوحی برای «${scene.title}» هنوز در حال انجام است.`,
+        message: `پردازش و دوخت پانورامای «${scene.title}» هنوز در حال انجام است.`,
+      });
+    }
+
+    if (scene.processingStatus === 'needs_recapture' || scene.processingStatus === 'error') {
+      issues.push({
+        code: 'SCENE_NEEDS_RECAPTURE',
+        severity: 'error',
+        sceneId: scene.id,
+        message: `صحنه «${scene.title}» پوشش کامل یا کیفیت دوخت مناسب ندارد و نیازمند عکاسی مجدد جهت‌های ناقص است.`,
       });
     }
   }
@@ -471,5 +489,7 @@ export function sanitizeHotspot(raw: Partial<TourHotspot>, fallbackIndex: number
       ? clampAngle(Number(raw.targetPitch), -45, 45)
       : undefined,
     infoText: typeof raw.infoText === 'string' ? raw.infoText.trim().slice(0, 280) : undefined,
+    suggestedByCv: typeof raw.suggestedByCv === 'boolean' ? raw.suggestedByCv : undefined,
+    approved: typeof raw.approved === 'boolean' ? raw.approved : undefined,
   };
 }
