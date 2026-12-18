@@ -166,6 +166,14 @@ export const ALL_AMENITIES = [
   { id: 'brand_new', label: 'کلید نخورده', group: 'building' },
   { id: 'bright_light', label: 'نورگیری عالی', group: 'building' },
   { id: 'loan_eligible', label: 'سند آزاد و قابلیت اخذ وام', group: 'building' },
+
+  // جزئیات تکمیلی فضا و تجهیزات داخلی (همگام با گام ۴ و صفحه آگهی)
+  { id: 'smart_intercom', label: 'آیفون تصویری هوشمند', group: 'interior_detail' },
+  { id: 'security_door', label: 'درب ورودی ضد سرقت', group: 'interior_detail' },
+  { id: 'modern_kitchen', label: 'کابینت مدرن و های‌گلاس', group: 'interior_detail' },
+  { id: 'hidden_lighting', label: 'نورپردازی سقفی و هالوژن', group: 'interior_detail' },
+  { id: 'built_in_closet', label: 'کمد دیواری جادار در اتاق‌ها', group: 'interior_detail' },
+  { id: 'modern_bath', label: 'سرویس فرنگی و شیرآلات برند', group: 'interior_detail' },
 ] as const;
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
@@ -581,7 +589,15 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         'investment_grade',
         'installment_swap',
       ];
-      const buildingIds = ['pool', 'garden', 'parking', 'cctv'];
+      const buildingIds = [
+        'pool',
+        'garden',
+        'parking',
+        'cctv',
+        'modern_kitchen',
+        'hidden_lighting',
+        'modern_bath',
+      ];
       return {
         showLandArea: true,
         showBuildingArea: true,
@@ -616,6 +632,9 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         'storage',
         'central_hvac',
         'cctv',
+        'security_door',
+        'hidden_lighting',
+        'modern_bath',
         'near_amenities',
         'installment_swap',
       ];
@@ -658,6 +677,14 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         'brand_new',
         'bright_light',
       ];
+      const interiorIds = [
+        'smart_intercom',
+        'security_door',
+        'modern_kitchen',
+        'hidden_lighting',
+        'built_in_closet',
+        'modern_bath',
+      ];
       const siteIds = [
         'corner_plot',
         'paved_alley',
@@ -683,9 +710,10 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         deedOptions,
         amenityGroups: [
           { title: 'امکانات ساختمان و حیاط', ids: buildingIds },
+          { title: 'تجهیزات داخلی و جزئیات فضا', ids: interiorIds },
           { title: 'موقعیت و شرایط معامله', ids: siteIds },
         ],
-        relevantAmenities: [...buildingIds, ...siteIds],
+        relevantAmenities: [...buildingIds, ...interiorIds, ...siteIds],
       };
     }
     default: {
@@ -703,6 +731,14 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         'cctv',
         'gym',
         'guest_suite',
+      ];
+      const interiorIds = [
+        'smart_intercom',
+        'security_door',
+        'modern_kitchen',
+        'hidden_lighting',
+        'built_in_closet',
+        'modern_bath',
       ];
       const extraIds = ['near_amenities', 'loan_eligible', 'installment_swap'];
       return {
@@ -723,12 +759,100 @@ export function getSubmissionFieldConfig(propertyType: PropertyType): Submission
         deedOptions,
         amenityGroups: [
           { title: 'امکانات آپارتمان و ساختمان', ids: buildingIds },
+          { title: 'تجهیزات داخلی و جزئیات فضا', ids: interiorIds },
           { title: 'مزایای موقعیت و معامله', ids: extraIds },
         ],
-        relevantAmenities: [...buildingIds, ...extraIds],
+        relevantAmenities: [...buildingIds, ...interiorIds, ...extraIds],
       };
     }
   }
+}
+
+const LEGACY_AMENITY_MAP: Record<string, string> = {
+  highglass_cabinet: 'modern_kitchen',
+  balcony_seating: 'balcony',
+  courtyard_view: 'garden',
+};
+
+export function normalizeLegacyAmenityIds(ids: readonly string[] | undefined): string[] {
+  if (!Array.isArray(ids)) return [];
+  const validIds = new Set<string>(ALL_AMENITIES.map((a) => a.id));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const mapped = LEGACY_AMENITY_MAP[raw] || raw;
+    if (validIds.has(mapped) && !seen.has(mapped)) {
+      seen.add(mapped);
+      out.push(mapped);
+    }
+  }
+  return out;
+}
+
+export function getSupplementalAmenitiesForPropertyType(
+  propertyType?: PropertyType
+): Array<{ id: string; label: string }> {
+  let ids: string[];
+  switch (propertyType) {
+    case 'land':
+      ids = [
+        'walled',
+        'paved_alley',
+        'corner_plot',
+        'water_connected',
+        'electricity_connected',
+        'gas_connected',
+      ];
+      break;
+    case 'old_house':
+      ids = [
+        'garden',
+        'walled',
+        'paved_alley',
+        'water_connected',
+        'electricity_connected',
+        'build_ready',
+      ];
+      break;
+    case 'garden':
+      ids = [
+        'garden',
+        'walled',
+        'pool',
+        'water_well',
+        'modern_kitchen',
+        'hidden_lighting',
+      ];
+      break;
+    case 'shop':
+    case 'office':
+      ids = [
+        'security_door',
+        'hidden_lighting',
+        'cctv',
+        'central_hvac',
+        'modern_bath',
+        'commercial_front',
+      ];
+      break;
+    default:
+      ids = [
+        'smart_intercom',
+        'security_door',
+        'modern_kitchen',
+        'hidden_lighting',
+        'built_in_closet',
+        'modern_bath',
+        'balcony',
+        'bright_light',
+      ];
+      break;
+  }
+
+  return ids
+    .map((id) => ALL_AMENITIES.find((a) => a.id === id))
+    .filter((x): x is (typeof ALL_AMENITIES)[number] => Boolean(x))
+    .map((a) => ({ id: a.id, label: a.label }));
 }
 
 export interface SubmissionDraft {

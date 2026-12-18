@@ -473,6 +473,19 @@
     color: #2C2118;
   }
 
+  .bamyazd-hotspot-ground .bamyazd-hotspot-pulse {
+    border-color: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.24), 0 10px 22px rgba(20, 20, 22, 0.35);
+  }
+
+  .bamyazd-hotspot-ground .bamyazd-hotspot-core {
+    width: 46px;
+    height: 46px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 2.5px solid #FFFFFF;
+    color: #141416;
+  }
+
   .bamyazd-hotspot-label {
     position: absolute;
     bottom: calc(100% + 2px);

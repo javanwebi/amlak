@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Box,
   Camera,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Cloud,
   Compass,
   DoorOpen,
   Download,
@@ -13,17 +15,22 @@ import {
   Eye,
   EyeOff,
   Footprints,
-  Link2,
   Lock,
   Plus,
   RefreshCw,
   Shield,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
   Unlock,
   Upload,
 } from 'lucide-react';
+import type { PropertyType } from '../../types';
 import {
+  getSupplementalAmenitiesForPropertyType,
+  toPersianDigits,
+} from '../../utils/propertyLogic';
+import {
+  type CalibrationProfile,
   type CaptureDirection,
   type DirectionSlotState,
   SPACE_PRESET_LABELS,
@@ -37,12 +44,16 @@ import {
 } from '../types';
 import { detectDeviceCapabilities } from '../capabilities';
 import {
+  confirmVerifiedSpaceLinks,
   createDefaultCaptureNode,
   evaluateWorkflowReadiness,
+  getPropertySpacePlan,
   getReadyNodesInProject,
+  isNodeCompleteAndVerified,
   normalizeVisionProject,
   rebuildSuggestedNavigationGraph,
 } from '../cv/navigationGraph';
+import { syncVisionProjectToCloud } from '../storage/cloudSync';
 import {
   ObjectUrlRegistry,
   createDefaultVisionProject,
@@ -53,6 +64,7 @@ import {
   exportVisionZipBundle,
   importVisionZipBundle,
 } from '../storage/zipArchive';
+import { type Spatial3DStatusResponse, fetchSpatial3DStatus } from '../spatial3d/spatial3dService';
 import { type RunningStitchJob, runPanoramaStitchJob } from '../workers/stitchClient';
 import { PrivacyRedactorModal } from './PrivacyRedactorModal';
 import { type NodePostCaptureAction, VisionCameraStudio } from './VisionCameraStudio';
@@ -64,33 +76,34 @@ export interface VisionStudioSummary {
   totalSpaces: number;
   readySpaces: number;
   readyNodes?: number;
+  complete360Nodes?: number;
   ownerPublishApproved?: boolean;
   canUnlockAmenities?: boolean;
   hotspotsCount: number;
+  cloudSyncedTourId?: string;
+  cloudSyncedAt?: string;
+  cloudPublished?: boolean;
 }
 
 export interface BamYazdVisionStudioProps {
   propertyDraftKey: string;
+  propertyType?: PropertyType;
   propertyTitle?: string;
   neighborhood?: string;
+  isAuthenticated?: boolean;
+  selectedAmenities?: string[];
+  onToggleAmenity?: (id: string) => void;
   onStatusChange?: (summary: VisionStudioSummary) => void;
 }
 
-const SUPPLEMENTAL_AMENITIES = [
-  { id: 'smart_intercom', label: 'آیفون تصویری هوشمند' },
-  { id: 'security_door', label: 'درب ورودی ضد سرقت' },
-  { id: 'highglass_cabinet', label: 'کابینت مدرن / های‌گلاس' },
-  { id: 'hidden_lighting', label: 'نورپردازی سقفی و هالوژن' },
-  { id: 'built_in_closet', label: 'کمد دیواری جادار در اتاق‌ها' },
-  { id: 'balcony_seating', label: 'بالکن قابل چیدمان و نورگیر' },
-  { id: 'modern_bath', label: 'سرویس فرنگی و شیرآلات برند' },
-  { id: 'courtyard_view', label: 'چشم‌انداز و دسترسی عالی به فضاها' },
-] as const;
-
 export function BamYazdVisionStudio({
   propertyDraftKey,
+  propertyType,
   propertyTitle,
   neighborhood,
+  isAuthenticated = false,
+  selectedAmenities,
+  onToggleAmenity,
   onStatusChange,
 }: BamYazdVisionStudioProps) {
   const capabilities = useMemo(() => detectDeviceCapabilities(), []);
@@ -105,7 +118,6 @@ export function BamYazdVisionStudio({
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'info' | 'error' | 'success'; text: string } | null>(null);
 
-  // Selected space & camera state
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>('');
   const [cameraTarget, setCameraTarget] = useState<{
     spaceId: string;
@@ -115,26 +127,66 @@ export function BamYazdVisionStudio({
 
   // Viewer & Privacy Redactor modals
   const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerEditable, setViewerEditable] = useState(true);
+  const [viewerEditable, setViewerEditable] = useState(false);
   const [viewerInitialNodeId, setViewerInitialNodeId] = useState<string | undefined>(undefined);
   const [privacyTarget, setPrivacyTarget] = useState<{
     space: VisionSpace;
     node: VisionCaptureNode;
   } | null>(null);
 
-  // Add extra space UI
+  // Collapsed Advanced / Admin Tools Drawer
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [addSpaceOpen, setAddSpaceOpen] = useState(false);
   const [newPreset, setNewPreset] = useState<VisionSpacePreset>('bedroom');
   const [newCustomName, setNewCustomName] = useState('');
-
-  // Expert ZIP / Project drawer (collapsed by default so user stays focused)
-  const [expertToolsOpen, setExpertToolsOpen] = useState(false);
   const [includeRawInZip, setIncludeRawInZip] = useState(false);
 
-  // Stitching progress
+  // Processing & Cloud Sync states
   const [stitchingNodeId, setStitchingNodeId] = useState<string | null>(null);
   const [stitchProgress, setStitchProgress] = useState<StitchProgressEvent | null>(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [cloudProgressMsg, setCloudProgressMsg] = useState<string | null>(null);
+  const [cloudMeta, setCloudMeta] = useState<{
+    tourId?: string;
+    syncedAt?: string;
+    published?: boolean;
+  }>({});
   const [exportingZip, setExportingZip] = useState(false);
+  const [spatialStatus, setSpatialStatus] = useState<Spatial3DStatusResponse | null>(null);
+
+  const supplementalList = useMemo(
+    () => getSupplementalAmenitiesForPropertyType(propertyType),
+    [propertyType]
+  );
+
+  const effectiveAmenities = selectedAmenities ?? project?.supplementalAmenities ?? [];
+
+  const emitSummary = useCallback(
+    (proj: VisionProject, overrideCloud?: { tourId?: string; syncedAt?: string; published?: boolean }) => {
+      const r = evaluateWorkflowReadiness(proj);
+      const readyList = getReadyNodesInProject(proj);
+      const readySpacesCount = proj.spaces.filter(
+        (s) => s.existsInProperty && s.nodes.some((n) => Boolean(n.panoramaBlobKey))
+      ).length;
+      const meta = overrideCloud ?? cloudMeta;
+
+      onStatusChange?.({
+        projectId: proj.id,
+        status: proj.status,
+        totalSpaces: proj.spaces.filter((s) => s.existsInProperty).length,
+        readySpaces: readySpacesCount,
+        readyNodes: readyList.length,
+        complete360Nodes: r.totalComplete360Nodes,
+        ownerPublishApproved: Boolean(proj.ownerPublishApproved),
+        canUnlockAmenities: r.canUnlockAmenities,
+        hotspotsCount: proj.hotspots.length,
+        cloudSyncedTourId: meta.tourId,
+        cloudSyncedAt: meta.syncedAt,
+        cloudPublished: meta.published,
+      });
+    },
+    [cloudMeta, onStatusChange]
+  );
 
   const refreshMetadata = useCallback(
     async (proj: VisionProject) => {
@@ -161,27 +213,12 @@ export function BamYazdVisionStudio({
       }
       setNodeFrameCounts(counts);
       setNodeThumbUrls(urls);
-
-      const readiness = evaluateWorkflowReadiness(proj);
-      const readyNodesCount = getReadyNodesInProject(proj).length;
-      const readySpacesCount = proj.spaces.filter(
-        (s) => s.existsInProperty && s.nodes.some((n) => Boolean(n.panoramaBlobKey))
-      ).length;
-
-      onStatusChange?.({
-        projectId: proj.id,
-        status: proj.status,
-        totalSpaces: proj.spaces.filter((s) => s.existsInProperty).length,
-        readySpaces: readySpacesCount,
-        readyNodes: readyNodesCount,
-        ownerPublishApproved: Boolean(proj.ownerPublishApproved),
-        canUnlockAmenities: readiness.canUnlockAmenities,
-        hotspotsCount: proj.hotspots.length,
-      });
+      emitSummary(proj);
     },
-    [onStatusChange]
+    [emitSummary]
   );
 
+  // Initialize or adapt project when draftKey / propertyType changes
   useEffect(() => {
     let cancelled = false;
     const init = async () => {
@@ -190,17 +227,48 @@ export function BamYazdVisionStudio({
         if (!proj) {
           proj = createDefaultVisionProject({
             propertyDraftKey,
+            propertyType,
             title: propertyTitle || 'تور ۳۶۰ درجه ملک',
             neighborhood,
           });
           await visionDb.saveProject(proj);
+        } else if (
+          propertyType &&
+          proj.propertyType !== propertyType &&
+          getReadyNodesInProject(proj).length === 0
+        ) {
+          // Brand-new project with 0 captures: safely adapt default spaces to newly selected propertyType
+          const plan = getPropertySpacePlan(propertyType);
+          const adaptedSpaces = plan.map((item, idx) =>
+            createSpaceWithDefaultNode({
+              id: item.id,
+              projectId: proj!.id,
+              preset: item.preset,
+              name: item.name,
+              orderIndex: idx,
+              isMandatoryStart: Boolean(item.isMandatoryStart),
+              isMandatoryWorkflow: item.isMandatoryWorkflow,
+              existsInProperty: true,
+            })
+          );
+          proj = normalizeVisionProject({
+            ...proj,
+            propertyType,
+            activeSpaceId: adaptedSpaces[0]?.id || 'front_door',
+            activeNodeId: adaptedSpaces[0]?.nodes[0]?.id,
+            spaces: adaptedSpaces,
+            updatedAt: new Date().toISOString(),
+          });
+          await visionDb.saveProject(proj);
+        } else if (propertyType && !proj.propertyType) {
+          proj = normalizeVisionProject({ ...proj, propertyType });
+          await visionDb.saveProject(proj);
         }
+
         if (cancelled) return;
         const normalized = normalizeVisionProject(proj);
         setProject(normalized);
-        setSelectedSpaceId(
-          normalized.activeSpaceId || normalized.spaces[0]?.id || 'front_door'
-        );
+        setSelectedSpaceId(normalized.activeSpaceId || normalized.spaces[0]?.id || 'front_door');
         await refreshMetadata(normalized);
       } catch (err) {
         if (!cancelled) {
@@ -217,7 +285,32 @@ export function BamYazdVisionStudio({
     return () => {
       cancelled = true;
     };
-  }, [propertyDraftKey, propertyTitle, neighborhood, refreshMetadata]);
+  }, [propertyDraftKey, propertyType, propertyTitle, neighborhood, refreshMetadata]);
+
+  // Lazy load honest Spatial 3D GPU availability when Advanced drawer is opened
+  useEffect(() => {
+    if (!advancedOpen || spatialStatus) return;
+    if (
+      propertyDraftKey === 'draft-guest' ||
+      (propertyDraftKey.startsWith('draft-') && !project?.cloudSyncedTourId)
+    ) {
+      setSpatialStatus({
+        available: false,
+        configured: false,
+        engine: 'smart_panorama',
+        message:
+          'سرویس پردازش سه‌بعدی GPU برای پیش‌نویس محلی فعال نیست؛ پس از ذخیره ابری در صورت پیکربندی سرور بررسی می‌شود.',
+      });
+      return;
+    }
+    let cancelled = false;
+    fetchSpatial3DStatus(project?.cloudSyncedTourId || propertyDraftKey).then((res) => {
+      if (!cancelled) setSpatialStatus(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [advancedOpen, propertyDraftKey, project?.cloudSyncedTourId, spatialStatus]);
 
   useEffect(() => {
     const reg = thumbRegistryRef.current;
@@ -229,7 +322,10 @@ export function BamYazdVisionStudio({
 
   const persistProject = useCallback(
     async (next: VisionProject, rebuildGraph = false) => {
-      const normalized = normalizeVisionProject(next);
+      const normalized = normalizeVisionProject({
+        ...next,
+        propertyType: next.propertyType || propertyType,
+      });
       const hotspots = rebuildGraph
         ? rebuildSuggestedNavigationGraph(normalized)
         : normalized.hotspots;
@@ -251,7 +347,7 @@ export function BamYazdVisionStudio({
       await refreshMetadata(updated);
       return updated;
     },
-    [refreshMetadata]
+    [propertyType, refreshMetadata]
   );
 
   const readiness = useMemo(
@@ -267,25 +363,42 @@ export function BamYazdVisionStudio({
     [project?.spaces]
   );
 
-  const nextActionSpace = useMemo(() => {
+  // Next guided space: prioritize incomplete 360 scans or uncaptured mandatory spaces first
+  const nextActionTarget = useMemo(() => {
     if (!project) return null;
-    const firstUncaptured = existingSpaces.find(
-      (sp) => !sp.nodes.some((n) => Boolean(n.panoramaBlobKey)) || !sp.confirmed
-    );
-    return firstUncaptured || existingSpaces[0] || null;
+    for (const sp of existingSpaces) {
+      const partialNode = sp.nodes.find(
+        (n) => Boolean(n.panoramaBlobKey) && !isNodeCompleteAndVerified(n)
+      );
+      if (partialNode) {
+        return { space: sp, node: partialNode, recapture: true };
+      }
+      const uncapturedNode = sp.nodes.find((n) => !n.panoramaBlobKey);
+      if (uncapturedNode) {
+        return { space: sp, node: uncapturedNode, recapture: false };
+      }
+    }
+    const firstSp = existingSpaces[0];
+    return firstSp && firstSp.nodes[0]
+      ? { space: firstSp, node: firstSp.nodes[0], recapture: false }
+      : null;
   }, [project, existingSpaces]);
 
   const activeSpace = useMemo(() => {
     if (!project) return null;
     return (
       project.spaces.find((s) => s.id === selectedSpaceId) ||
-      nextActionSpace ||
+      nextActionTarget?.space ||
       project.spaces[0] ||
       null
     );
-  }, [project, selectedSpaceId, nextActionSpace]);
+  }, [project, selectedSpaceId, nextActionTarget]);
 
-  // Helper to open camera for a specific space + node
+  const readyNodes = useMemo(
+    () => (project ? getReadyNodesInProject(project) : []),
+    [project]
+  );
+
   const openCameraForNode = useCallback(
     (spaceId: string, nodeId: string, recapture = false) => {
       setSelectedSpaceId(spaceId);
@@ -294,7 +407,6 @@ export function BamYazdVisionStudio({
     []
   );
 
-  // Add a new capture position (~1–2m apart) inside an existing space
   const addNodeToSpace = useCallback(
     async (baseProj: VisionProject, spaceId: string, autoOpenCamera = false) => {
       const targetSp = baseProj.spaces.find((s) => s.id === spaceId);
@@ -304,7 +416,7 @@ export function BamYazdVisionStudio({
         id: `${spaceId}_node_${nextIndex + 1}_${Date.now().toString(36).slice(-3)}`,
         projectId: baseProj.id,
         spaceId,
-        name: `نقطه ${nextIndex + 1}`,
+        name: `نقطه ${toPersianDigits(nextIndex + 1)}`,
         orderIndex: nextIndex,
       });
       const updated = await persistProject({
@@ -323,14 +435,14 @@ export function BamYazdVisionStudio({
     [persistProject, openCameraForNode]
   );
 
-  // Run Web Worker spherical CV stitch for a specific node + execute post-capture user choice
   const runStitchForNode = useCallback(
     async (
       spaceId: string,
       nodeId: string,
       providedFrames?: VisionFrameRecord[],
       directionsSnapshot?: Record<CaptureDirection, DirectionSlotState>,
-      postAction?: NodePostCaptureAction
+      postAction?: NodePostCaptureAction,
+      calibration?: CalibrationProfile
     ) => {
       if (!project) return;
       const targetSpace = project.spaces.find((s) => s.id === spaceId);
@@ -345,7 +457,7 @@ export function BamYazdVisionStudio({
       if (frameRecords.length < 2) {
         setNotice({
           type: 'error',
-          text: 'برای دوخت پانورامای این نقطه حداقل ۲ تصویر ثبت‌شده لازم است.',
+          text: 'برای دوخت پانورامای این نقطه حداقل ۲ تصویر باکیفیت لازم است.',
         });
         return;
       }
@@ -366,7 +478,7 @@ export function BamYazdVisionStudio({
       setStitchingNodeId(nodeId);
       setStitchProgress({
         stage: 'decoding',
-        stageLabelFa: `در حال دوخت ۳۶۰° «${targetSpace.name} · ${targetNode.name}»...`,
+        stageLabelFa: `در حال دوخت ۳۶۰° «${targetSpace.name}»...`,
         percent: 3,
       });
 
@@ -374,6 +486,8 @@ export function BamYazdVisionStudio({
         frames: framesWithBlobs,
         outputWidth: capabilities.recommendedOutputWidth,
         outputHeight: capabilities.recommendedOutputHeight,
+        lensK1: calibration?.k1,
+        lensK2: calibration?.k2,
         onProgress: (ev) => setStitchProgress(ev),
       });
       stitchJobRef.current = job;
@@ -436,34 +550,36 @@ export function BamYazdVisionStudio({
           }
         }
 
+        const isVerifiedComplete = result.coverage.isComplete360;
         const nextSpaces: VisionSpace[] = project.spaces.map((sp) => {
           if (sp.id !== spaceId) return sp;
           const nextNodes = sp.nodes.map((nd) =>
             nd.id === nodeId
               ? {
                   ...nd,
-                  status: result.coverage.isComplete360
-                    ? ('ready_360' as const)
-                    : ('ready_partial' as const),
+                  status: isVerifiedComplete ? ('ready_360' as const) : ('ready_partial' as const),
                   directions: directionsSnapshot || nd.directions,
                   panoramaBlobKey: panoKey,
                   lowResPanoramaBlobKey: lowResKey,
                   thumbnailBlobKey: thumbKey,
                   coverage: result.coverage,
                   stitchDiagnostics: result.diagnostics,
-                  confirmed: true,
+                  confirmed: isVerifiedComplete,
                   updatedAt: now,
                 }
               : nd
           );
+
+          // Strict gating: NEVER mark a space confirmed if the stitch is incomplete!
+          const spaceHasComplete = nextNodes.some((n) => isNodeCompleteAndVerified(n));
+          const shouldConfirmSpace =
+            spaceHasComplete &&
+            (sp.confirmed || postAction === 'complete_space' || postAction === 'next_space');
+
           return {
             ...sp,
             nodes: nextNodes,
-            confirmed:
-              postAction === 'complete_space' ||
-              postAction === 'next_space' ||
-              sp.confirmed ||
-              true,
+            confirmed: Boolean(shouldConfirmSpace),
             updatedAt: now,
           };
         });
@@ -471,23 +587,24 @@ export function BamYazdVisionStudio({
         const updatedProj = await persistProject(
           {
             ...project,
+            calibrationProfile: calibration || project.calibrationProfile,
             status: 'ready',
+            ownerPublishApproved: false,
             spaces: nextSpaces,
           },
           true
         );
 
         setNotice({
-          type: result.coverage.isComplete360 ? 'success' : 'info',
-          text: result.coverage.isComplete360
-            ? `نقطه «${targetNode.name}» در «${targetSpace.name}» با پوشش ۳۶۰° کامل آماده شد.`
-            : `«${targetSpace.name} · ${targetNode.name}» دوخته شد (پوشش ${result.coverage.coveragePercent}٪). زوایای ناقص را می‌توانید تکمیل کنید.`,
+          type: isVerifiedComplete ? 'success' : 'info',
+          text: isVerifiedComplete
+            ? `«${targetSpace.name}» با پوشش ۳۶۰° کامل (${toPersianDigits(result.coverage.coveragePercent)}٪) دوخته و آماده شد.`
+            : `«${targetSpace.name}» با پوشش ${toPersianDigits(result.coverage.coveragePercent)}٪ ذخیره شد اما هنوز کامل نیست؛ لطفاً زوایای خالی را تکمیل کنید.`,
         });
 
-        // Handle post-capture workflow navigation requested by user inside Camera Studio
         if (postAction === 'continue_same_space') {
           await addNodeToSpace(updatedProj, spaceId, true);
-        } else if (postAction === 'next_space') {
+        } else if (postAction === 'next_space' && isVerifiedComplete) {
           const orderedActive = updatedProj.spaces
             .filter((s) => s.existsInProperty)
             .sort((a, b) => a.orderIndex - b.orderIndex);
@@ -520,11 +637,109 @@ export function BamYazdVisionStudio({
     ]
   );
 
+  // Confirm verified complete nodes, verify connecting arrows, and sync to cloud
+  const handleApproveAndSync = async () => {
+    if (!project || syncingCloud) return;
+
+    const completeNodesCount = readyNodes.filter((item) => isNodeCompleteAndVerified(item.node)).length;
+    if (completeNodesCount === 0) {
+      setNotice({
+        type: 'error',
+        text: 'حداقل یک فضای دارای پوشش ۳۶۰° کامل لازم است. ابتدا زوایای ناقص را تکمیل کنید.',
+      });
+      return;
+    }
+
+    // Confirm spaces that have verified 360 scans and verify connecting hotspots
+    const updatedSpaces = project.spaces.map((sp) => {
+      const hasComplete = sp.nodes.some((n) => isNodeCompleteAndVerified(n));
+      return {
+        ...sp,
+        confirmed: hasComplete,
+        nodes: sp.nodes.map((nd) => ({
+          ...nd,
+          confirmed: isNodeCompleteAndVerified(nd),
+        })),
+      };
+    });
+
+    const verifiedHotspots = confirmVerifiedSpaceLinks({
+      ...project,
+      spaces: updatedSpaces,
+    });
+
+    const approvedProject = await persistProject(
+      {
+        ...project,
+        spaces: updatedSpaces,
+        hotspots: verifiedHotspots,
+        ownerPublishApproved: true,
+        status: 'ready',
+      },
+      false
+    );
+
+    const nextReadiness = evaluateWorkflowReadiness(approvedProject);
+    if (!nextReadiness.canUnlockAmenities) {
+      setNotice({
+        type: 'info',
+        text: `فضاهای کامل ذخیره شدند، اما برای تأیید نهایی تور باید موارد الزامی تکمیل شوند: ${nextReadiness.missingWorkflowItemsFa[0] || ''}`,
+      });
+      return;
+    }
+
+    if (!isAuthenticated) {
+      setNotice({
+        type: 'success',
+        text: 'تور شما در مرورگر ذخیره و تأیید شد. برای ذخیره ابری و انتشار روی آگهی، در حساب کاربری خود وارد شوید.',
+      });
+      return;
+    }
+
+    setSyncingCloud(true);
+    setCloudProgressMsg('در حال آماده‌سازی تصاویر پانوراما برای ارسال ابری...');
+    try {
+      const result = await syncVisionProjectToCloud({
+        project: approvedProject,
+        targetPropertyId: propertyDraftKey,
+        publishIfValid: nextReadiness.canUnlockAmenities,
+        onProgress: (msg) => setCloudProgressMsg(msg),
+      });
+
+      const nextMeta = {
+        tourId: result.tour.propertyId,
+        syncedAt: new Date().toISOString(),
+        published: result.publishedOnServer,
+      };
+      setCloudMeta(nextMeta);
+      emitSummary(approvedProject, nextMeta);
+
+      setNotice({
+        type: 'success',
+        text: result.publishedOnServer
+          ? `تور ۳۶۰° با ${toPersianDigits(result.uploadedSceneCount)} صحنه تأیید و در سرور ذخیره شد (پس از ثبت ملک به آگهی متصل می‌شود).`
+          : 'تور ۳۶۰° به‌صورت پیش‌نویس در سرور ذخیره شد.',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? `ذخیره محلی انجام شد اما همگام‌سازی ابری ناموفق بود: ${err.message}`
+            : 'خطا در همگام‌سازی ابری تور.',
+      });
+    } finally {
+      setSyncingCloud(false);
+      setCloudProgressMsg(null);
+    }
+  };
+
   const handleToggleSpaceExists = async (spaceId: string, exists: boolean) => {
     if (!project) return;
     await persistProject(
       {
         ...project,
+        ownerPublishApproved: false,
         spaces: project.spaces.map((sp) =>
           sp.id === spaceId ? { ...sp, existsInProperty: exists } : sp
         ),
@@ -537,7 +752,6 @@ export function BamYazdVisionStudio({
     if (!project) return;
     const sp = project.spaces.find((s) => s.id === spaceId);
     if (!sp || sp.nodes.length <= 1) {
-      // If single node in space, reset it cleanly instead of deleting space skeleton
       await visionDb.deleteNodeAssets(project.id, spaceId, nodeId);
       const resetNode = createDefaultCaptureNode({
         id: nodeId,
@@ -549,6 +763,7 @@ export function BamYazdVisionStudio({
       await persistProject(
         {
           ...project,
+          ownerPublishApproved: false,
           spaces: project.spaces.map((s) =>
             s.id === spaceId ? { ...s, nodes: [resetNode], confirmed: false } : s
           ),
@@ -568,6 +783,7 @@ export function BamYazdVisionStudio({
     await persistProject(
       {
         ...project,
+        ownerPublishApproved: false,
         spaces: project.spaces.map((s) => (s.id === spaceId ? { ...s, nodes: remaining } : s)),
         hotspots: project.hotspots.filter(
           (h) => h.sourceNodeId !== nodeId && h.targetNodeId !== nodeId
@@ -575,7 +791,7 @@ export function BamYazdVisionStudio({
       },
       true
     );
-    setNotice({ type: 'info', text: 'نقطه تصویربرداری انتخاب‌شده حذف و مسیرهای پیمایش به‌روزرسانی شد.' });
+    setNotice({ type: 'info', text: 'نقطه تصویربرداری حذف و مسیرهای تور به‌روزرسانی شد.' });
   };
 
   const handleAddCustomSpace = async () => {
@@ -583,7 +799,8 @@ export function BamYazdVisionStudio({
     const baseLabel = SPACE_PRESET_LABELS[newPreset];
     const sameCount = project.spaces.filter((s) => s.preset === newPreset).length;
     const name =
-      newCustomName.trim() || (sameCount > 0 ? `${baseLabel} ${sameCount + 1}` : baseLabel);
+      newCustomName.trim() ||
+      (sameCount > 0 ? `${baseLabel} ${toPersianDigits(sameCount + 1)}` : baseLabel);
 
     const newSp = createSpaceWithDefaultNode({
       id: `${newPreset}_${Date.now().toString(36)}`,
@@ -606,8 +823,13 @@ export function BamYazdVisionStudio({
     setNotice({ type: 'success', text: `فضای «${name}» به مسیر ملک اضافه شد.` });
   };
 
-  const handleToggleAmenity = async (amenityId: string) => {
-    if (!project || !readiness?.canUnlockAmenities) return;
+  const handleToggleAmenityClick = async (amenityId: string) => {
+    if (!readiness?.canUnlockAmenities) return;
+    if (onToggleAmenity) {
+      onToggleAmenity(amenityId);
+      return;
+    }
+    if (!project) return;
     const current = project.supplementalAmenities || [];
     const next = current.includes(amenityId)
       ? current.filter((x) => x !== amenityId)
@@ -620,7 +842,7 @@ export function BamYazdVisionStudio({
     await persistProject({ ...project, status: 'deferred' });
     setNotice({
       type: 'info',
-      text: 'ثبت تور به زمان دیگری موکول شد؛ اطلاعات واردشده شما کاملاً محفوظ است.',
+      text: 'ساخت تور به زمان دیگری موکول شد؛ اطلاعات واردشده شما کاملاً محفوظ است.',
     });
   };
 
@@ -646,9 +868,7 @@ export function BamYazdVisionStudio({
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       setNotice({
         type: 'success',
-        text: rawOnly
-          ? 'آرشیو تصاویر خام (ZIP) آماده و دانلود شد.'
-          : 'بسته کامل تور ۳۶۰° آفلاین (ZIP) دانلود شد.',
+        text: rawOnly ? 'آرشیو تصاویر خام (ZIP) دانلود شد.' : 'بسته آفلاین تور ۳۶۰° (ZIP) دانلود شد.',
       });
     } catch (err) {
       setNotice({
@@ -669,7 +889,7 @@ export function BamYazdVisionStudio({
       await refreshMetadata(imported);
       setNotice({
         type: 'success',
-        text: `پروژه «${imported.title}» با ${imported.spaces.length} فضا وارد شد.`,
+        text: `پروژه «${imported.title}» با ${toPersianDigits(imported.spaces.length)} فضا وارد شد.`,
       });
     } catch (err) {
       setNotice({
@@ -678,11 +898,6 @@ export function BamYazdVisionStudio({
       });
     }
   };
-
-  const readyNodes = useMemo(
-    () => (project ? getReadyNodesInProject(project) : []),
-    [project]
-  );
 
   if (loading || !project || !readiness) {
     return (
@@ -707,8 +922,12 @@ export function BamYazdVisionStudio({
     : undefined;
 
   const activeSpaceNodes = activeSpace?.nodes || [];
-  const activeSpaceNextNode =
-    activeSpaceNodes.find((n) => !n.panoramaBlobKey) || activeSpaceNodes[0];
+  const hasAnyReadyNodes = readyNodes.length > 0;
+  const startOrContinueLabel = !hasAnyReadyNodes
+    ? 'شروع اسکن ملک'
+    : nextActionTarget?.recapture
+    ? `ادامه اسکن (${nextActionTarget.space.name})`
+    : 'ادامه اسکن';
 
   return (
     <section
@@ -717,60 +936,50 @@ export function BamYazdVisionStudio({
       data-stitching={stitchingNodeId || ''}
       data-workflow-stage={readiness.recommendedStage}
       data-amenities-unlocked={readiness.canUnlockAmenities ? 'true' : 'false'}
-      className="rounded-2xl bg-[#141416] text-white border border-white/12 overflow-hidden shadow-2xl"
+      className="rounded-2xl bg-[#141416] text-white border border-white/12 overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]"
     >
-      {/* Top Customer Banner */}
-      <header className="p-4 sm:p-5 bg-[#1B1B1F] border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Header */}
+      <header className="p-4 sm:p-5 bg-[#1B1B1F] border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="w-11 h-11 rounded-2xl bg-[#ECB122] text-[#141416] flex items-center justify-center shrink-0">
             <Compass className="w-6 h-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-extrabold text-white">
-                ساخت تور مجازی قدم‌به‌قدم ملک (۳۶۰°)
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                اسکن ۳۶۰ درجه ملک
               </h3>
               {project.status === 'deferred' && (
-                <span className="px-2.5 py-0.5 rounded-lg bg-[#24242B] border border-[#ECB122]/40 text-[#ECB122] text-[11px] font-bold">
-                  موکول‌شده به بعد
+                <span className="px-2 py-0.5 rounded-lg bg-[#24242B] border border-[#ECB122]/40 text-[#ECB122] text-[11px] font-bold">
+                  موکول به بعد
+                </span>
+              )}
+              {cloudMeta.tourId && (
+                <span className="px-2 py-0.5 rounded-lg bg-[#1F3A2B] border border-[#4ADE80]/40 text-[#4ADE80] text-[11px] font-bold inline-flex items-center gap-1">
+                  <Cloud className="w-3 h-3" />
+                  ذخیره ابری آماده
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#B8B8C2] mt-0.5 leading-6">
-              دقیقاً به ترتیب از <strong className="text-white">درب ورودی</strong> تصویربرداری را آغاز کنید تا بازدیدکننده مثل قدم زدن واقعی در خانه بین فضاها جابه‌جا شود.
+            <p className="text-xs text-[#C4C4CE] mt-1 leading-6">
+              با دوربین گوشی از {existingSpaces[0]?.name || 'درب ورودی'} شروع کنید و به ترتیب بخش‌های ملک را اسکن کنید.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {readyNodes.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setViewerEditable(true);
-                setViewerInitialNodeId(readyNodes[0].node.id);
-                setViewerOpen(true);
-              }}
-              className="min-h-[44px] px-4 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2"
-            >
-              <Eye className="w-4 h-4" />
-              <span>پیش‌نمایش تعاملی ({readyNodes.length} نقطه)</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleDeferTour}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] border border-white/10 text-white text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <Clock className="w-4 h-4 text-[#ECB122]" />
-            <span>ثبت در زمان دیگر</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleDeferTour}
+          className="min-h-[44px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] border border-white/12 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+        >
+          <Clock className="w-4 h-4 text-[#ECB122]" />
+          <span>بعداً ثبت می‌کنم</span>
+        </button>
       </header>
 
-      <div className="p-4 sm:p-6 space-y-5">
+      <div className="p-3.5 sm:p-6 space-y-4">
         {capabilities.warnings.length > 0 && (
-          <div className="rounded-xl bg-[#24242B] border border-[#ECB122]/35 p-3 flex items-start gap-2.5 text-xs text-[#E5E5EE]">
+          <div className="rounded-xl bg-[#24242B] border border-[#ECB122]/35 p-3 flex items-start gap-2 text-xs text-[#E5E5EE]">
             <AlertTriangle className="w-4 h-4 text-[#ECB122] shrink-0 mt-0.5" />
             <span>{capabilities.warnings[0]}</span>
           </div>
@@ -778,28 +987,29 @@ export function BamYazdVisionStudio({
 
         {notice && (
           <div
-            className={`rounded-xl p-3.5 text-xs font-bold flex items-center justify-between gap-3 border ${
+            className={`rounded-xl p-3 text-xs font-bold flex items-center justify-between gap-2.5 border ${
               notice.type === 'error'
-                ? 'bg-[#9E2A2B]/25 border-[#F87171]/40 text-white'
+                ? 'bg-[#9E2A2B]/30 border-[#F87171]/45 text-white'
                 : notice.type === 'success'
-                ? 'bg-[#1F3A2B] border-[#4ADE80]/40 text-white'
+                ? 'bg-[#1F3A2B] border-[#4ADE80]/45 text-white'
                 : 'bg-[#24242B] border-[#ECB122]/40 text-white'
             }`}
           >
-            <span>{notice.text}</span>
+            <span className="leading-5">{notice.text}</span>
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="text-[#B8B8C2] hover:text-white px-2"
+              aria-label="بستن پیام"
+              className="text-[#C4C4CE] hover:text-white px-2 min-h-[32px]"
             >
               ×
             </button>
           </div>
         )}
 
-        {/* Real Web Worker Stitching Progress */}
+        {/* Active Web Worker Stitch or Cloud Sync Progress */}
         {stitchingNodeId && stitchProgress && (
-          <div className="rounded-2xl bg-[#1B1B1F] border border-[#ECB122]/50 p-4 space-y-2.5">
+          <div className="rounded-2xl bg-[#1B1B1F] border border-[#ECB122]/55 p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="text-xs sm:text-sm font-extrabold text-white">
                 {stitchProgress.stageLabelFa}
@@ -812,7 +1022,7 @@ export function BamYazdVisionStudio({
                   setStitchingNodeId(null);
                   setStitchProgress(null);
                 }}
-                className="min-h-[34px] px-3 rounded-lg bg-[#9E2A2B] text-white text-xs font-bold"
+                className="min-h-[36px] px-3 rounded-lg bg-[#9E2A2B] text-white text-xs font-bold"
               >
                 لغو
               </button>
@@ -826,139 +1036,157 @@ export function BamYazdVisionStudio({
           </div>
         )}
 
-        {/* 1. Single Next Action Prompt Card */}
-        {nextActionSpace && (
-          <div className="rounded-2xl bg-gradient-to-l from-[#24242B] to-[#1B1B1F] border border-[#ECB122]/45 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold text-[#ECB122]">
-                {readiness.totalReadyNodes === 0 ? 'شروع از نقطه اول' : 'گام پیشنهادی بعدی'}
-              </div>
-              <h4 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
-                <RoomPresetIcon preset={nextActionSpace.preset} />
-                <span>
-                  {nextActionSpace.nodes.some((n) => Boolean(n.panoramaBlobKey))
-                    ? `بررسی و تکمیل «${nextActionSpace.name}»`
-                    : `تصویربرداری از «${nextActionSpace.name}»`}
-                </span>
-              </h4>
-              <p className="text-xs text-[#B8B8C2] leading-6">
-                {nextActionSpace.isMandatoryStart
-                  ? 'در جلوی درب ورودی بایستید و ۶ جهت (جلو، راست، پشت، چپ، سقف، کف) را ثبت کنید.'
-                  : 'در یک نقطه ثابت بایستید، ۶ جهت را بگیرید و برای فضاهای بزرگ‌تر چند نقطه اضافه کنید.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {nextActionSpace.nodes[0] && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetNd =
-                      nextActionSpace.nodes.find((n) => !n.panoramaBlobKey) ||
-                      nextActionSpace.nodes[0];
-                    openCameraForNode(nextActionSpace.id, targetNd.id, false);
-                  }}
-                  className="min-h-[46px] px-5 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>
-                    {nextActionSpace.nodes.some((n) => Boolean(n.panoramaBlobKey))
-                      ? 'ادامه تصویربرداری'
-                      : `شروع تصویربرداری ${nextActionSpace.name}`}
-                  </span>
-                </button>
-              )}
-              {!nextActionSpace.isMandatoryStart &&
-                nextActionSpace.preset !== 'living_room' && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSpaceExists(nextActionSpace.id, false)}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-[#141416] hover:bg-[#24242B] border border-white/15 text-[#D4D4DF] text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <EyeOff className="w-3.5 h-3.5" />
-                    <span>این فضا در ملک نیست</span>
-                  </button>
-                )}
-            </div>
+        {syncingCloud && cloudProgressMsg && (
+          <div className="rounded-2xl bg-[#1B1B1F] border border-[#4ADE80]/45 p-3.5 flex items-center gap-2.5 text-xs font-bold text-white">
+            <RefreshCw className="w-4 h-4 text-[#4ADE80] animate-spin shrink-0" />
+            <span>{cloudProgressMsg}</span>
           </div>
         )}
 
-        {/* 2. Linear Guided Spaces Selector Tabs + Active Space Node Detail */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs sm:text-sm font-extrabold text-white">
-              مسیر فضاهای ملک ({existingSpaces.length} فضای فعال)
-            </h4>
-            <button
-              type="button"
-              onClick={() => setAddSpaceOpen((v) => !v)}
-              className="min-h-[38px] px-3 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] text-[#ECB122] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>افزودن اتاق یا فضای دیگر</span>
-            </button>
+        {/* 1. Primary Homeowner Guided Action Card (Mobile-first 4-action flow) */}
+        <div className="rounded-2xl bg-gradient-to-l from-[#24242B] to-[#1B1B1F] border border-[#ECB122]/45 p-4 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold text-[#ECB122]">
+                {!hasAnyReadyNodes
+                  ? 'گام اول اسکن'
+                  : readiness.canUnlockAmenities
+                  ? 'آماده بازبینی و ذخیره نهایی'
+                  : nextActionTarget?.recapture
+                  ? 'تکمیل زاویه‌های جامانده'
+                  : 'گام بعدی مسیر'}
+              </div>
+              <h4 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                {nextActionTarget && <RoomPresetIcon preset={nextActionTarget.space.preset} />}
+                <span>
+                  {!hasAnyReadyNodes
+                    ? `شروع از «${existingSpaces[0]?.name || 'درب ورودی'}»`
+                    : nextActionTarget?.recapture
+                    ? `تکمیل زوایای ناقص «${nextActionTarget.space.name}»`
+                    : readiness.canUnlockAmenities
+                    ? 'بررسی تور و تأیید نهایی مالک'
+                    : `اسکن «${nextActionTarget?.space.name || 'بخش بعدی'}»`}
+                </span>
+              </h4>
+              <p className="text-xs text-[#C4C4CE] leading-6">
+                {!hasAnyReadyNodes
+                  ? 'در جای خود بایستید و به آرامی یک دور کامل بچرخید (جلو، راست، پشت، چپ، سقف و کف).'
+                  : `${toPersianDigits(readiness.totalComplete360Nodes)} از ${toPersianDigits(
+                      existingSpaces.length
+                    )} فضا با پوشش ۳۶۰° کامل آماده است.`}
+              </p>
+            </div>
           </div>
 
-          {addSpaceOpen && (
-            <div className="rounded-xl bg-[#1B1B1F] border border-white/12 p-3.5 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <select
-                value={newPreset}
-                onChange={(e) => setNewPreset(e.target.value as VisionSpacePreset)}
-                aria-label="نوع فضای جدید"
-                className="sm:col-span-4 h-11 px-3 rounded-xl bg-[#141416] border border-white/15 text-white text-xs font-bold"
-              >
-                {VISION_SPACE_PRESETS.map((p) => (
-                  <option key={p.preset} value={p.preset}>
-                    {p.labelFa}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={newCustomName}
-                onChange={(e) => setNewCustomName(e.target.value)}
-                placeholder="مثلاً اتاق خواب ۲ یا بالکن شرقی"
-                className="sm:col-span-5 h-11 px-3 rounded-xl bg-[#141416] border border-white/15 text-white text-xs"
-              />
+          {/* The 4 Clear Primary Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {nextActionTarget && (
               <button
                 type="button"
-                onClick={handleAddCustomSpace}
-                className="sm:col-span-3 min-h-[44px] rounded-xl bg-[#ECB122] text-[#141416] text-xs font-extrabold"
+                onClick={() =>
+                  openCameraForNode(
+                    nextActionTarget.space.id,
+                    nextActionTarget.node.id,
+                    nextActionTarget.recapture
+                  )
+                }
+                className="min-h-[48px] px-4 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2"
               >
-                افزودن به مسیر
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>{startOrContinueLabel}</span>
               </button>
-            </div>
-          )}
+            )}
 
-          {/* Ordered Path Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {project.spaces
+            {hasAnyReadyNodes && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewerEditable(false);
+                  setViewerInitialNodeId(readyNodes[0].node.id);
+                  setViewerOpen(true);
+                }}
+                className="min-h-[48px] px-4 rounded-xl bg-[#24242B] hover:bg-[#32323B] border border-white/15 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2"
+              >
+                <Eye className="w-4 h-4 text-[#ECB122] shrink-0" />
+                <span>بررسی نتیجه</span>
+              </button>
+            )}
+
+            {hasAnyReadyNodes && (
+              <button
+                type="button"
+                onClick={handleApproveAndSync}
+                disabled={syncingCloud}
+                className={`min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
+                  project.ownerPublishApproved && cloudMeta.tourId
+                    ? 'bg-[#4ADE80] text-[#0E2416]'
+                    : 'bg-[#1F3A2B] hover:bg-[#274B37] border border-[#4ADE80]/45 text-[#4ADE80]'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {syncingCloud
+                    ? 'در حال ذخیره...'
+                    : project.ownerPublishApproved && cloudMeta.tourId
+                    ? 'تأیید و ذخیره شد ✓'
+                    : 'تأیید و ذخیره'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 2. Simple Clean Horizontal Spaces Strip + Selected Space Summary */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs sm:text-sm font-extrabold text-white">
+              بخش‌های ملک ({toPersianDigits(existingSpaces.length)} بخش)
+            </h4>
+            <span className="text-[11px] text-[#C4C4CE]">
+              برای اسکن هر بخش آن را انتخاب کنید
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {[...project.spaces]
               .sort((a, b) => a.orderIndex - b.orderIndex)
               .map((sp, idx) => {
                 const isSelected = activeSpace?.id === sp.id;
-                const readyCnt = sp.nodes.filter((n) => Boolean(n.panoramaBlobKey)).length;
+                const hasComplete = sp.nodes.some((n) => isNodeCompleteAndVerified(n));
+                const hasPartial = !hasComplete && sp.nodes.some((n) => Boolean(n.panoramaBlobKey));
                 return (
                   <button
                     key={sp.id}
                     type="button"
                     onClick={() => setSelectedSpaceId(sp.id)}
-                    className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 shrink-0 transition-colors ${
+                    className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition-colors ${
                       !sp.existsInProperty
-                        ? 'bg-[#141416] border-white/10 text-[#757582] opacity-65'
+                        ? 'bg-[#141416] border-white/10 text-[#8B8B98] opacity-65'
                         : isSelected
                         ? 'bg-[#ECB122] border-[#ECB122] text-[#141416]'
-                        : readyCnt > 0
-                        ? 'bg-[#1F3A2B]/65 border-[#4ADE80]/40 text-white'
-                        : 'bg-[#1B1B1F] border-white/15 text-[#D4D4DF] hover:border-white/30'
+                        : hasComplete
+                        ? 'bg-[#1F3A2B]/80 border-[#4ADE80]/45 text-white'
+                        : hasPartial
+                        ? 'bg-[#2C2414] border-[#ECB122]/45 text-[#FBE192]'
+                        : 'bg-[#1B1B1F] border-white/15 text-[#E0E0EA] hover:border-white/30'
                     }`}
                   >
                     <RoomPresetIcon preset={sp.preset} />
                     <span>
-                      {idx + 1}. {sp.name}
+                      {toPersianDigits(idx + 1)}. {sp.name}
                     </span>
-                    {readyCnt > 0 && sp.existsInProperty && (
+                    {sp.existsInProperty && hasComplete && (
                       <CheckCircle2
-                        className={`w-3.5 h-3.5 ${isSelected ? 'text-[#141416]' : 'text-[#4ADE80]'}`}
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isSelected ? 'text-[#141416]' : 'text-[#4ADE80]'
+                        }`}
+                      />
+                    )}
+                    {sp.existsInProperty && hasPartial && (
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isSelected ? 'text-[#141416]' : 'text-[#ECB122]'
+                        }`}
                       />
                     )}
                   </button>
@@ -966,67 +1194,56 @@ export function BamYazdVisionStudio({
               })}
           </div>
 
-          {/* Selected Space Nodes List */}
           {activeSpace && (
-            <div className="rounded-2xl bg-[#1B1B1F] border border-white/12 p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#24242B] text-[#ECB122] flex items-center justify-center">
+            <div className="rounded-2xl bg-[#1B1B1F] border border-white/12 p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#24242B] text-[#ECB122] flex items-center justify-center shrink-0">
                     <RoomPresetIcon preset={activeSpace.preset} />
                   </div>
-                  <div>
-                    <h5 className="text-sm font-extrabold text-white">{activeSpace.name}</h5>
-                    <p className="text-[11px] text-[#B8B8C2]">
-                      {activeSpace.existsInProperty
-                        ? `${activeSpaceNodes.filter((n) => Boolean(n.panoramaBlobKey)).length} از ${activeSpaceNodes.length} نقطه تصویربرداری آماده`
-                        : 'این فضا در ملک موجود علامت نخورده است'}
+                  <div className="min-w-0">
+                    <h5 className="text-sm font-extrabold text-white truncate">{activeSpace.name}</h5>
+                    <p className="text-[11px] text-[#C4C4CE]">
+                      {!activeSpace.existsInProperty
+                        ? 'این بخش برای این ملک غیرفعال شده است'
+                        : activeSpaceNodes.some((n) => isNodeCompleteAndVerified(n))
+                        ? 'اسکن ۳۶۰° کامل و آماده نمایش'
+                        : activeSpaceNodes.some((n) => Boolean(n.panoramaBlobKey))
+                        ? 'اسکن ناقص — لطفاً زوایای خالی را تکمیل کنید'
+                        : 'هنوز تصویربرداری نشده'}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {!activeSpace.isMandatoryStart && activeSpace.preset !== 'living_room' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleToggleSpaceExists(activeSpace.id, !activeSpace.existsInProperty)
-                      }
-                      className="min-h-[38px] px-3 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <EyeOff className="w-3.5 h-3.5 text-[#ECB122]" />
-                      <span>
-                        {activeSpace.existsInProperty
-                          ? 'این فضا در ملک نیست'
-                          : 'بازگرداندن این فضا'}
-                      </span>
-                    </button>
-                  )}
-
-                  {activeSpace.existsInProperty && (
-                    <button
-                      type="button"
-                      onClick={() => addNodeToSpace(project, activeSpace.id, true)}
-                      className="min-h-[38px] px-3 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-[#ECB122] text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>افزودن نقطه حرکت جدید (۱-۲ متر جلوتر)</span>
-                    </button>
-                  )}
-                </div>
+                {!activeSpace.isMandatoryStart && activeSpace.preset !== 'living_room' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleSpaceExists(activeSpace.id, !activeSpace.existsInProperty)
+                    }
+                    className="min-h-[40px] px-3 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <EyeOff className="w-3.5 h-3.5 text-[#ECB122]" />
+                    <span>
+                      {activeSpace.existsInProperty ? 'این فضا در ملک نیست' : 'بازگرداندن فضا'}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {activeSpace.existsInProperty && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {activeSpaceNodes.map((nd) => {
-                    const fCount = nodeFrameCounts[nd.id] || 0;
                     const cov = nd.coverage;
+                    const complete360 = isNodeCompleteAndVerified(nd);
+                    const fCount = nodeFrameCounts[nd.id] || 0;
                     return (
                       <article
                         key={nd.id}
-                        className="rounded-xl bg-[#141416] border border-white/10 p-3.5 space-y-3"
+                        className="rounded-xl bg-[#141416] border border-white/10 p-3 space-y-2.5"
                       >
                         <div className="flex items-start gap-3">
-                          <div className="w-20 h-14 rounded-lg bg-[#1B1B1F] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="w-16 h-12 rounded-lg bg-[#1B1B1F] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
                             {nodeThumbUrls[nd.id] ? (
                               <img
                                 src={nodeThumbUrls[nd.id]}
@@ -1040,34 +1257,41 @@ export function BamYazdVisionStudio({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs sm:text-sm font-extrabold text-white truncate">
-                                {nd.name}
+                                {activeSpaceNodes.length > 1 ? nd.name : activeSpace.name}
                               </span>
-                              {nd.privacyMasked && (
-                                <span className="px-2 py-0.5 rounded bg-[#24242B] text-[#4ADE80] text-[10px] font-bold">
-                                  حریم خصوصی محوشده
+                              {complete360 ? (
+                                <span className="px-2 py-0.5 rounded bg-[#1F3A2B] text-[#4ADE80] text-[10px] font-bold shrink-0">
+                                  ۳۶۰° کامل
                                 </span>
-                              )}
+                              ) : cov ? (
+                                <span className="px-2 py-0.5 rounded bg-[#2C2414] text-[#ECB122] text-[10px] font-bold shrink-0">
+                                  ناقص
+                                </span>
+                              ) : null}
                             </div>
                             <div className="text-[11px] text-[#B8B8C2] mt-1">
-                              {fCount} شات دوربین ·{' '}
                               {cov
-                                ? cov.isComplete360
-                                  ? `۳۶۰° کامل (${cov.coveragePercent}٪)`
-                                  : `پوشش ${cov.coveragePercent}٪ (ناقص)`
-                                : 'آماده تصویربرداری ۶ جهت'}
+                                ? complete360
+                                  ? `پوشش کامل (${toPersianDigits(cov.coveragePercent)}٪)`
+                                  : `پوشش ${toPersianDigits(cov.coveragePercent)}٪ · نیاز به تکمیل زاویه`
+                                : `${toPersianDigits(fCount)} تصویر ثبت‌شده`}
                             </div>
                           </div>
                         </div>
 
                         {cov && !cov.isComplete360 && cov.missingSectors.length > 0 && (
-                          <div className="rounded-lg bg-[#1B1B1F] border border-[#ECB122]/30 p-2.5 text-[11px] flex items-center justify-between gap-2">
+                          <div className="rounded-lg bg-[#1B1B1F] border border-[#ECB122]/35 p-2 text-[11px] flex items-center justify-between gap-2">
                             <span className="text-[#ECB122] truncate">
-                              ناقص: {cov.missingSectors.slice(0, 2).map((m) => m.labelFa).join('، ')}
+                              جاافتاده:{' '}
+                              {cov.missingSectors
+                                .slice(0, 2)
+                                .map((m) => m.labelFa)
+                                .join('، ')}
                             </span>
                             <button
                               type="button"
                               onClick={() => openCameraForNode(activeSpace.id, nd.id, true)}
-                              className="px-2.5 py-1 rounded bg-[#ECB122] text-[#141416] font-extrabold shrink-0"
+                              className="min-h-[34px] px-2.5 rounded bg-[#ECB122] text-[#141416] font-extrabold shrink-0"
                             >
                               تکمیل زوایا
                             </button>
@@ -1078,17 +1302,17 @@ export function BamYazdVisionStudio({
                           <button
                             type="button"
                             onClick={() => openCameraForNode(activeSpace.id, nd.id, false)}
-                            className="min-h-[40px] flex-1 px-3 rounded-lg bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                            className="min-h-[42px] flex-1 px-3 rounded-lg bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
                           >
                             <Camera className="w-3.5 h-3.5" />
-                            <span>{nd.panoramaBlobKey ? 'جایگزینی این نقطه' : 'ثبت ۶ جهت'}</span>
+                            <span>{nd.panoramaBlobKey ? 'اسکن مجدد' : 'شروع دوربین'}</span>
                           </button>
 
                           {fCount >= 2 && !nd.panoramaBlobKey && (
                             <button
                               type="button"
                               onClick={() => runStitchForNode(activeSpace.id, nd.id)}
-                              className="min-h-[40px] px-3 rounded-lg bg-[#24242B] text-white text-xs font-bold inline-flex items-center gap-1"
+                              className="min-h-[42px] px-3 rounded-lg bg-[#24242B] text-white text-xs font-bold inline-flex items-center gap-1"
                             >
                               <RefreshCw className="w-3.5 h-3.5 text-[#ECB122]" />
                               <span>دوخت</span>
@@ -1096,137 +1320,44 @@ export function BamYazdVisionStudio({
                           )}
 
                           {nd.panoramaBlobKey && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setViewerEditable(true);
-                                  setViewerInitialNodeId(nd.id);
-                                  setViewerOpen(true);
-                                }}
-                                aria-label={`نمایش ${nd.name}`}
-                                className="min-h-[40px] px-2.5 rounded-lg bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1"
-                              >
-                                <Edit3 className="w-3.5 h-3.5 text-[#ECB122]" />
-                                <span>مشاهده</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPrivacyTarget({ space: activeSpace, node: nd })}
-                                aria-label={`محو اطلاعات ${nd.name}`}
-                                className="min-h-[40px] px-2.5 rounded-lg bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1"
-                              >
-                                <Shield className="w-3.5 h-3.5 text-[#ECB122]" />
-                                <span>محو</span>
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => setPrivacyTarget({ space: activeSpace, node: nd })}
+                              aria-label={`محو اطلاعات ${nd.name}`}
+                              className="min-h-[42px] px-2.5 rounded-lg bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              <Shield className="w-3.5 h-3.5 text-[#ECB122]" />
+                              <span>محو چهره</span>
+                            </button>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteNode(activeSpace.id, nd.id)}
-                            aria-label={`حذف ${nd.name}`}
-                            className="w-10 h-10 rounded-lg bg-[#24242B] hover:bg-[#9E2A2B] text-white flex items-center justify-center shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {(nd.panoramaBlobKey || activeSpaceNodes.length > 1) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteNode(activeSpace.id, nd.id)}
+                              aria-label={`حذف ${nd.name}`}
+                              className="w-10 h-10 rounded-lg bg-[#24242B] hover:bg-[#9E2A2B] text-white flex items-center justify-center shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </article>
                     );
                   })}
                 </div>
               )}
-
-              {activeSpaceNextNode && activeSpace.existsInProperty && readyNodes.length > 0 && (
-                <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-[#B8B8C2]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Footprints className="w-4 h-4 text-[#ECB122]" />
-                    <span>
-                      {project.hotspots.length} فلش حرکت روی زمین و نشانگر درگاه اتاق متصل است
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      persistProject(
-                        {
-                          ...project,
-                          spaces: project.spaces.map((s) =>
-                            s.id === activeSpace.id ? { ...s, confirmed: true } : s
-                          ),
-                        },
-                        true
-                      )
-                    }
-                    className="text-[#4ADE80] font-bold hover:underline"
-                  >
-                    {activeSpace.confirmed ? '✓ این فضا تأیید شده است' : 'تأیید و ثبت نهایی این فضا'}
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>
 
-        {/* 3. Preview & Owner Publish Gate */}
-        {readyNodes.length > 0 && (
-          <div className="rounded-2xl bg-[#1B1B1F] border border-white/12 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-sm font-extrabold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#ECB122]" />
-                <span>بررسی نهایی پیش‌نمایش و تأیید مالک پیش از انتشار</span>
-              </div>
-              <p className="text-xs text-[#B8B8C2] leading-6">
-                پیش از انتشار آگهی، تور را بررسی کنید، فلش‌های حرکت بین اتاق‌ها را تایید کنید و در صورت نیاز پلاک یا چهره‌ها را محو نمایید.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setViewerEditable(true);
-                  setViewerInitialNodeId(readyNodes[0].node.id);
-                  setViewerOpen(true);
-                }}
-                className="min-h-[42px] px-4 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Link2 className="w-4 h-4 text-[#ECB122]" />
-                <span>تنظیم فلش‌ها و بازدید</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  persistProject({
-                    ...project,
-                    ownerPublishApproved: !project.ownerPublishApproved,
-                  })
-                }
-                className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-                  project.ownerPublishApproved
-                    ? 'bg-[#4ADE80] text-[#0E2416]'
-                    : 'bg-[#ECB122] hover:bg-[#DFA314] text-[#141416]'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  {project.ownerPublishApproved
-                    ? 'پیش‌نمایش تأیید شد ✓'
-                    : 'تأیید نهایی پیش‌نمایش'}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* 4. Strictly Gated Supplemental Amenities Panel ("امکانات تکمیلی خانه") */}
+        {/* 3. Gated Supplemental Amenities (Synced directly to Property draft.amenities) */}
         <div
           data-testid="step4-amenities-gate"
           className={`rounded-2xl border p-4 space-y-3 transition-colors ${
             readiness.canUnlockAmenities
               ? 'bg-[#1B1B1F] border-[#4ADE80]/40'
-              : 'bg-[#141416] border-white/10 opacity-85'
+              : 'bg-[#141416] border-white/10'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1236,7 +1367,9 @@ export function BamYazdVisionStudio({
               ) : (
                 <Lock className="w-4 h-4 text-[#ECB122]" />
               )}
-              <h4 className="text-sm font-extrabold text-white">امکانات تکمیلی فضاهای خانه</h4>
+              <h4 className="text-xs sm:text-sm font-extrabold text-white">
+                تکمیل جزئیات فضاها (همگام با مشخصات آگهی)
+              </h4>
             </div>
             <span
               className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${
@@ -1245,13 +1378,13 @@ export function BamYazdVisionStudio({
                   : 'bg-[#24242B] text-[#ECB122]'
               }`}
             >
-              {readiness.canUnlockAmenities ? 'فعال و آماده ثبت' : 'قفل تا تأیید مسیر اصلی'}
+              {readiness.canUnlockAmenities ? 'فعال' : 'قفل تا تکمیل مسیر اصلی'}
             </span>
           </div>
 
           {!readiness.canUnlockAmenities ? (
             <div className="rounded-xl bg-[#1B1B1F] border border-white/10 p-3 text-xs text-[#D4D4DF] leading-6">
-              تا زمانی که فضاهای الزامی زیر تصویربرداری و تأیید نشوند، بخش امکانات تکمیلی خانه فعال نمی‌شود:
+              پس از تکمیل اسکن ۳۶۰° و تأیید بخش‌های الزامی زیر، این بخش باز می‌شود و مستقیماً روی صفحه آگهی ثبت می‌گردد:
               <ul className="list-disc list-inside mt-1 text-[#ECB122]">
                 {readiness.missingWorkflowItemsFa.map((item) => (
                   <li key={item}>{item}</li>
@@ -1260,8 +1393,8 @@ export function BamYazdVisionStudio({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {SUPPLEMENTAL_AMENITIES.map((am) => {
-                const checked = (project.supplementalAmenities || []).includes(am.id);
+              {supplementalList.map((am) => {
+                const checked = effectiveAmenities.includes(am.id);
                 return (
                   <label
                     key={am.id}
@@ -1274,7 +1407,7 @@ export function BamYazdVisionStudio({
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => handleToggleAmenity(am.id)}
+                      onChange={() => handleToggleAmenityClick(am.id)}
                       className="accent-[#141416]"
                     />
                     <span>{am.label}</span>
@@ -1285,88 +1418,198 @@ export function BamYazdVisionStudio({
           )}
         </div>
 
-        {/* 5. Collapsible Offline ZIP & Project Management Drawer (hidden from casual flow) */}
+        {/* 4. Collapsed Advanced / Admin Tools Panel (Hidden from casual homeowner flow) */}
         <div className="rounded-2xl bg-[#1B1B1F] border border-white/10 overflow-hidden">
           <button
             type="button"
-            onClick={() => setExpertToolsOpen((v) => !v)}
+            onClick={() => setAdvancedOpen((v) => !v)}
             className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-xs font-bold text-[#D4D4DF] hover:text-white"
           >
-            <span>مدیریت فایل تور، خروجی و ورود آفلاین (ZIP) · {(storageBytes / (1024 * 1024)).toFixed(2)} MB</span>
+            <span className="inline-flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#ECB122]" />
+              <span>ابزارهای پیشرفته / مدیریت (فلش‌ها، نقاط بیشتر، خروجی ZIP و جزئیات فنی)</span>
+            </span>
             <ChevronDown
               className={`w-4 h-4 text-[#ECB122] transition-transform ${
-                expertToolsOpen ? 'rotate-180' : ''
+                advancedOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
 
-          {expertToolsOpen && (
-            <div className="p-4 pt-2 border-t border-white/10 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <label className="text-[11px] text-[#B8B8C2]">پروژه فعال:</label>
-                  <select
-                    value={project.id}
-                    onChange={async (e) => {
-                      const chosen = await visionDb.getProject(e.target.value);
-                      if (chosen) {
-                        setProject(chosen);
-                        setSelectedSpaceId(chosen.spaces[0]?.id || '');
-                        await refreshMetadata(chosen);
-                      }
+          {advancedOpen && (
+            <div className="p-4 pt-3 border-t border-white/10 space-y-4">
+              {/* Advanced Space / Node & Hotspot Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                {hasAnyReadyNodes && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewerEditable(true);
+                      setViewerInitialNodeId(readyNodes[0].node.id);
+                      setViewerOpen(true);
                     }}
-                    className="h-10 px-3 rounded-xl bg-[#141416] border border-white/15 text-white text-xs font-bold"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5"
                   >
-                    {savedProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} ({getReadyNodesInProject(p).length} نقطه)
+                    <Edit3 className="w-4 h-4 text-[#ECB122]" />
+                    <span>مدیریت نقاط و فلش‌ها ({toPersianDigits(project.hotspots.length)})</span>
+                  </button>
+                )}
+
+                {activeSpace && activeSpace.existsInProperty && (
+                  <button
+                    type="button"
+                    onClick={() => addNodeToSpace(project, activeSpace.id, true)}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-[#ECB122] text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>افزودن نقطه ۱-۲ متر جلوتر در {activeSpace.name}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setAddSpaceOpen((v) => !v)}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4 text-[#ECB122]" />
+                  <span>افزودن فضای جدید</span>
+                </button>
+              </div>
+
+              {addSpaceOpen && (
+                <div className="rounded-xl bg-[#141416] border border-white/12 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <select
+                    value={newPreset}
+                    onChange={(e) => setNewPreset(e.target.value as VisionSpacePreset)}
+                    aria-label="نوع فضای جدید"
+                    className="sm:col-span-4 h-11 px-3 rounded-xl bg-[#1B1B1F] border border-white/15 text-white text-xs font-bold"
+                  >
+                    {VISION_SPACE_PRESETS.map((p) => (
+                      <option key={p.preset} value={p.preset}>
+                        {p.labelFa}
                       </option>
                     ))}
                   </select>
+                  <input
+                    type="text"
+                    value={newCustomName}
+                    onChange={(e) => setNewCustomName(e.target.value)}
+                    placeholder="مثلاً اتاق خواب ۲ یا بالکن شرقی"
+                    className="sm:col-span-5 h-11 px-3 rounded-xl bg-[#1B1B1F] border border-white/15 text-white text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomSpace}
+                    className="sm:col-span-3 min-h-[44px] rounded-xl bg-[#ECB122] text-[#141416] text-xs font-extrabold"
+                  >
+                    افزودن به مسیر
+                  </button>
+                </div>
+              )}
+
+              {/* Technical Diagnostics & Spatial 3D Honest Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-[#141416] border border-white/10 p-3 space-y-1.5">
+                  <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
+                    <Footprints className="w-4 h-4" />
+                    <span>جزئیات فنی و حافظه محلی</span>
+                  </div>
+                  <div className="text-[#C4C4CE] leading-6">
+                    نقاط آماده: {toPersianDigits(readyNodes.length)} · پوشش ۳۶۰° کامل:{' '}
+                    {toPersianDigits(readiness.totalComplete360Nodes)} · فضای اشغال‌شده:{' '}
+                    {(storageBytes / (1024 * 1024)).toFixed(2)} MB
+                  </div>
+                  {project.calibrationProfile && (
+                    <div className="text-[11px] text-[#9A9AA8]">
+                      کالیبراسیون لنز: {project.calibrationProfile.lensKind} · HFOV{' '}
+                      {toPersianDigits(project.calibrationProfile.hfovDeg)}°
+                    </div>
+                  )}
                 </div>
 
-                <label className="inline-flex items-center gap-2 text-xs text-[#E2E2EA] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeRawInZip}
-                    onChange={(e) => setIncludeRawInZip(e.target.checked)}
-                    className="accent-[#ECB122]"
-                  />
-                  <span>گنجاندن تصاویر خام دوربین داخل فایل ZIP</span>
-                </label>
+                <div className="rounded-xl bg-[#141416] border border-white/10 p-3 space-y-1.5">
+                  <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
+                    <Box className="w-4 h-4" />
+                    <span>موتور بازسازی سه‌بعدی (Spatial 3D)</span>
+                  </div>
+                  <div className="text-[#C4C4CE] leading-6 text-[11px]">
+                    {spatialStatus
+                      ? spatialStatus.available
+                        ? 'سرور GPU بازسازی سه‌بعدی متصل است.'
+                        : spatialStatus.message
+                      : 'در حال بررسی وضعیت موتور سه‌بعدی...'}
+                  </div>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleExportZip(false)}
-                  disabled={exportingZip}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Download className="w-4 h-4 text-[#ECB122]" />
-                  <span>{exportingZip ? 'در حال فشرده‌سازی...' : 'خروجی بسته آفلاین (ZIP)'}</span>
-                </button>
+              {/* Project Switcher & Offline ZIP */}
+              <div className="pt-2 border-t border-white/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-[#B8B8C2]">پروژه ذخیره‌شده:</label>
+                    <select
+                      value={project.id}
+                      onChange={async (e) => {
+                        const chosen = await visionDb.getProject(e.target.value);
+                        if (chosen) {
+                          setProject(chosen);
+                          setSelectedSpaceId(chosen.spaces[0]?.id || '');
+                          await refreshMetadata(chosen);
+                        }
+                      }}
+                      className="h-10 px-3 rounded-xl bg-[#141416] border border-white/15 text-white text-xs font-bold"
+                    >
+                      {savedProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({toPersianDigits(getReadyNodesInProject(p).length)} نقطه)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleExportZip(true)}
-                  disabled={exportingZip}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Archive className="w-4 h-4 text-[#B8B8C2]" />
-                  <span>خروجی فقط تصاویر خام</span>
-                </button>
+                  <label className="inline-flex items-center gap-2 text-xs text-[#E2E2EA] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeRawInZip}
+                      onChange={(e) => setIncludeRawInZip(e.target.checked)}
+                      className="accent-[#ECB122]"
+                    />
+                    <span>گنجاندن تصاویر خام داخل فایل ZIP</span>
+                  </label>
+                </div>
 
-                <label className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] border border-white/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                  <Upload className="w-4 h-4 text-[#ECB122]" />
-                  <span>ورود فایل ZIP</span>
-                  <input
-                    type="file"
-                    accept=".zip,application/zip"
-                    onChange={(e) => handleImportZip(e.target.files?.[0] || null)}
-                    className="sr-only"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleExportZip(false)}
+                    disabled={exportingZip}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4 text-[#ECB122]" />
+                    <span>{exportingZip ? 'در حال فشرده‌سازی...' : 'خروجی بسته آفلاین (ZIP)'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleExportZip(true)}
+                    disabled={exportingZip}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Archive className="w-4 h-4 text-[#B8B8C2]" />
+                    <span>خروجی تصاویر خام</span>
+                  </button>
+
+                  <label className="min-h-[42px] px-3.5 rounded-xl bg-[#24242B] hover:bg-[#32323B] border border-white/15 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#ECB122]" />
+                    <span>ورود فایل ZIP</span>
+                    <input
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={(e) => handleImportZip(e.target.files?.[0] || null)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           )}
@@ -1388,10 +1631,23 @@ export function BamYazdVisionStudio({
             setCameraTarget(null);
             refreshMetadata(project);
           }}
-          onFinishAndStitch={(nId, capturedFrames, directionsSnapshot, postAction) => {
+          onFinishAndStitch={(
+            nId,
+            capturedFrames,
+            directionsSnapshot,
+            postAction,
+            calibration
+          ) => {
             const spId = cameraSpace.id;
             setCameraTarget(null);
-            runStitchForNode(spId, nId, capturedFrames, directionsSnapshot, postAction);
+            runStitchForNode(
+              spId,
+              nId,
+              capturedFrames,
+              directionsSnapshot,
+              postAction,
+              calibration
+            );
           }}
         />
       )}
@@ -1403,6 +1659,7 @@ export function BamYazdVisionStudio({
           initialNodeId={viewerInitialNodeId}
           hasWebGL={capabilities.hasWebGL}
           editable={viewerEditable}
+          propertyId={cloudMeta.tourId || propertyDraftKey}
           onUpdateProject={async (next) => {
             await persistProject(next, false);
           }}

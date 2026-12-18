@@ -1,3 +1,4 @@
+import type { PropertyType } from '../../types';
 import type {
   BlobAssetRecord,
   VisionFrameRecord,
@@ -6,7 +7,11 @@ import type {
   VisionSpacePreset,
 } from '../types';
 import type { VisionStorageAdapter } from './storageAdapter';
-import { createDefaultCaptureNode, normalizeVisionProject } from '../cv/navigationGraph';
+import {
+  createDefaultCaptureNode,
+  getPropertySpacePlan,
+  normalizeVisionProject,
+} from '../cv/navigationGraph';
 
 const DB_NAME = 'bamyazd_vision360_db';
 const DB_VERSION = 2;
@@ -360,6 +365,7 @@ export function createSpaceWithDefaultNode(params: {
 export function createDefaultVisionProject(params: {
   id?: string;
   propertyDraftKey?: string;
+  propertyType?: PropertyType;
   title?: string;
   neighborhood?: string;
   minimal?: boolean;
@@ -368,12 +374,14 @@ export function createDefaultVisionProject(params: {
     params.id ||
     `v360-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Date.now()}`;
   const now = new Date().toISOString();
+  const plan = getPropertySpacePlan(params.propertyType);
 
+  const firstItem = plan[0];
   const frontDoor = createSpaceWithDefaultNode({
-    id: 'front_door',
+    id: firstItem.id,
     projectId,
-    preset: 'front_door',
-    name: 'درب ورودی',
+    preset: firstItem.preset,
+    name: firstItem.name,
     orderIndex: 0,
     isMandatoryStart: true,
     isMandatoryWorkflow: true,
@@ -384,6 +392,7 @@ export function createDefaultVisionProject(params: {
     return {
       id: projectId,
       propertyDraftKey: params.propertyDraftKey,
+      propertyType: params.propertyType,
       title: params.title?.trim() || 'تور ۳۶۰ درجه بام یزد',
       neighborhood: params.neighborhood?.trim() || undefined,
       status: 'draft',
@@ -399,58 +408,25 @@ export function createDefaultVisionProject(params: {
     };
   }
 
-  const spaces: VisionSpace[] = [
-    frontDoor,
-    createSpaceWithDefaultNode({
-      id: 'entry_hall',
-      projectId,
-      preset: 'hallway',
-      name: 'مسیر ورودی تا هال',
-      orderIndex: 1,
-      isMandatoryWorkflow: true,
-      existsInProperty: true,
-    }),
-    createSpaceWithDefaultNode({
-      id: 'living_room',
-      projectId,
-      preset: 'living_room',
-      name: 'هال و پذیرایی',
-      orderIndex: 2,
-      isMandatoryWorkflow: true,
-      existsInProperty: true,
-    }),
-    createSpaceWithDefaultNode({
-      id: 'kitchen',
-      projectId,
-      preset: 'kitchen',
-      name: 'آشپزخانه',
-      orderIndex: 3,
-      isMandatoryWorkflow: false,
-      existsInProperty: true,
-    }),
-    createSpaceWithDefaultNode({
-      id: 'bedroom_1',
-      projectId,
-      preset: 'bedroom',
-      name: 'اتاق خواب ۱',
-      orderIndex: 4,
-      isMandatoryWorkflow: false,
-      existsInProperty: true,
-    }),
-    createSpaceWithDefaultNode({
-      id: 'bathroom_1',
-      projectId,
-      preset: 'bathroom',
-      name: 'سرویس بهداشتی و حمام',
-      orderIndex: 5,
-      isMandatoryWorkflow: false,
-      existsInProperty: true,
-    }),
-  ];
+  const spaces: VisionSpace[] = plan.map((item, idx) =>
+    idx === 0
+      ? frontDoor
+      : createSpaceWithDefaultNode({
+          id: item.id,
+          projectId,
+          preset: item.preset,
+          name: item.name,
+          orderIndex: idx,
+          isMandatoryStart: Boolean(item.isMandatoryStart),
+          isMandatoryWorkflow: item.isMandatoryWorkflow,
+          existsInProperty: true,
+        })
+  );
 
   return {
     id: projectId,
     propertyDraftKey: params.propertyDraftKey,
+    propertyType: params.propertyType,
     title: params.title?.trim() || 'تور ۳۶۰ درجه بام یزد',
     neighborhood: params.neighborhood?.trim() || undefined,
     status: 'draft',

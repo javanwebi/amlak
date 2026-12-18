@@ -18,10 +18,14 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   CAPTURE_DIRECTIONS_META,
+  type CalibrationProfile,
   type CameraLensInfo,
   type CaptureDirection,
   type DirectionSlotState,
@@ -31,10 +35,15 @@ import {
   type VisionFrameRecord,
   type VisionSpace,
 } from '../types';
-import { enumerateCameraLenses } from '../capabilities';
+import {
+  calibrateCameraFov,
+  enumerateCameraLenses,
+  needsSupplementalCoverageShots,
+} from '../capabilities';
 import {
   angularDistanceSphericalDeg,
   clamp,
+  generateTargetSlots,
   wrapDeg180,
 } from '../cv/captureMath';
 import { type FeatureSet, analyzeFrameQuality } from '../cv/featureVision';
@@ -54,7 +63,8 @@ export interface VisionCameraStudioProps {
     nodeId: string,
     frames: VisionFrameRecord[],
     directionsSnapshot: Record<CaptureDirection, DirectionSlotState>,
-    action: NodePostCaptureAction
+    action: NodePostCaptureAction,
+    calibration?: CalibrationProfile
   ) => void;
   onClose: () => void;
 }
@@ -103,8 +113,14 @@ export function VisionCameraStudio({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [availableLenses, setAvailableLenses] = useState<CameraLensInfo[]>([]);
   const [selectedLensId, setSelectedLensId] = useState<string>('');
+  const [calibrationProfile, setCalibrationProfile] = useState<CalibrationProfile>(() =>
+    calibrateCameraFov({ persist: false })
+  );
   const [activeHfovDeg, setActiveHfovDeg] = useState<number>(DEFAULT_HFOV);
+  const [activeVfovDeg, setActiveVfovDeg] = useState<number>(DEFAULT_VFOV);
   const [showGrid, setShowGrid] = useState(true);
+  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(false);
+  const [voiceGuideEnabled, setVoiceGuideEnabled] = useState(false);
 
   const [sensorMode, setSensorMode] = useState<'auto_sensor' | 'manual'>('auto_sensor');
   const [sensorReady, setSensorReady] = useState(false);
@@ -252,8 +268,31 @@ export function VisionCameraStudio({
     const reg = thumbRegistryRef.current;
     return () => {
       reg.revokeAll();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, []);
+
+  const speakGuidance = useCallback(
+    (text: string) => {
+      if (!voiceGuideEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'fa-IR';
+        utter.rate = 1.02;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // ignore speech synthesis errors on restricted browsers
+      }
+    },
+    [voiceGuideEnabled]
+  );
 
   // Initialize real rear camera stream (automatically preferring genuine 0.5x ultra-wide lens when exposed)
   const startCameraStream = useCallback(async (preferredDeviceId?: string) => {
@@ -318,21 +357,27 @@ export function VisionCameraStudio({
         await videoRef.current.play().catch(() => undefined);
       }
 
-      // Re-enumerate after permission grant to pick up newly unveiled device labels
+      // Re-enumerate after permission grant to pick up newly unveiled device labels and calibrate FOV
       const afterEnum = await enumerateCameraLenses();
+      const track = stream.getVideoTracks()[0];
+      const settings = (track?.getSettings?.() || {}) as MediaTrackSettings & { zoom?: number };
+      const matched = afterEnum.lenses.find(
+        (l) => settings.deviceId && l.deviceId === settings.deviceId
+      );
       if (afterEnum.lenses.length > 0) {
         setAvailableLenses(afterEnum.lenses);
-        const matched = afterEnum.lenses.find((l) => {
-          const settings = stream.getVideoTracks()[0]?.getSettings();
-          return settings?.deviceId && l.deviceId === settings.deviceId;
-        });
-        if (matched) {
-          setSelectedLensId(matched.deviceId);
-          setActiveHfovDeg(matched.estimatedHfovDeg);
-        }
+        if (matched) setSelectedLensId(matched.deviceId);
       }
-
-      const track = stream.getVideoTracks()[0];
+      const cal = calibrateCameraFov({
+        lens: matched || targetLens,
+        frameWidth: settings.width || 1280,
+        frameHeight: settings.height || 720,
+        zoomRatio: typeof settings.zoom === 'number' ? settings.zoom : 1,
+        persist: true,
+      });
+      setCalibrationProfile(cal);
+      setActiveHfovDeg(cal.hfovDeg);
+      setActiveVfovDeg(cal.vfovDeg);
       const ImageCap = (window as unknown as {
         ImageCapture?: new (t: MediaStreamTrack) => { takePhoto?: () => Promise<Blob> };
       }).ImageCapture;
@@ -491,7 +536,7 @@ export function VisionCameraStudio({
         : 0;
     const reticleY =
       sensorMode === 'auto_sensor' && sensorReady
-        ? clamp((-dpitch / (DEFAULT_VFOV * 0.5)) * 38, -40, 40)
+        ? clamp((-dpitch / (activeVfovDeg * 0.5)) * 38, -40, 40)
         : 0;
 
     return {
@@ -513,7 +558,26 @@ export function VisionCameraStudio({
     pausedForWalk,
     liveMetrics.passed,
     activeHfovDeg,
+    activeVfovDeg,
   ]);
+
+  const existingHashes = useMemo(
+    () =>
+      frames
+        .map((f) => f.metrics.dHash)
+        .filter((h): h is string => typeof h === 'string' && h.length > 0),
+    [frames]
+  );
+
+  const recommendedSlotTargetCount = useMemo(() => {
+    const slots = generateTargetSlots(space.preset, activeHfovDeg, activeVfovDeg);
+    return Math.max(6, slots.length);
+  }, [space.preset, activeHfovDeg, activeVfovDeg]);
+
+  const requiresExtraNarrowShots = useMemo(
+    () => needsSupplementalCoverageShots(activeHfovDeg),
+    [activeHfovDeg]
+  );
 
   const captureFrameBlob = useCallback(async () => {
     const video = videoRef.current;
@@ -577,7 +641,8 @@ export function VisionCameraStudio({
         smallW,
         smallH,
         livePose.angularVel,
-        prevFeaturesRef.current
+        prevFeaturesRef.current,
+        supplementalMode ? [] : existingHashes
       );
       setLiveMetrics(analysis.metrics);
 
@@ -636,7 +701,7 @@ export function VisionCameraStudio({
         sensorPitchDeg: pitchToRecord,
         sensorRollDeg: rollToRecord,
         hfovDeg: activeHfovDeg,
-        vfovDeg: DEFAULT_VFOV,
+        vfovDeg: activeVfovDeg,
         width,
         height,
         imageBlobKey: blobKey,
@@ -664,22 +729,31 @@ export function VisionCameraStudio({
       });
 
       if (!analysis.metrics.passed) {
-        setLastFeedback(
+        const msg =
           analysis.metrics.warnings[0] ||
-            `تصویر جهت «${activeDirMeta.labelFa}» نیازمند اصلاح است؛ می‌توانید دوباره بگیرید.`
-        );
+          `تصویر جهت «${activeDirMeta.labelFa}» نیازمند اصلاح است؛ می‌توانید دوباره بگیرید.`;
+        setLastFeedback(msg);
+        speakGuidance(msg);
       } else {
         setLastFeedback(`تصویر جهت «${activeDirMeta.labelFa}» با موفقیت ثبت شد.`);
         // Auto-advance selector cleanly to next unregistered direction if not in supplemental mode
         if (!supplementalMode) {
           const order = CAPTURE_DIRECTIONS_META.map((m) => m.direction);
           const curIdx = order.indexOf(activeDirection);
+          let nextSelected: CaptureDirection | null = null;
           for (let offset = 1; offset <= order.length; offset++) {
             const candidate = order[(curIdx + offset) % order.length];
             if (directionsState[candidate]?.status !== 'approved' && candidate !== activeDirection) {
+              nextSelected = candidate;
               setActiveDirection(candidate);
               break;
             }
+          }
+          if (nextSelected) {
+            const nextLabel = CAPTURE_DIRECTIONS_META.find((m) => m.direction === nextSelected)?.labelFa;
+            if (nextLabel) speakGuidance(`حالا دوربین را به سمت ${nextLabel} بچرخانید.`);
+          } else {
+            speakGuidance('تصویربرداری کامل شد. روی دکمه تکمیل نقطه بزنید.');
           }
         }
       }
@@ -705,7 +779,10 @@ export function VisionCameraStudio({
     space.id,
     node.id,
     activeHfovDeg,
+    activeVfovDeg,
     directionsState,
+    existingHashes,
+    speakGuidance,
   ]);
 
   // Real-time live frame quality monitor (2.4 Hz)
@@ -729,12 +806,44 @@ export function VisionCameraStudio({
         w,
         h,
         livePose.angularVel,
-        prevFeaturesRef.current
+        prevFeaturesRef.current,
+        supplementalMode ? [] : existingHashes
       );
       setLiveMetrics(metrics);
     }, 420);
     return () => window.clearInterval(interval);
-  }, [cameraStatus, pausedForWalk, capturingNow, livePose.angularVel]);
+  }, [cameraStatus, pausedForWalk, capturingNow, livePose.angularVel, supplementalMode, existingHashes]);
+
+  // Optional Auto-Capture when sensor alignment stays green for 480ms
+  useEffect(() => {
+    if (
+      !autoCaptureEnabled ||
+      !alignmentEvaluation.readyGreen ||
+      sensorMode !== 'auto_sensor' ||
+      !sensorReady ||
+      capturingNow ||
+      pausedForWalk ||
+      supplementalMode ||
+      directionsState[activeDirection]?.status === 'approved'
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      handleCaptureClick();
+    }, 480);
+    return () => window.clearTimeout(timer);
+  }, [
+    autoCaptureEnabled,
+    alignmentEvaluation.readyGreen,
+    sensorMode,
+    sensorReady,
+    capturingNow,
+    pausedForWalk,
+    supplementalMode,
+    directionsState,
+    activeDirection,
+    handleCaptureClick,
+  ]);
 
   const handleRetakeDirection = async (dir: CaptureDirection) => {
     const dirFrames = frames.filter((f) => f.direction === dir);
@@ -768,7 +877,7 @@ export function VisionCameraStudio({
       className="fixed inset-0 z-[100] bg-[#141416] text-white flex flex-col select-none"
     >
       {/* Top Studio Header + Real Rear Lens Selector */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-[#141416]/95 border-b border-white/10">
+      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 pt-[calc(env(safe-area-inset-top,0px)+10px)] bg-[#141416]/95 border-b border-white/10">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -780,10 +889,10 @@ export function VisionCameraStudio({
           </button>
           <div className="min-w-0">
             <h2 className="text-sm font-extrabold text-white truncate">
-              {space.name} · {node.name}
+              {space.name}
             </h2>
             <p className="text-[11px] text-[#B8B8C2] truncate">
-              {approvedCount}/۶ جهت اصلی · {frames.length} تصویر ثبت‌شده ({Math.round(activeHfovDeg)}° لنز فعال)
+              {approvedCount}/۶ جهت · {frames.length}/{recommendedSlotTargetCount} شات ({Math.round(activeHfovDeg)}° لنز)
             </p>
           </div>
         </div>
@@ -805,7 +914,7 @@ export function VisionCameraStudio({
                         : 'text-[#D4D4DF] hover:bg-[#24242B]'
                     }`}
                   >
-                    {lens.estimatedZoomLabel} {lens.kind === 'ultra_wide' ? 'فوق‌عریض' : ''}
+                    {lens.estimatedZoomLabel} {lens.kind === 'ultra_wide' ? 'عریض' : ''}
                   </button>
                 );
               })}
@@ -814,9 +923,42 @@ export function VisionCameraStudio({
 
           <button
             type="button"
+            onClick={() => setAutoCaptureEnabled((a) => !a)}
+            aria-label="ثبت خودکار هنگام تراز"
+            aria-pressed={autoCaptureEnabled}
+            className={`min-h-[40px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 ${
+              autoCaptureEnabled ? 'bg-[#4ADE80] text-[#0E2416]' : 'bg-[#24242B] text-[#D4D4DF]'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">ثبت خودکار</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setVoiceGuideEnabled((v) => {
+                const next = !v;
+                if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                  window.speechSynthesis.cancel();
+                }
+                return next;
+              });
+            }}
+            aria-label="راهنمای صوتی فارسی"
+            aria-pressed={voiceGuideEnabled}
+            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+              voiceGuideEnabled ? 'bg-[#ECB122] text-[#141416]' : 'bg-[#24242B] text-[#D4D4DF]'
+            }`}
+          >
+            {voiceGuideEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowGrid((g) => !g)}
             aria-label="خطوط راهنمای تراز"
-            className={`w-11 h-11 rounded-xl flex items-center justify-center ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
               showGrid ? 'bg-[#24242B] text-[#ECB122]' : 'bg-[#1B1B1F] text-[#B8B8C2]'
             }`}
           >
@@ -826,18 +968,19 @@ export function VisionCameraStudio({
           <button
             type="button"
             onClick={() => setPausedForWalk((p) => !p)}
-            className={`min-h-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+            aria-label="مکث جابه‌جایی"
+            className={`min-h-[40px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 ${
               pausedForWalk ? 'bg-[#ECB122] text-[#141416]' : 'bg-[#24242B] text-white'
             }`}
           >
             {pausedForWalk ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-            <span className="hidden sm:inline">{pausedForWalk ? 'ادامه' : 'مکث جابه‌جایی'}</span>
+            <span className="hidden md:inline">{pausedForWalk ? 'ادامه' : 'مکث'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSensorMode((m) => (m === 'auto_sensor' ? 'manual' : 'auto_sensor'))}
-            className="min-h-[44px] px-3 rounded-xl bg-[#24242B] text-white text-xs font-bold inline-flex items-center gap-1.5"
+            className="min-h-[40px] px-2.5 rounded-xl bg-[#24242B] text-white text-[11px] font-bold inline-flex items-center gap-1"
           >
             <Compass className="w-4 h-4 text-[#ECB122]" />
             <span>{sensorMode === 'manual' ? 'دستی' : 'حسگر'}</span>
@@ -930,9 +1073,9 @@ export function VisionCameraStudio({
                   </span>
                 </>
               )}
-              {supplementalMode && (
+              {requiresExtraNarrowShots && allSixReady && frames.length < recommendedSlotTargetCount && (
                 <span className="px-2 py-0.5 rounded bg-[#ECB122] text-[#141416] text-[10px]">
-                  تصویر تکمیلی گوشه‌ها
+                  لنز باریک: ۲ شات گوشه برای پوشش کامل توصیه می‌شود
                 </span>
               )}
             </div>
@@ -1046,7 +1189,7 @@ export function VisionCameraStudio({
                 <button
                   type="button"
                   onClick={() =>
-                    onFinishAndStitch(node.id, frames, directionsState, 'continue_same_space')
+                    onFinishAndStitch(node.id, frames, directionsState, 'continue_same_space', calibrationProfile)
                   }
                   className="w-full min-h-[50px] px-4 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] border border-white/15 text-right flex items-center justify-between gap-2"
                 >
@@ -1063,7 +1206,9 @@ export function VisionCameraStudio({
 
                 <button
                   type="button"
-                  onClick={() => onFinishAndStitch(node.id, frames, directionsState, 'next_space')}
+                  onClick={() =>
+                    onFinishAndStitch(node.id, frames, directionsState, 'next_space', calibrationProfile)
+                  }
                   className="w-full min-h-[50px] px-4 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-right flex items-center justify-between gap-2"
                 >
                   <div>
@@ -1080,7 +1225,7 @@ export function VisionCameraStudio({
                 <button
                   type="button"
                   onClick={() =>
-                    onFinishAndStitch(node.id, frames, directionsState, 'complete_space')
+                    onFinishAndStitch(node.id, frames, directionsState, 'complete_space', calibrationProfile)
                   }
                   className="w-full min-h-[48px] px-4 rounded-xl bg-[#141416] hover:bg-[#24242B] border border-[#4ADE80]/45 text-white text-right flex items-center justify-between gap-2"
                 >
@@ -1101,7 +1246,7 @@ export function VisionCameraStudio({
       </div>
 
       {/* 6-Direction Graphic Selector + Captured Frames + Shutter Controls */}
-      <footer className="relative z-20 bg-[#141416] border-t border-white/10 px-3 sm:px-4 py-3 space-y-3">
+      <footer className="relative z-20 bg-[#141416] border-t border-white/10 px-3 sm:px-4 py-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] space-y-2.5">
         {/* 6 Graphic Direction Tiles */}
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2" role="tablist" aria-label="جهت‌های تصویربرداری">
           {CAPTURE_DIRECTIONS_META.map((meta) => {
@@ -1246,7 +1391,13 @@ export function VisionCameraStudio({
             }`}
           >
             <Camera className="w-5 h-5" />
-            <span>{capturingNow ? 'در حال ثبت...' : 'ثبت تصویر'}</span>
+            <span>
+              {capturingNow
+                ? 'در حال ثبت...'
+                : alignmentEvaluation.readyGreen
+                ? 'آماده ثبت'
+                : 'ثبت تصویر'}
+            </span>
           </button>
 
           <button

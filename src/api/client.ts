@@ -113,10 +113,13 @@ export const api = {
     request<{ property: PublicProperty }>(`/api/properties/${encodeURIComponent(idOrSlug)}`),
 
   submitProperty: (payload: Record<string, unknown>) =>
-    request<{ id: string; trackingCode: string; status: string; message: string }>(
-      '/api/properties',
-      { method: 'POST', body: JSON.stringify(payload) }
-    ),
+    request<{
+      id: string;
+      trackingCode: string;
+      status: string;
+      hasDraftTourPromoted?: boolean;
+      message: string;
+    }>('/api/properties', { method: 'POST', body: JSON.stringify(payload) }),
 
   uploadImage: (payload: { dataUrl: string; fileName: string; isPrivate?: boolean }) =>
     request<{ id: string; url: string; name: string }>('/api/uploads', {
@@ -269,12 +272,25 @@ export const api = {
         agencyId: string;
         agencyName: string;
         status: 'draft' | 'published';
+        engine?: 'smart_panorama' | 'spatial_3d';
         sceneCount: number;
         hasRequiredEntrance: boolean;
         validation: TourValidationResult;
         updatedAt: string;
       }[];
     }>('/api/tours'),
+
+  getSpatial3DStatus: (propertyId: string) =>
+    request<{
+      engine: 'spatial_3d';
+      available: boolean;
+      endpointConfigured: boolean;
+      status: string;
+      modelUrl?: string;
+      previewImageUrl?: string;
+      format?: 'splat' | 'ply' | 'glb';
+      note: string;
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-status`),
 
   getVirtualTour: (propertyId: string) =>
     request<{
@@ -288,6 +304,12 @@ export const api = {
     request<{ tour: VirtualTourRecord; validation: TourValidationResult }>(
       `/api/tours/${encodeURIComponent(propertyId)}`,
       { method: 'PUT', body: JSON.stringify(payload) }
+    ),
+
+  promoteDraftTour: (propertyId: string, draftTourId: string) =>
+    request<{ tour: VirtualTourRecord; validation: TourValidationResult }>(
+      `/api/tours/${encodeURIComponent(propertyId)}/promote-draft`,
+      { method: 'POST', body: JSON.stringify({ draftTourId }) }
     ),
 
   createOrResumeCaptureSession: (

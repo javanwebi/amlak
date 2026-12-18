@@ -1,4 +1,6 @@
-import type { CameraLensInfo, DeviceCapabilities } from './types';
+import type { CalibrationProfile, CameraLensInfo, DeviceCapabilities } from './types';
+
+const CALIBRATION_STORAGE_KEY = 'bamyazd_vision360_lens_cal_v1';
 
 function probeWebGL(): boolean {
   if (typeof document === 'undefined') return false;
@@ -110,13 +112,16 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
  */
 export function classifyCameraLens(device: { deviceId: string; label: string }, index: number): CameraLensInfo {
   const lower = (device.label || '').toLowerCase();
+  const stored = getStoredCalibrationProfile(device.deviceId);
   if (/ultra[\s_-]?wide|0\.5x|0\.6x|super[\s_-]?wide|macro|camera2\s+[23]|back\s+ultra/i.test(lower)) {
     return {
       deviceId: device.deviceId,
       label: device.label || `لنز فوق‌عریض ${index + 1}`,
       kind: 'ultra_wide',
       estimatedZoomLabel: '0.5x',
-      estimatedHfovDeg: 98,
+      estimatedHfovDeg: stored?.hfovDeg ?? 98,
+      calibrated: Boolean(stored),
+      calibratedAt: stored?.calibratedAt,
     };
   }
   if (/tele|2x|3x|5x|periscope|zoom/i.test(lower)) {
@@ -125,7 +130,9 @@ export function classifyCameraLens(device: { deviceId: string; label: string }, 
       label: device.label || `لنز تله‌فوتو ${index + 1}`,
       kind: 'tele',
       estimatedZoomLabel: '2x',
-      estimatedHfovDeg: 38,
+      estimatedHfovDeg: stored?.hfovDeg ?? 40,
+      calibrated: Boolean(stored),
+      calibratedAt: stored?.calibratedAt,
     };
   }
   if (/back|rear|environment|camera2\s+0|wide/i.test(lower)) {
@@ -134,7 +141,9 @@ export function classifyCameraLens(device: { deviceId: string; label: string }, 
       label: device.label || `دوربین اصلی ${index + 1}`,
       kind: 'wide',
       estimatedZoomLabel: '1x',
-      estimatedHfovDeg: 68,
+      estimatedHfovDeg: stored?.hfovDeg ?? 68,
+      calibrated: Boolean(stored),
+      calibratedAt: stored?.calibratedAt,
     };
   }
   return {
@@ -142,7 +151,9 @@ export function classifyCameraLens(device: { deviceId: string; label: string }, 
     label: device.label || `دوربین ${index + 1}`,
     kind: 'unknown',
     estimatedZoomLabel: '1x',
-    estimatedHfovDeg: 66,
+    estimatedHfovDeg: stored?.hfovDeg ?? 66,
+    calibrated: Boolean(stored),
+    calibratedAt: stored?.calibratedAt,
   };
 }
 
@@ -176,3 +187,81 @@ export async function enumerateCameraLenses(): Promise<{
     return { lenses: [], preferredLens: null };
   }
 }
+
+export function getStoredCalibrationProfile(deviceId: string): CalibrationProfile | null {
+  if (typeof localStorage === 'undefined' || !deviceId) return null;
+  try {
+    const raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, CalibrationProfile>;
+    const found = map[deviceId];
+    if (!found || !Number.isFinite(found.hfovDeg)) return null;
+    return found;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCalibrationProfile(profile: CalibrationProfile): void {
+  if (typeof localStorage === 'undefined' || !profile.deviceId) return;
+  try {
+    const raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
+    const map = (raw ? JSON.parse(raw) : {}) as Record<string, CalibrationProfile>;
+    map[profile.deviceId] = profile;
+    localStorage.setItem(CALIBRATION_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota failure
+  }
+}
+
+/**
+ * Computes calibrated horizontal & vertical FOV for the active camera stream + lens.
+ * Adapts radial distortion priors (k1, k2) per lens and persists per-device calibration.
+ */
+export function calibrateCameraFov(params: {
+  lens?: CameraLensInfo | null;
+  frameWidth?: number;
+  frameHeight?: number;
+  zoomRatio?: number;
+  overrideHfovDeg?: number;
+  persist?: boolean;
+}): CalibrationProfile {
+  const { lens, frameWidth = 1280, frameHeight = 960, zoomRatio = 1, overrideHfovDeg, persist = true } = params;
+  const deviceId = lens?.deviceId || 'default-camera';
+  const lensKind = lens?.kind || 'wide';
+  const stored = getStoredCalibrationProfile(deviceId);
+
+  let baseHfov = overrideHfovDeg ?? stored?.hfovDeg ?? lens?.estimatedHfovDeg ?? 68;
+  if (zoomRatio > 1.05) {
+    const rad = (baseHfov * Math.PI) / 180;
+    baseHfov = (2 * Math.atan(Math.tan(rad / 2) / zoomRatio) * 180) / Math.PI;
+  }
+  const hfovDeg = Math.max(36, Math.min(115, Math.round(baseHfov * 10) / 10));
+  const aspect = frameHeight > 0 && frameWidth > 0 ? frameHeight / frameWidth : 0.75;
+  const vfovRad = 2 * Math.atan(Math.tan((hfovDeg * Math.PI) / 360) * aspect);
+  const vfovDeg = Math.max(28, Math.min(100, Math.round(((vfovRad * 180) / Math.PI) * 10) / 10));
+
+  const k1 = lensKind === 'ultra_wide' ? -0.11 : lensKind === 'tele' ? -0.02 : -0.055;
+  const k2 = lensKind === 'ultra_wide' ? 0.028 : lensKind === 'tele' ? 0.004 : 0.012;
+
+  const profile: CalibrationProfile = {
+    deviceId,
+    lensKind,
+    hfovDeg,
+    vfovDeg,
+    k1,
+    k2,
+    source: overrideHfovDeg ? 'runtime_stream' : stored ? 'stored' : 'default',
+    calibratedAt: new Date().toISOString(),
+  };
+
+  if (persist && deviceId !== 'default-camera') {
+    saveCalibrationProfile(profile);
+  }
+  return profile;
+}
+
+export function needsSupplementalCoverageShots(hfovDeg: number): boolean {
+  return hfovDeg < 75;
+}
+

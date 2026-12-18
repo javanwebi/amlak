@@ -1,6 +1,8 @@
+import type { PropertyType } from '../types.ts';
 import type {
   CaptureChecklistStep,
   TourHotspot,
+  TourHotspotKind,
   TourScene,
   TourSceneType,
   TourValidationIssue,
@@ -10,10 +12,23 @@ import type {
 
 export const MANDATORY_START_SCENE_ID = 'front_door' as const;
 export const MANDATORY_INTERIOR_SCENE_ID = 'entrance_hall' as const;
+export const INTERIOR_ENTRY_ALIASES = ['entrance_hall', 'entry_hall'] as const;
 export const REQUIRED_SCENE_IDS: ['front_door', 'entrance_hall'] = [
   MANDATORY_START_SCENE_ID,
   MANDATORY_INTERIOR_SCENE_ID,
 ];
+
+const OPEN_OR_NON_RESIDENTIAL_TYPES = new Set<PropertyType>([
+  'land',
+  'old_house',
+  'garden',
+  'shop',
+  'office',
+]);
+
+export function requiresResidentialEntryHall(propertyType?: PropertyType): boolean {
+  return !propertyType || !OPEN_OR_NON_RESIDENTIAL_TYPES.has(propertyType);
+}
 
 export const DEFAULT_SCENE_FADE_MS = 300;
 export const DEFAULT_AGENCY_ID = 'agency-bamyazd';
@@ -191,10 +206,16 @@ export function createEmptyVirtualTour(params: {
  * 6. Every scene MUST have valid panorama media and finish processing before publishing.
  */
 export function validateVirtualTourGraph(
-  tour: Pick<VirtualTourRecord, 'startSceneId' | 'scenes'>
+  tour: Pick<VirtualTourRecord, 'startSceneId' | 'scenes'> & {
+    propertyType?: PropertyType;
+    requiredScenes?: string[];
+  },
+  propertyTypeOverride?: PropertyType
 ): TourValidationResult {
   const issues: TourValidationIssue[] = [];
   const scenes = Array.isArray(tour.scenes) ? tour.scenes : [];
+  const effectivePropertyType = propertyTypeOverride ?? tour.propertyType;
+  const needInteriorHall = requiresResidentialEntryHall(effectivePropertyType);
 
   if (tour.startSceneId !== MANDATORY_START_SCENE_ID) {
     issues.push({
@@ -243,11 +264,20 @@ export function validateVirtualTourGraph(
         message: `صحنه «${scene.title}» پوشش کامل یا کیفیت دوخت مناسب ندارد و نیازمند عکاسی مجدد جهت‌های ناقص است.`,
       });
     }
+
+    if (scene.isComplete360 === false) {
+      issues.push({
+        code: 'SCENE_INCOMPLETE_360',
+        severity: 'error',
+        sceneId: scene.id,
+        message: `پانورامای «${scene.title || scene.id}» پوشش کروی کامل ۳۶۰ درجه ندارد و به‌عنوان تور کامل قابل انتشار نیست.`,
+      });
+    }
   }
 
   const missingRequiredSceneIds: string[] = [];
   const frontDoor = sceneMap.get(MANDATORY_START_SCENE_ID);
-  const entranceHall = sceneMap.get(MANDATORY_INTERIOR_SCENE_ID);
+  const entranceHall = sceneMap.get('entrance_hall') || sceneMap.get('entry_hall');
 
   if (!frontDoor) {
     missingRequiredSceneIds.push(MANDATORY_START_SCENE_ID);
@@ -255,17 +285,27 @@ export function validateVirtualTourGraph(
       code: 'MISSING_FRONT_DOOR',
       severity: 'error',
       sceneId: MANDATORY_START_SCENE_ID,
-      message: 'صحنه الزامی «درب ورودی (بیرون خانه)» ثبت نشده است. انتشار بدون درب ورودی ممکن نیست.',
+      message: needInteriorHall
+        ? 'صحنه الزامی «درب ورودی (بیرون خانه)» ثبت نشده است. انتشار بدون درب ورودی ممکن نیست.'
+        : 'صحنه شروع «نمای بیرونی / ورودی اصلی» ثبت نشده است.',
     });
   }
 
-  if (!entranceHall) {
-    missingRequiredSceneIds.push(MANDATORY_INTERIOR_SCENE_ID);
+  if (needInteriorHall) {
+    if (!entranceHall) {
+      missingRequiredSceneIds.push(MANDATORY_INTERIOR_SCENE_ID);
+      issues.push({
+        code: 'MISSING_ENTRANCE_HALL',
+        severity: 'error',
+        sceneId: MANDATORY_INTERIOR_SCENE_ID,
+        message: 'صحنه الزامی «هال ورودی (داخل درب)» ثبت نشده است. اولین فضای داخلی باید هال ورودی باشد.',
+      });
+    }
+  } else if (scenes.length < 2) {
     issues.push({
-      code: 'MISSING_ENTRANCE_HALL',
+      code: 'MISSING_CONNECTED_SCENE',
       severity: 'error',
-      sceneId: MANDATORY_INTERIOR_SCENE_ID,
-      message: 'صحنه الزامی «هال ورودی (داخل درب)» ثبت نشده است. اولین فضای داخلی باید هال ورودی باشد.',
+      message: 'برای انتشار تور مجازی، علاوه بر ورودی باید حداقل یک فضای اصلی دیگر نیز اسکن و متصل شود.',
     });
   }
 
@@ -287,12 +327,12 @@ export function validateVirtualTourGraph(
     }
   }
 
-  // Validate front_door -> entrance_hall direct entry link
+  // Validate front_door -> interior entry direct link when required or present
   if (frontDoor && entranceHall) {
     const hasEntryToHall = (frontDoor.hotspots || []).some(
       (hs) =>
         (hs.type === 'enter' || hs.type === 'navigation') &&
-        hs.targetSceneId === MANDATORY_INTERIOR_SCENE_ID
+        hs.targetSceneId === entranceHall.id
     );
     if (!hasEntryToHall) {
       issues.push({
@@ -304,13 +344,12 @@ export function validateVirtualTourGraph(
     }
   }
 
-  // BFS reachability starting strictly from front_door -> entrance_hall
+  // BFS reachability starting strictly from front_door
   const reachable = new Set<string>();
   if (frontDoor) {
     reachable.add(frontDoor.id);
     const queue: string[] = [];
 
-    // First hop MUST honor front_door -> entrance_hall if present, plus any direct links from front_door
     for (const hs of frontDoor.hotspots || []) {
       if (
         (hs.type === 'enter' || hs.type === 'navigation') &&
@@ -350,7 +389,7 @@ export function validateVirtualTourGraph(
         code: 'UNREACHABLE_SCENE',
         severity: 'error',
         sceneId: scene.id,
-        message: `فضای «${scene.title}» از مسیر هال ورودی قابل دسترسی نیست. لطفاً یک فلش مسیر به آن متصل کنید.`,
+        message: `فضای «${scene.title}» از مسیر ورودی قابل دسترسی نیست. لطفاً یک مسیر حرکت تأییدشده به آن متصل کنید.`,
       });
     }
   }
@@ -364,6 +403,24 @@ export function validateVirtualTourGraph(
     missingRequiredSceneIds,
     issues,
   };
+}
+
+export function hasValidPublishedVirtualTour(
+  tour: VirtualTourRecord | undefined | null,
+  propertyTypeOverride?: PropertyType
+): boolean {
+  if (!tour || tour.status !== 'published' || tour.marketplaceVisible === false) {
+    return false;
+  }
+  if (!Array.isArray(tour.scenes) || tour.scenes.length < 2) {
+    return false;
+  }
+  for (const s of tour.scenes) {
+    if (!s.panoramaUrl || !isSafeAssetPath(s.panoramaUrl)) return false;
+    if (s.processingStatus && s.processingStatus !== 'ready') return false;
+    if (s.isComplete360 === false) return false;
+  }
+  return validateVirtualTourGraph(tour, propertyTypeOverride).canPublish;
 }
 
 /**
@@ -391,14 +448,14 @@ export function canNavigateToScene(params: {
   targetSceneId: string;
   hasEnteredHouse: boolean;
   currentSceneId: string;
+  allowAnyDirectNeighbor?: boolean;
 }): boolean {
-  const { targetSceneId, hasEnteredHouse, currentSceneId } = params;
+  const { targetSceneId, hasEnteredHouse, currentSceneId, allowAnyDirectNeighbor } = params;
   if (targetSceneId === MANDATORY_START_SCENE_ID) return true;
-  if (hasEnteredHouse) return true;
-  // When still outside at front_door, the ONLY allowed forward step is into entrance_hall
+  if (hasEnteredHouse || allowAnyDirectNeighbor) return true;
   return (
     currentSceneId === MANDATORY_START_SCENE_ID &&
-    targetSceneId === MANDATORY_INTERIOR_SCENE_ID
+    (targetSceneId === MANDATORY_INTERIOR_SCENE_ID || targetSceneId === 'entry_hall')
   );
 }
 
@@ -469,12 +526,17 @@ export function sanitizeHotspot(raw: Partial<TourHotspot>, fallbackIndex: number
     raw.type === 'enter' || raw.type === 'navigation' || raw.type === 'info'
       ? raw.type
       : 'navigation';
+  const validKinds: TourHotspotKind[] = ['ground_step', 'room_entry', 'stairs', 'info'];
+  const kind = validKinds.includes(raw.kind as TourHotspotKind)
+    ? (raw.kind as TourHotspotKind)
+    : undefined;
   return {
     id:
       typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{2,48}$/.test(raw.id)
         ? raw.id
         : `hs-${Date.now()}-${fallbackIndex}`,
     type,
+    kind,
     label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 64) : 'ادامه مسیر',
     pitch: clampAngle(Number(raw.pitch ?? -8), -85, 85),
     yaw: normalizeYaw(Number(raw.yaw ?? 0)),
@@ -484,10 +546,13 @@ export function sanitizeHotspot(raw: Partial<TourHotspot>, fallbackIndex: number
         : typeof raw.targetSceneId === 'string'
         ? raw.targetSceneId.trim().slice(0, 48)
         : undefined,
+    sourceNodeId: typeof raw.sourceNodeId === 'string' ? raw.sourceNodeId.trim().slice(0, 64) : undefined,
+    targetNodeId: typeof raw.targetNodeId === 'string' ? raw.targetNodeId.trim().slice(0, 64) : undefined,
     targetYaw: Number.isFinite(Number(raw.targetYaw)) ? normalizeYaw(Number(raw.targetYaw)) : undefined,
     targetPitch: Number.isFinite(Number(raw.targetPitch))
       ? clampAngle(Number(raw.targetPitch), -45, 45)
       : undefined,
+    preserveHeading: typeof raw.preserveHeading === 'boolean' ? raw.preserveHeading : undefined,
     infoText: typeof raw.infoText === 'string' ? raw.infoText.trim().slice(0, 280) : undefined,
     suggestedByCv: typeof raw.suggestedByCv === 'boolean' ? raw.suggestedByCv : undefined,
     approved: typeof raw.approved === 'boolean' ? raw.approved : undefined,

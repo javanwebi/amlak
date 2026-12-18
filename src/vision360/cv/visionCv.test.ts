@@ -19,6 +19,15 @@ import {
   matchFeatureSets,
 } from './featureVision';
 import { type DecodedStitchFrame, stitchEquirectangularPanorama } from './sphericalStitcher';
+import {
+  confirmVerifiedSpaceLinks,
+  evaluateWorkflowReadiness,
+  getPropertySpacePlan,
+  getVisitorHotspotsForNode,
+  normalizeVisionProject,
+  rebuildSuggestedNavigationGraph,
+} from './navigationGraph';
+import { createDefaultVisionProject } from '../storage/indexedDbStore';
 
 /**
  * Deterministic procedural 360 spherical interior world function (walls, doorway jambs,
@@ -265,3 +274,110 @@ test('rayToDistortedPixel projects front ray into image center and rejects behin
   const behind = rayToDistortedPixel([0, 0, -1], 320, 240, 68);
   assert.equal(behind, null);
 });
+
+function makeCoverageFixture(isComplete360: boolean, coveragePercent: number) {
+  return {
+    coveragePercent,
+    isComplete360,
+    gridCols: 24,
+    gridRows: 12,
+    sectorMask: isComplete360 ? '1'.repeat(288) : '1'.repeat(144) + '0'.repeat(144),
+    missingSectors: isComplete360
+      ? []
+      : [
+          {
+            ring: 'horizon' as const,
+            yawDeg: 180,
+            pitchDeg: 0,
+            labelFa: 'پشت سر',
+          },
+        ],
+    coveredHorizonPct: isComplete360 ? 96 : 50,
+    coveredUpperPct: isComplete360 ? 90 : 40,
+    coveredLowerPct: isComplete360 ? 90 : 40,
+    hasZenith: isComplete360,
+    hasNadir: isComplete360,
+  };
+}
+
+test('analyzeFrameQuality detects duplicate view via dHash against existingHashes', () => {
+  const w = 240;
+  const h = 180;
+  const frameA = renderSyntheticCameraFrame({ width: w, height: h, yawDeg: 35, pitchDeg: 5 });
+  const first = analyzeFrameQuality(frameA, w, h, 2);
+  assert.equal(first.metrics.passed, true);
+  assert.ok(first.metrics.dHash && first.metrics.dHash.length === 16);
+
+  const duplicate = analyzeFrameQuality(frameA, w, h, 2, undefined, [first.metrics.dHash!]);
+  assert.equal(duplicate.metrics.isDuplicate, true);
+  assert.equal(duplicate.metrics.passed, false);
+});
+
+test('normalizeVisionProject never auto-confirms partial scans and rebuildSuggestedNavigationGraph requires owner approval', () => {
+  const proj = createDefaultVisionProject({
+    id: 'v-nav-1',
+    propertyType: 'apartment',
+    title: 'تور تست',
+  });
+
+  // Mark front_door partial and living_room complete360
+  const fd = proj.spaces[0];
+  fd.confirmed = true;
+  fd.nodes[0].panoramaBlobKey = 'fd:pano';
+  fd.nodes[0].status = 'ready_partial';
+  fd.nodes[0].coverage = makeCoverageFixture(false, 52);
+
+  const norm = normalizeVisionProject(proj);
+  assert.equal(norm.spaces[0].confirmed, false, 'Partial scan must NOT remain confirmed');
+
+  const lr = norm.spaces.find((s) => s.preset === 'living_room')!;
+  lr.nodes[0].panoramaBlobKey = 'lr:pano';
+  lr.nodes[0].status = 'ready_360';
+  lr.nodes[0].coverage = makeCoverageFixture(true, 92);
+
+  // Suggested hotspots are not blindly owner-approved
+  const suggested = rebuildSuggestedNavigationGraph(norm);
+  assert.ok(suggested.length > 0);
+  assert.ok(suggested.every((h) => h.approvedByOwner === false));
+
+  // Public visitors receive 0 unapproved hotspots
+  assert.equal(getVisitorHotspotsForNode({ ...norm, hotspots: suggested }, fd.nodes[0].id).length, 0);
+
+  // Even after complete scan on front_door, confirmVerifiedSpaceLinks ONLY approves links between confirmed complete nodes
+  norm.spaces[0].nodes[0].status = 'ready_360';
+  norm.spaces[0].nodes[0].coverage = makeCoverageFixture(true, 94);
+  norm.spaces[0].confirmed = true;
+  lr.confirmed = true;
+  const approvedLinks = confirmVerifiedSpaceLinks({ ...norm, hotspots: suggested });
+  assert.ok(approvedLinks.some((h) => h.approvedByOwner === true));
+  assert.ok(getVisitorHotspotsForNode({ ...norm, hotspots: approvedLinks }, fd.nodes[0].id).length > 0);
+});
+
+test('getPropertySpacePlan adapts per propertyType and evaluateWorkflowReadiness locks amenities until complete', () => {
+  const landPlan = getPropertySpacePlan('land');
+  assert.equal(landPlan.length, 3);
+  assert.equal(landPlan[1].preset, 'site_overview');
+
+  const landProj = createDefaultVisionProject({
+    id: 'land-proj-1',
+    propertyType: 'land',
+    title: 'زمین صفائیه',
+  });
+  const initialReadiness = evaluateWorkflowReadiness(landProj);
+  assert.equal(initialReadiness.canUnlockAmenities, false);
+
+  // Complete both mandatory land spaces
+  landProj.spaces[0].nodes[0].panoramaBlobKey = 'land:front';
+  landProj.spaces[0].nodes[0].status = 'ready_360';
+  landProj.spaces[0].nodes[0].coverage = makeCoverageFixture(true, 90);
+  landProj.spaces[0].confirmed = true;
+
+  landProj.spaces[1].nodes[0].panoramaBlobKey = 'land:center';
+  landProj.spaces[1].nodes[0].status = 'ready_360';
+  landProj.spaces[1].nodes[0].coverage = makeCoverageFixture(true, 91);
+  landProj.spaces[1].confirmed = true;
+
+  const readyReport = evaluateWorkflowReadiness(landProj);
+  assert.equal(readyReport.canUnlockAmenities, true);
+});
+

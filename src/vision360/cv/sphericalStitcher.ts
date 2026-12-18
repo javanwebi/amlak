@@ -22,11 +22,11 @@ import {
 } from './captureMath';
 import {
   type FeatureSet,
-  detectDoorwayCandidates,
   estimateRotationRansac,
   extractFeaturesFromRgba,
   matchFeatureSets,
 } from './featureVision';
+import { type SceneSemanticCues, extractSceneSemanticCues } from './sceneSemantics';
 
 export interface DecodedStitchFrame {
   id: string;
@@ -66,6 +66,7 @@ export interface StitchPipelineOutput {
   refinedFrames: RefinedFramePose[];
   coverage: CoverageReport;
   diagnostics: StitchDiagnostics;
+  semanticCues: SceneSemanticCues;
 }
 
 interface PairEdge {
@@ -109,10 +110,11 @@ function sampleBilinearRgba(
   ];
 }
 
-function computeCoverageReport(
+export function computeCoverageReport(
   hitGrid: Uint8Array,
   cols: number,
-  rows: number
+  rows: number,
+  frameCount = 6
 ): CoverageReport {
   // Spherical area-weighted coverage: weight each latitude row by cos(latitude)
   let totalAreaWeight = 0;
@@ -234,10 +236,13 @@ function computeCoverageReport(
   }
 
   const isComplete360 =
-    coveragePercent >= 88 &&
-    coveredHorizonPct >= 92 &&
-    coveredUpperPct >= 75 &&
-    coveredLowerPct >= 75;
+    frameCount >= 6 &&
+    coveragePercent >= 86 &&
+    coveredHorizonPct >= 90 &&
+    coveredUpperPct >= 72 &&
+    coveredLowerPct >= 72 &&
+    hasZenith &&
+    hasNadir;
 
   return {
     coveragePercent,
@@ -616,8 +621,9 @@ export function stitchEquirectangularPanorama(
     percent: 91,
   });
 
-  const coverage = computeCoverageReport(hitGrid, sampleCols, sampleRows);
-  const doorwayCandidatesYaw = detectDoorwayCandidates(outRgba, outW, outH);
+  const coverage = computeCoverageReport(hitGrid, sampleCols, sampleRows, n);
+  const semanticCues = extractSceneSemanticCues(outRgba, outW, outH);
+  const doorwayCandidatesYaw = semanticCues.doorwayCandidates.map((d) => d.yawDeg);
 
   const refinedFrames: RefinedFramePose[] = frames.map((f, i) => {
     const euler = rotMatrixToEuler(globalR[i]);
@@ -641,6 +647,7 @@ export function stitchEquirectangularPanorama(
     height: outH,
     refinedFrames,
     coverage,
+    semanticCues,
     diagnostics: {
       engine: 'vision360_worker_cv_v2',
       processedAt: new Date().toISOString(),

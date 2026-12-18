@@ -524,11 +524,56 @@ export function estimateRotationRansac(
   };
 }
 
+export function computePerceptualDHash(
+  gray: Uint8Array,
+  width: number,
+  height: number
+): string {
+  const cols = 9;
+  const rows = 8;
+  const sampled = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const sy = Math.min(height - 1, Math.floor(((r + 0.5) / rows) * height));
+    for (let c = 0; c < cols; c++) {
+      const sx = Math.min(width - 1, Math.floor(((c + 0.5) / cols) * width));
+      sampled[r * cols + c] = gray[sy * width + sx];
+    }
+  }
+
+  let hex = '';
+  let nibble = 0;
+  let bitInNibble = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < rows; c++) {
+      const bit = sampled[r * cols + c] < sampled[r * cols + c + 1] ? 1 : 0;
+      nibble = (nibble << 1) | bit;
+      bitInNibble++;
+      if (bitInNibble === 4) {
+        hex += nibble.toString(16);
+        nibble = 0;
+        bitInNibble = 0;
+      }
+    }
+  }
+  return hex;
+}
+
+export function dHashHammingDistance(hashA: string, hashB: string): number {
+  if (!hashA || !hashB || hashA.length !== hashB.length) return 64;
+  let dist = 0;
+  for (let i = 0; i < hashA.length; i++) {
+    const x = parseInt(hashA[i], 16) ^ parseInt(hashB[i], 16);
+    dist += POPCOUNT_TABLE[x & 0xf];
+  }
+  return dist;
+}
+
 /**
  * Live frame quality & overlap analyzer for the camera studio:
  * - Laplacian variance sharpness
  * - Luminance & clipping exposure metrics
- * - FAST-9 feature richness
+ * - FAST-9 feature richness & low-texture blank wall guard
+ * - 64-bit dHash duplicate frame guard
  * - True visual overlap estimate vs previous captured FeatureSet
  */
 export function analyzeFrameQuality(
@@ -536,7 +581,8 @@ export function analyzeFrameQuality(
   width: number,
   height: number,
   angularVelocityDegPerSec = 0,
-  prevFeatures?: FeatureSet | null
+  prevFeatures?: FeatureSet | null,
+  existingHashes: string[] = []
 ): { metrics: VisionFrameMetrics; features: FeatureSet } {
   const { gray, width: gw, height: gh } = rgbaToGrayscaleDownsampled(rgba, width, height, 240);
 
@@ -579,6 +625,13 @@ export function analyzeFrameQuality(
   const sharpnessScore = Math.round(clamp((lapVariance / 420) * 100, 0, 100));
 
   const features = extractFeaturesFromRgba(rgba, width, height, 240, 160);
+  const dHash = computePerceptualDHash(gray, gw, gh);
+  const isDuplicate =
+    existingHashes.length > 0 &&
+    existingHashes.some((h) => dHashHammingDistance(dHash, h) <= 4);
+
+  const blankWallRisk = features.keypoints.length < 12 && sharpnessScore < 28;
+  const glareRisk = overexposedRatio > 0.36 || lumaMean > 224;
 
   let overlapEstimatePct = 0;
   if (prevFeatures && prevFeatures.keypoints.length >= 6 && features.keypoints.length >= 6) {
@@ -600,20 +653,27 @@ export function analyzeFrameQuality(
   const stabilityScore = Math.round(clamp(100 - angularVelocityDegPerSec * 1.4, 0, 100));
   const warnings: string[] = [];
 
+  if (isDuplicate) {
+    warnings.push('این زاویه تکراری است؛ دوربین را به سمت بخش بعدی بچرخانید.');
+  }
   if (sharpnessScore < 18) {
     warnings.push('تصویر تار است؛ گوشی را لحظه‌ای ثابت نگه دارید.');
   }
   if (lumaMean < 42 || underexposedRatio > 0.45) {
     warnings.push('نور محیط بسیار کم است؛ روشنایی فضا را افزایش دهید.');
   }
-  if (lumaMean > 224 || overexposedRatio > 0.42) {
+  if (glareRisk) {
     warnings.push('بخش‌هایی از تصویر بیش‌ازحد روشن است؛ مستقیم رو به پنجره نگیرید.');
+  }
+  if (blankWallRisk) {
+    warnings.push('جزئیات تصویر کم است (دیوار صاف)؛ گوشه‌ها یا چارچوب را هم در کادر بگیرید.');
   }
   if (angularVelocityDegPerSec > 48) {
     warnings.push('سرعت چرخش زیاد است؛ گوشی را آرام‌تر بچرخانید.');
   }
 
   const passed =
+    !isDuplicate &&
     sharpnessScore >= 18 &&
     angularVelocityDegPerSec <= 52 &&
     lumaMean >= 32 &&
@@ -629,6 +689,10 @@ export function analyzeFrameQuality(
       angularVelocityDegPerSec: Math.round(angularVelocityDegPerSec),
       keypointCount: features.keypoints.length,
       overlapEstimatePct,
+      dHash,
+      isDuplicate,
+      blankWallRisk,
+      glareRisk,
       passed,
       warnings,
     },

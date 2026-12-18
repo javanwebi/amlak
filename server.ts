@@ -28,7 +28,11 @@ import {
   loadDb,
   saveDb,
 } from './server/repository.ts';
-import { registerVirtualTourRoutes } from './server/tourRoutes.ts';
+import {
+  promoteDraftTourToProperty,
+  registerVirtualTourRoutes,
+} from './server/tourRoutes.ts';
+import { hasValidPublishedVirtualTour } from './src/tour360/tourGraphLogic.ts';
 import type {
   DealType,
   PropertyRecord,
@@ -163,8 +167,7 @@ export async function createApp() {
   app.use(express.json({ limit: cloudMode ? '4300kb' : '40mb' }));
   app.use(cloudDatabaseMiddleware);
   app.use(attachAuth);
-  if(!cloudMode) registerVirtualTourRoutes(app);
-  else app.use('/api/tours', (_req,res)=>res.status(503).json({error:'تور مجازی در نسخه ابری هنوز آماده نیست.'}));
+  registerVirtualTourRoutes(app);
 
   // ---------- Public Bootstrap ----------
   app.get('/api/bootstrap', (_req, res) => {
@@ -500,22 +503,40 @@ export async function createApp() {
   app.get('/api/properties', (_req, res) => {
     const db = loadDb();
     const advisorMap = new Map(db.tables.advisors.map((a) => [a.id, a]));
-    const publishedToursMap = new Map(
-      (db.tables.virtual_tours || [])
-        .filter((t) => t.status === 'published')
-        .map((t) => [t.propertyId, t])
+    const toursByProp = new Map(
+      (db.tables.virtual_tours || []).map((t) => [t.propertyId, t])
     );
     const published = db.tables.properties
       .filter((p) => p.status === 'published')
       .map((p) => {
-        const vt = publishedToursMap.get(p.id);
+        const vt = toursByProp.get(p.id);
+        const validLive = hasValidPublishedVirtualTour(vt, p.propertyType);
+        const validSnapshot =
+          !validLive && vt?.publishedSnapshot && vt.marketplaceVisible !== false
+            ? hasValidPublishedVirtualTour(
+                {
+                  ...vt,
+                  status: 'published',
+                  publishedAt: vt.publishedSnapshot.publishedAt,
+                  startSceneId: vt.publishedSnapshot.startSceneId,
+                  scenes: vt.publishedSnapshot.scenes,
+                },
+                p.propertyType
+              )
+            : false;
+        const sceneCount = validLive
+          ? vt!.scenes.length
+          : validSnapshot
+          ? vt!.publishedSnapshot!.scenes.length
+          : 0;
+
         return sanitizePublicProperty(
           p,
           p.advisorId ? advisorMap.get(p.advisorId) : undefined,
-          vt
+          validLive || validSnapshot
             ? {
                 hasVirtualTour: true,
-                sceneCount: vt.scenes.length,
+                sceneCount,
               }
             : undefined
         );
@@ -542,17 +563,35 @@ export async function createApp() {
     const advisor = record.advisorId
       ? db.tables.advisors.find((a) => a.id === record.advisorId)
       : undefined;
-    const vt = (db.tables.virtual_tours || []).find(
-      (t) => t.propertyId === record.id && t.status === 'published'
-    );
+    const vt = (db.tables.virtual_tours || []).find((t) => t.propertyId === record.id);
+    const validLive = hasValidPublishedVirtualTour(vt, record.propertyType);
+    const validSnapshot =
+      !validLive && vt?.publishedSnapshot && vt.marketplaceVisible !== false
+        ? hasValidPublishedVirtualTour(
+            {
+              ...vt,
+              status: 'published',
+              publishedAt: vt.publishedSnapshot.publishedAt,
+              startSceneId: vt.publishedSnapshot.startSceneId,
+              scenes: vt.publishedSnapshot.scenes,
+            },
+            record.propertyType
+          )
+        : false;
+    const sceneCount = validLive
+      ? vt!.scenes.length
+      : validSnapshot
+      ? vt!.publishedSnapshot!.scenes.length
+      : 0;
+
     res.json({
       property: sanitizePublicProperty(
         record,
         advisor,
-        vt
+        validLive || validSnapshot
           ? {
               hasVirtualTour: true,
-              sceneCount: vt.scenes.length,
+              sceneCount,
             }
           : undefined
       ),
@@ -685,6 +724,21 @@ export async function createApp() {
     };
 
     db.tables.properties.unshift(record);
+    let draftPromoted = false;
+    if (
+      req.authUser &&
+      typeof body.draftTourId === 'string' &&
+      body.draftTourId.trim()
+    ) {
+      const promo = promoteDraftTourToProperty(db, {
+        draftTourId: body.draftTourId.trim(),
+        propertyId: record.id,
+        propertyType: record.propertyType,
+        userId: req.authUser.id,
+      });
+      draftPromoted = promo.promoted;
+    }
+
     if (req.authUser) {
       appendUserActivity(db, {
         userId: req.authUser.id,
@@ -698,6 +752,7 @@ export async function createApp() {
       id: record.id,
       trackingCode: record.trackingCode,
       status: record.status,
+      hasDraftTourPromoted: draftPromoted,
       message: 'ملک شما ثبت شد و در انتظار بررسی مشاوران بام یزد است.',
     });
   });

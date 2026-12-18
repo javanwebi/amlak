@@ -1,3 +1,5 @@
+import type { PropertyType } from '../types';
+
 export type VisionSpacePreset =
   | 'building_facade'
   | 'front_door'
@@ -9,7 +11,11 @@ export type VisionSpacePreset =
   | 'bathroom'
   | 'balcony'
   | 'parking'
-  | 'staircase';
+  | 'staircase'
+  | 'site_overview'
+  | 'courtyard'
+  | 'shop_floor'
+  | 'office_room';
 
 export interface SpacePresetDefinition {
   preset: VisionSpacePreset;
@@ -22,7 +28,7 @@ export const VISION_SPACE_PRESETS: readonly SpacePresetDefinition[] = [
   { preset: 'building_facade', labelFa: 'نمای ساختمان', defaultTargetSlots: 12 },
   { preset: 'front_door', labelFa: 'درب ورودی', mandatoryStart: true, defaultTargetSlots: 18 },
   { preset: 'lobby', labelFa: 'لابی', defaultTargetSlots: 20 },
-  { preset: 'hallway', labelFa: 'مسیر ورودی / راهرو', defaultTargetSlots: 18 },
+  { preset: 'hallway', labelFa: 'هال ورودی / مسیر', defaultTargetSlots: 18 },
   { preset: 'living_room', labelFa: 'هال و پذیرایی', defaultTargetSlots: 22 },
   { preset: 'kitchen', labelFa: 'آشپزخانه', defaultTargetSlots: 20 },
   { preset: 'bedroom', labelFa: 'اتاق خواب', defaultTargetSlots: 20 },
@@ -30,13 +36,17 @@ export const VISION_SPACE_PRESETS: readonly SpacePresetDefinition[] = [
   { preset: 'balcony', labelFa: 'بالکن / تراس', defaultTargetSlots: 16 },
   { preset: 'parking', labelFa: 'پارکینگ / انباری', defaultTargetSlots: 18 },
   { preset: 'staircase', labelFa: 'راه‌پله / خروجی', defaultTargetSlots: 16 },
+  { preset: 'site_overview', labelFa: 'مرکز زمین / محوطه', defaultTargetSlots: 18 },
+  { preset: 'courtyard', labelFa: 'حیاط / باغچه', defaultTargetSlots: 18 },
+  { preset: 'shop_floor', labelFa: 'فضای اصلی مغازه', defaultTargetSlots: 18 },
+  { preset: 'office_room', labelFa: 'اتاق اداری / مدیریت', defaultTargetSlots: 18 },
 ] as const;
 
 export const SPACE_PRESET_LABELS: Record<VisionSpacePreset, string> = {
   building_facade: 'نمای ساختمان',
   front_door: 'درب ورودی',
   lobby: 'لابی',
-  hallway: 'راهرو',
+  hallway: 'هال ورودی / مسیر',
   living_room: 'پذیرایی',
   kitchen: 'آشپزخانه',
   bedroom: 'اتاق خواب',
@@ -44,6 +54,10 @@ export const SPACE_PRESET_LABELS: Record<VisionSpacePreset, string> = {
   balcony: 'بالکن',
   parking: 'پارکینگ',
   staircase: 'راه‌پله',
+  site_overview: 'مرکز محوطه',
+  courtyard: 'حیاط / باغچه',
+  shop_floor: 'فضای اصلی مغازه',
+  office_room: 'اتاق کار',
 };
 
 export type CaptureDirection = 'front' | 'right' | 'back' | 'left' | 'ceiling' | 'floor';
@@ -126,6 +140,19 @@ export interface CameraLensInfo {
   kind: 'ultra_wide' | 'wide' | 'tele' | 'unknown';
   estimatedZoomLabel: string;
   estimatedHfovDeg: number;
+  calibrated?: boolean;
+  calibratedAt?: string;
+}
+
+export interface CalibrationProfile {
+  deviceId: string;
+  lensKind: CameraLensInfo['kind'];
+  hfovDeg: number;
+  vfovDeg: number;
+  k1: number;
+  k2: number;
+  source: 'runtime_stream' | 'stored' | 'default';
+  calibratedAt: string;
 }
 
 export type CaptureRing = 'horizon' | 'upper' | 'lower' | 'zenith' | 'nadir';
@@ -175,6 +202,10 @@ export interface VisionFrameMetrics {
   angularVelocityDegPerSec: number;
   keypointCount: number;
   overlapEstimatePct: number;
+  dHash?: string;
+  isDuplicate?: boolean;
+  blankWallRisk?: boolean;
+  glareRisk?: boolean;
   passed: boolean;
   warnings: string[];
 }
@@ -322,6 +353,10 @@ export type WorkflowStage =
 export interface VisionProject {
   id: string;
   propertyDraftKey?: string;
+  propertyType?: PropertyType;
+  cloudSyncedTourId?: string;
+  cloudLastSyncedAt?: string;
+  calibrationProfile?: CalibrationProfile;
   title: string;
   neighborhood?: string;
   status: 'draft' | 'ready' | 'deferred';

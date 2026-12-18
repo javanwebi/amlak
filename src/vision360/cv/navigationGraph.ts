@@ -1,3 +1,4 @@
+import type { PropertyType } from '../../types';
 import {
   CAPTURE_DIRECTIONS_META,
   type CaptureDirection,
@@ -11,6 +12,62 @@ import {
   type WorkflowStage,
 } from '../types';
 import { angularDistanceSphericalDeg, wrapDeg180 } from './captureMath';
+
+export interface PropertySpacePlanItem {
+  id: string;
+  preset: VisionSpacePreset;
+  name: string;
+  isMandatoryStart?: boolean;
+  isMandatoryWorkflow: boolean;
+}
+
+export function getPropertySpacePlan(propertyType?: PropertyType): PropertySpacePlanItem[] {
+  if (propertyType === 'land') {
+    return [
+      { id: 'front_door', preset: 'front_door', name: 'نمای بیرونی و بر ملک', isMandatoryStart: true, isMandatoryWorkflow: true },
+      { id: 'site_overview', preset: 'site_overview', name: 'مرکز زمین (دید ۳۶۰° اطراف)', isMandatoryWorkflow: true },
+      { id: 'courtyard', preset: 'courtyard', name: 'ضلع انتهایی / معبر پشتی', isMandatoryWorkflow: false },
+    ];
+  }
+  if (propertyType === 'old_house') {
+    return [
+      { id: 'front_door', preset: 'front_door', name: 'درب ورودی / کوچه', isMandatoryStart: true, isMandatoryWorkflow: true },
+      { id: 'courtyard', preset: 'courtyard', name: 'حیاط مرکزی / عرصه', isMandatoryWorkflow: true },
+      { id: 'living_room', preset: 'living_room', name: 'فضای بنا / اتاق اصلی', isMandatoryWorkflow: false },
+    ];
+  }
+  if (propertyType === 'garden') {
+    return [
+      { id: 'front_door', preset: 'front_door', name: 'درب ورودی باغ', isMandatoryStart: true, isMandatoryWorkflow: true },
+      { id: 'courtyard', preset: 'courtyard', name: 'محوطه و درختان باغ', isMandatoryWorkflow: true },
+      { id: 'living_room', preset: 'living_room', name: 'بنا / آلاچیق و استخر', isMandatoryWorkflow: false },
+    ];
+  }
+  if (propertyType === 'shop') {
+    return [
+      { id: 'front_door', preset: 'front_door', name: 'نمای بیرونی و ویترین مغازه', isMandatoryStart: true, isMandatoryWorkflow: true },
+      { id: 'shop_floor', preset: 'shop_floor', name: 'فضای اصلی مغازه', isMandatoryWorkflow: true },
+      { id: 'parking', preset: 'parking', name: 'انباری / بالکن تجاری', isMandatoryWorkflow: false },
+    ];
+  }
+  if (propertyType === 'office') {
+    return [
+      { id: 'front_door', preset: 'front_door', name: 'درب ورودی دفتر', isMandatoryStart: true, isMandatoryWorkflow: true },
+      { id: 'entrance_hall', preset: 'hallway', name: 'پذیرش و انتظار', isMandatoryWorkflow: true },
+      { id: 'office_room', preset: 'office_room', name: 'اتاق کار / مدیریت', isMandatoryWorkflow: true },
+      { id: 'bathroom_1', preset: 'bathroom', name: 'آبدارخانه / سرویس', isMandatoryWorkflow: false },
+    ];
+  }
+  // Residential (apartment, house, villa, other)
+  return [
+    { id: 'front_door', preset: 'front_door', name: 'درب ورودی', isMandatoryStart: true, isMandatoryWorkflow: true },
+    { id: 'entrance_hall', preset: 'hallway', name: 'هال ورودی (داخل درب)', isMandatoryWorkflow: true },
+    { id: 'living_room', preset: 'living_room', name: 'هال و پذیرایی', isMandatoryWorkflow: true },
+    { id: 'kitchen', preset: 'kitchen', name: 'آشپزخانه', isMandatoryWorkflow: false },
+    { id: 'bedroom_1', preset: 'bedroom', name: 'اتاق خواب ۱', isMandatoryWorkflow: false },
+    { id: 'bathroom_1', preset: 'bathroom', name: 'سرویس بهداشتی و حمام', isMandatoryWorkflow: false },
+  ];
+}
 
 export function createDefaultDirectionsMap(): Record<CaptureDirection, DirectionSlotState> {
   const result = {} as Record<CaptureDirection, DirectionSlotState>;
@@ -52,9 +109,19 @@ export function createDefaultCaptureNode(params: {
   };
 }
 
+export function isNodeCompleteAndVerified(node?: VisionCaptureNode | null): boolean {
+  if (!node || !node.panoramaBlobKey) return false;
+  return node.status === 'ready_360' && Boolean(node.coverage?.isComplete360);
+}
+
+export function isSpaceCompleteAndVerified(space?: VisionSpace | null): boolean {
+  if (!space || !space.existsInProperty) return false;
+  return Boolean(space.confirmed && space.nodes.some((n) => isNodeCompleteAndVerified(n) && n.confirmed !== false));
+}
+
 /**
  * Safely upgrades any legacy v1 VisionProject (single panorama per space) into
- * the multi-node v2 model without losing panoramas, frames, coverage, or hotspots.
+ * the multi-node v2 model without blindly auto-confirming incomplete panoramas.
  */
 export function normalizeVisionProject(raw: VisionProject): VisionProject {
   const now = new Date().toISOString();
@@ -62,21 +129,25 @@ export function normalizeVisionProject(raw: VisionProject): VisionProject {
     const hasNodes = Array.isArray(sp.nodes) && sp.nodes.length > 0;
     let nodes: VisionCaptureNode[];
     if (hasNodes) {
-      nodes = sp.nodes.map((nd, nIdx) => ({
-        ...createDefaultCaptureNode({
-          id: nd.id,
-          projectId: raw.id,
-          spaceId: sp.id,
-          name: nd.name || `نقطه ${nIdx + 1}`,
-          orderIndex: nd.orderIndex ?? nIdx,
-        }),
-        ...nd,
-        directions: {
-          ...createDefaultDirectionsMap(),
-          ...(nd.directions || {}),
-        },
-        supplementalFrameIds: Array.isArray(nd.supplementalFrameIds) ? nd.supplementalFrameIds : [],
-      }));
+      nodes = sp.nodes.map((nd, nIdx) => {
+        const isComplete = nd.status === 'ready_360' && Boolean(nd.coverage?.isComplete360);
+        return {
+          ...createDefaultCaptureNode({
+            id: nd.id,
+            projectId: raw.id,
+            spaceId: sp.id,
+            name: nd.name || `نقطه ${nIdx + 1}`,
+            orderIndex: nd.orderIndex ?? nIdx,
+          }),
+          ...nd,
+          confirmed: Boolean(nd.confirmed && isComplete),
+          directions: {
+            ...createDefaultDirectionsMap(),
+            ...(nd.directions || {}),
+          },
+          supplementalFrameIds: Array.isArray(nd.supplementalFrameIds) ? nd.supplementalFrameIds : [],
+        };
+      });
     } else {
       const legacyNode = createDefaultCaptureNode({
         id: `${sp.id}_node_1`,
@@ -92,7 +163,7 @@ export function normalizeVisionProject(raw: VisionProject): VisionProject {
         legacyNode.coverage = sp.coverage;
         legacyNode.stitchDiagnostics = sp.stitchDiagnostics;
         legacyNode.status = sp.status;
-        legacyNode.confirmed = sp.status === 'ready_360' || sp.status === 'ready_partial';
+        legacyNode.confirmed = sp.status === 'ready_360' && Boolean(sp.coverage?.isComplete360);
       }
       nodes = [legacyNode];
     }
@@ -103,13 +174,14 @@ export function normalizeVisionProject(raw: VisionProject): VisionProject {
       sp.isMandatoryWorkflow !== undefined
         ? sp.isMandatoryWorkflow
         : sp.preset === 'front_door' || sp.preset === 'hallway' || sp.preset === 'living_room';
+    const hasVerifiedCompleteNode = nodes.some((n) => isNodeCompleteAndVerified(n));
 
     return {
       ...sp,
       orderIndex: sp.orderIndex ?? idx,
       existsInProperty,
       isMandatoryWorkflow,
-      confirmed: sp.confirmed !== undefined ? sp.confirmed : Boolean(entryNode?.panoramaBlobKey),
+      confirmed: Boolean(sp.confirmed && hasVerifiedCompleteNode),
       nodes,
       panoramaBlobKey: entryNode?.panoramaBlobKey ?? sp.panoramaBlobKey,
       lowResPanoramaBlobKey: entryNode?.lowResPanoramaBlobKey ?? sp.lowResPanoramaBlobKey,
@@ -121,7 +193,6 @@ export function normalizeVisionProject(raw: VisionProject): VisionProject {
     };
   });
 
-  // Backfill sourceNodeId / targetNodeId on legacy hotspots so Street View viewer works cleanly
   const firstNodeBySpace = new Map<string, VisionCaptureNode>();
   for (const sp of spaces) {
     const nd = sp.nodes.find((n) => Boolean(n.panoramaBlobKey)) || sp.nodes[0];
@@ -160,7 +231,7 @@ export function normalizeVisionProject(raw: VisionProject): VisionProject {
 }
 
 /**
- * Returns every stitched (ready) capture node in topological walk order across spaces that exist in the property.
+ * Returns every stitched capture node in walk order across existing spaces.
  */
 export function getReadyNodesInProject(project: VisionProject): Array<{
   space: VisionSpace;
@@ -181,16 +252,42 @@ export function getReadyNodesInProject(project: VisionProject): Array<{
 }
 
 /**
- * Builds intelligent Street View navigation links:
- * 1) Intra-space sequential nodes -> bidirectional 'ground_step' floor arrows (pitch -28°), preserving visitor yaw.
- * 2) Adjacent spaces along property walk order -> 'room_entry' doorway badges (pitch -4°) using CV doorway candidates when available.
- * Never links distant rooms directly unless the owner already created/approved a custom edge.
+ * Strictly filters hotspots shown to public visitors / unedited tour previews:
+ * - Must have `approvedByOwner === true`
+ * - Target node/space must exist and possess a stitched panorama.
+ */
+export function getVisitorHotspotsForNode(project: VisionProject, nodeId: string): VisionHotspot[] {
+  const readyMap = new Map<string, { space: VisionSpace; node: VisionCaptureNode }>();
+  for (const item of getReadyNodesInProject(project)) {
+    readyMap.set(item.node.id, item);
+  }
+  const current = readyMap.get(nodeId);
+  if (!current) return [];
+
+  return (project.hotspots || []).filter((h) => {
+    if (!h.approvedByOwner) return false;
+    const srcMatches =
+      h.sourceNodeId === nodeId || (!h.sourceNodeId && h.sourceSceneId === current.space.id);
+    if (!srcMatches) return false;
+    if (h.kind === 'info') return true;
+    const dstId = h.targetNodeId;
+    if (dstId && readyMap.has(dstId)) return true;
+    if (!dstId && h.targetSceneId) {
+      return Array.from(readyMap.values()).some((x) => x.space.id === h.targetSceneId);
+    }
+    return false;
+  });
+}
+
+/**
+ * Builds candidate navigation suggestions WITHOUT blind auto-approval (`approvedByOwner: false`).
+ * Unverified suggestions are shown to the owner/advisor for confirmation rather than published directly.
  */
 export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionHotspot[] {
-  // Keep all owner-approved or manual hotspots untouched
-  const manualOrApproved = project.hotspots.filter((h) => h.approvedByOwner || !h.suggestedByCv);
+  // Keep ONLY explicitly owner-approved or manually placed hotspots
+  const approvedOrManual = project.hotspots.filter((h) => h.approvedByOwner === true || !h.suggestedByCv);
   const existingKeys = new Set(
-    manualOrApproved.map((h) => `${h.sourceNodeId || h.sourceSceneId}->${h.targetNodeId || h.targetSceneId}`)
+    approvedOrManual.map((h) => `${h.sourceNodeId || h.sourceSceneId}->${h.targetNodeId || h.targetSceneId}`)
   );
 
   const suggestions: VisionHotspot[] = [];
@@ -198,9 +295,11 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
     .filter((s) => s.existsInProperty)
     .sort((a, b) => a.orderIndex - b.orderIndex);
 
-  // 1) Intra-space ground_step arrows between consecutive captured nodes
+  // 1) Intra-space sequential nodes -> candidate 'ground_step' (unconfirmed until owner verifies)
   for (const sp of activeSpaces) {
-    const readyNodes = sp.nodes.filter((n) => Boolean(n.panoramaBlobKey)).sort((a, b) => a.orderIndex - b.orderIndex);
+    const readyNodes = sp.nodes
+      .filter((n) => Boolean(n.panoramaBlobKey))
+      .sort((a, b) => a.orderIndex - b.orderIndex);
     for (let i = 0; i < readyNodes.length - 1; i++) {
       const curr = readyNodes[i];
       const next = readyNodes[i + 1];
@@ -223,7 +322,7 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
           kind: 'ground_step',
           label: `قدم به ${next.name}`,
           suggestedByCv: true,
-          approvedByOwner: true,
+          approvedByOwner: false,
         });
         existingKeys.add(fwdKey);
       }
@@ -246,19 +345,19 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
           kind: 'ground_step',
           label: `بازگشت به ${curr.name}`,
           suggestedByCv: true,
-          approvedByOwner: true,
+          approvedByOwner: false,
         });
         existingKeys.add(backKey);
       }
     }
   }
 
-  // 2) Inter-space adjacent doorway badges: connect exit node of Space[k] <-> entry node of Space[k+1]
-  // Plus hub-style connections from living_room / hallway to rooms that follow them
+  // 2) Inter-space adjacent doorway candidates (only when confirmed or front_door -> entry candidate, NEVER approved blindly)
   const readySpaces = activeSpaces.filter((sp) => sp.nodes.some((n) => Boolean(n.panoramaBlobKey)));
   const hubSpace =
     readySpaces.find((s) => s.preset === 'living_room') ||
-    readySpaces.find((s) => s.preset === 'hallway');
+    readySpaces.find((s) => s.preset === 'hallway') ||
+    readySpaces.find((s) => s.preset === 'site_overview' || s.preset === 'courtyard' || s.preset === 'shop_floor');
 
   for (let idx = 0; idx < readySpaces.length - 1; idx++) {
     const srcSp = readySpaces[idx];
@@ -268,10 +367,8 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
     const dstReadyNodes = dstSp.nodes.filter((n) => Boolean(n.panoramaBlobKey));
     if (srcReadyNodes.length === 0 || dstReadyNodes.length === 0) continue;
 
-    // For front_door -> entry_path -> living_room: link sequentially;
-    // For additional rooms (kitchen, bedrooms, bathroom, balcony) if hub exists and srcSp is another side room, link from hub instead of bedroom-to-bedroom through walls!
     const isSideRoom = (p: VisionSpacePreset) =>
-      p === 'kitchen' || p === 'bedroom' || p === 'bathroom' || p === 'balcony';
+      p === 'kitchen' || p === 'bedroom' || p === 'bathroom' || p === 'balcony' || p === 'office_room';
     const actualSrcSpace =
       hubSpace &&
       hubSpace.id !== dstSp.id &&
@@ -283,8 +380,9 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
     const exitNode = actualSrcNodes[actualSrcNodes.length - 1];
     const entryNode = dstReadyNodes[0];
 
+    const cvCandidates = exitNode.stitchDiagnostics?.doorwayCandidatesYaw || [];
     const candidateYaw =
-      exitNode.stitchDiagnostics?.doorwayCandidatesYaw?.[0] ??
+      cvCandidates[0] ??
       wrapDeg180(exitNode.initialYaw + (actualSrcSpace.id === hubSpace?.id ? idx * 42 - 42 : 0));
 
     const fwdKey = `${exitNode.id}->${entryNode.id}`;
@@ -311,7 +409,6 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
       existingKeys.add(fwdKey);
     }
 
-    // Return doorway back from entryNode to exitNode
     const revKey = `${entryNode.id}->${exitNode.id}`;
     if (!existingKeys.has(revKey)) {
       suggestions.push({
@@ -336,12 +433,39 @@ export function rebuildSuggestedNavigationGraph(project: VisionProject): VisionH
     }
   }
 
-  return [...manualOrApproved, ...suggestions];
+  return [...approvedOrManual, ...suggestions];
 }
 
 /**
- * Computes arrival yaw when walking forward along a ground_step arrow:
- * preserves the visitor's looking heading unless explicit override is desired.
+ * Approves suggested navigation edges directly connecting confirmed spaces/nodes,
+ * ONLY when both source and target nodes have completed, verified 360 scans.
+ */
+export function confirmVerifiedSpaceLinks(project: VisionProject): VisionHotspot[] {
+  const readyVerifiedIds = new Set<string>();
+  for (const sp of project.spaces) {
+    if (!sp.existsInProperty) continue;
+    for (const nd of sp.nodes) {
+      if (isNodeCompleteAndVerified(nd) && (sp.confirmed || nd.confirmed)) {
+        readyVerifiedIds.add(nd.id);
+      }
+    }
+  }
+  return project.hotspots.map((hs) => {
+    if (hs.approvedByOwner) return hs;
+    if (
+      hs.sourceNodeId &&
+      hs.targetNodeId &&
+      readyVerifiedIds.has(hs.sourceNodeId) &&
+      readyVerifiedIds.has(hs.targetNodeId)
+    ) {
+      return { ...hs, approvedByOwner: true };
+    }
+    return hs;
+  });
+}
+
+/**
+ * Computes arrival yaw when walking forward along a ground_step arrow.
  */
 export function computeTransitionArrivalView(params: {
   currentViewerYaw: number;
@@ -368,63 +492,78 @@ export interface WorkflowReadinessReport {
   canUnlockAmenities: boolean;
   allExistingConfirmed: boolean;
   totalReadyNodes: number;
+  totalComplete360Nodes: number;
   missingWorkflowItemsFa: string[];
   recommendedStage: WorkflowStage;
 }
 
 /**
- * Evaluates Step 4 guided linear workflow gating:
- * Supplemental home amenities & final preview approval stay locked until
- * Front Door + Entry Path (if exists) + Living Room are captured/stitched and confirmed.
+ * Strictly evaluates Step 4 linear workflow gating according to `project.propertyType`.
+ * Supplemental amenities remain LOCKED until every mandatory scan space has:
+ * 1) `status === 'ready_360'`
+ * 2) `coverage.isComplete360 === true`
+ * 3) explicit owner confirmation (`confirmed === true`).
  */
 export function evaluateWorkflowReadiness(project: VisionProject): WorkflowReadinessReport {
   const existingSpaces = project.spaces.filter((s) => s.existsInProperty);
-  const frontDoor = existingSpaces.find((s) => s.preset === 'front_door' || s.isMandatoryStart);
-  const entryPath = existingSpaces.find((s) => s.preset === 'hallway' || s.preset === 'lobby');
+  const plan = getPropertySpacePlan(project.propertyType);
+  const mandatoryPlanItems = plan.filter((p) => p.isMandatoryWorkflow);
+
+  const hasVerifiedNode = (sp?: VisionSpace) =>
+    Boolean(sp && sp.nodes.some((n) => isNodeCompleteAndVerified(n)));
+
+  const frontDoor = existingSpaces.find((s) => s.id === 'front_door' || s.preset === 'front_door' || s.isMandatoryStart);
+  const entranceReady = hasVerifiedNode(frontDoor) && Boolean(frontDoor?.confirmed);
+
+  const entryPath = existingSpaces.find(
+    (s) => s.id === 'entrance_hall' || s.id === 'entry_hall' || s.preset === 'hallway' || s.preset === 'lobby'
+  );
   const livingRoom = existingSpaces.find((s) => s.preset === 'living_room');
 
-  const hasReadyNode = (sp?: VisionSpace) =>
-    Boolean(sp && sp.nodes.some((n) => Boolean(n.panoramaBlobKey)));
+  const isNonResidential =
+    project.propertyType === 'land' ||
+    project.propertyType === 'old_house' ||
+    project.propertyType === 'garden' ||
+    project.propertyType === 'shop';
 
-  const entranceReady = hasReadyNode(frontDoor) && Boolean(frontDoor?.confirmed);
-  const entryPathReady = !entryPath || (hasReadyNode(entryPath) && Boolean(entryPath.confirmed));
-  const livingRoomReady = hasReadyNode(livingRoom) && Boolean(livingRoom?.confirmed);
+  const entryPathReady = isNonResidential
+    ? true
+    : !entryPath || (hasVerifiedNode(entryPath) && Boolean(entryPath.confirmed));
+  const livingRoomReady = isNonResidential
+    ? true
+    : Boolean(livingRoom && hasVerifiedNode(livingRoom) && Boolean(livingRoom.confirmed));
 
   const missingWorkflowItemsFa: string[] = [];
-  if (!entranceReady) missingWorkflowItemsFa.push('درب ورودی (تصویربرداری و تایید نقطه شروع)');
-  if (entryPath && !entryPathReady) missingWorkflowItemsFa.push(`${entryPath.name} (مسیر ورودی تا هال)`);
-  if (!livingRoomReady) missingWorkflowItemsFa.push('هال و پذیرایی (فضای اصلی)');
+  for (const item of mandatoryPlanItems) {
+    const matched =
+      existingSpaces.find((s) => s.id === item.id) ||
+      (item.id === 'entrance_hall' ? existingSpaces.find((s) => s.id === 'entry_hall') : undefined) ||
+      existingSpaces.find((s) => s.preset === item.preset);
+    if (!matched || !hasVerifiedNode(matched) || !matched.confirmed) {
+      missingWorkflowItemsFa.push(`${item.name} (پوشش ۳۶۰° کامل و تأیید مالک)`);
+    }
+  }
 
-  const canUnlockAmenities = entranceReady && entryPathReady && livingRoomReady;
+  const canUnlockAmenities = missingWorkflowItemsFa.length === 0 && existingSpaces.some((s) => hasVerifiedNode(s));
   const totalReadyNodes = existingSpaces.reduce(
     (sum, sp) => sum + sp.nodes.filter((n) => Boolean(n.panoramaBlobKey)).length,
     0
   );
-  const allExistingConfirmed = existingSpaces.every(
-    (sp) => !sp.isMandatoryWorkflow || (hasReadyNode(sp) && sp.confirmed)
+  const totalComplete360Nodes = existingSpaces.reduce(
+    (sum, sp) => sum + sp.nodes.filter((n) => isNodeCompleteAndVerified(n)).length,
+    0
   );
+  const allExistingConfirmed = canUnlockAmenities;
 
   let recommendedStage: WorkflowStage = 'entrance';
-  if (!entranceReady) recommendedStage = 'entrance';
-  else if (entryPath && !entryPathReady) recommendedStage = 'entry_path';
-  else if (!livingRoomReady) recommendedStage = 'living_room';
-  else {
-    const kitchen = existingSpaces.find((s) => s.preset === 'kitchen');
-    const bedrooms = existingSpaces.filter((s) => s.preset === 'bedroom');
-    const other = existingSpaces.filter(
-      (s) =>
-        s.preset !== 'front_door' &&
-        s.preset !== 'hallway' &&
-        s.preset !== 'lobby' &&
-        s.preset !== 'living_room' &&
-        s.preset !== 'kitchen' &&
-        s.preset !== 'bedroom'
-    );
-    if (kitchen && !hasReadyNode(kitchen)) recommendedStage = 'kitchen';
-    else if (bedrooms.some((b) => !hasReadyNode(b))) recommendedStage = 'bedrooms';
-    else if (other.some((o) => !hasReadyNode(o))) recommendedStage = 'other_spaces';
-    else if (!project.ownerPublishApproved) recommendedStage = 'preview';
-    else recommendedStage = 'amenities';
+  if (!entranceReady) {
+    recommendedStage = 'entrance';
+  } else if (!canUnlockAmenities) {
+    recommendedStage = entryPath && !entryPathReady ? 'entry_path' : 'living_room';
+  } else if (!project.ownerPublishApproved) {
+    recommendedStage = 'preview';
+  } else {
+    recommendedStage = 'amenities';
   }
 
   return {
@@ -434,6 +573,7 @@ export function evaluateWorkflowReadiness(project: VisionProject): WorkflowReadi
     canUnlockAmenities,
     allExistingConfirmed,
     totalReadyNodes,
+    totalComplete360Nodes,
     missingWorkflowItemsFa,
     recommendedStage,
   };
@@ -454,3 +594,4 @@ export function findNearestDirectionForPose(yawDeg: number, pitchDeg: number): C
   }
   return best;
 }
+

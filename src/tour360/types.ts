@@ -1,3 +1,5 @@
+import type { PropertyType } from '../types';
+
 export type TourSceneType =
   | 'entrance'
   | 'hall'
@@ -11,13 +13,28 @@ export type TourSceneType =
 
 export type TourHotspotType = 'enter' | 'navigation' | 'info';
 
+export type TourHotspotKind = 'ground_step' | 'room_entry' | 'stairs' | 'info';
+
 export type TourCaptureMethod = 'handheld_studio' | 'panorama_360';
 
 export type TourPublishStatus = 'draft' | 'published';
 
 export type PanoramaRenderMode = 'multires' | 'equirectangular';
 
+export type TourEngineKind = 'smart_panorama' | 'spatial_3d';
+
 export type CaptureRingType = 'horizon' | 'upper' | 'lower' | 'zenith' | 'nadir';
+
+export interface Spatial3DMeta {
+  enabled: boolean;
+  status: 'unavailable' | 'queued' | 'processing' | 'ready' | 'error';
+  endpointConfigured?: boolean;
+  assetUrl?: string;
+  modelUrl?: string;
+  previewImageUrl?: string;
+  format?: 'glb' | 'splat' | 'ply' | 'points';
+  message?: string;
+}
 
 export interface CaptureSlotPlan {
   slotId: string;
@@ -102,7 +119,7 @@ export interface StitchQualityReport {
   overlapScore: number;
   seamErrorScore: number;
   sharpnessAverage: number;
-  stitchEngine: 'node_visual' | 'opencv_bridge';
+  stitchEngine: 'node_visual' | 'opencv_bridge' | 'vision360_worker_cv_v2';
   framesCount: number;
   needsRecaptureSlotIds: string[];
   diagnosticMessage: string;
@@ -133,12 +150,16 @@ export interface TourCaptureSession {
 export interface TourHotspot {
   id: string;
   type: TourHotspotType;
+  kind?: TourHotspotKind;
   label: string;
   pitch: number; // -90 to 90 degrees
   yaw: number; // -180 to 180 degrees
   targetSceneId?: string; // required for 'enter' and 'navigation'
+  sourceNodeId?: string;
+  targetNodeId?: string;
   targetYaw?: number;
   targetPitch?: number;
+  preserveHeading?: boolean;
   infoText?: string; // optional for 'info' hotspots
   suggestedByCv?: boolean;
   approved?: boolean;
@@ -155,11 +176,14 @@ export interface TourMultiResConfig {
 }
 
 export interface TourScene {
-  id: string; // e.g. 'front_door', 'entrance_hall', 'living_room', ...
+  id: string; // e.g. 'front_door', 'entrance_hall', 'living_room', or node id
   type: TourSceneType;
-  title: string; // Persian room name
-  panoramaUrl: string; // equirectangular image path (e.g. /tours/{propertyId}/{sceneId}/equirect.jpg)
-  previewUrl: string; // low-res fast preview path (e.g. /tours/{propertyId}/{sceneId}/preview.jpg)
+  title: string; // Persian room/space name
+  spaceId?: string;
+  spaceName?: string;
+  nodeName?: string;
+  panoramaUrl: string; // equirectangular image path
+  previewUrl: string; // low-res fast preview path
   renderMode: PanoramaRenderMode;
   multiRes?: TourMultiResConfig;
   initialYaw: number;
@@ -175,11 +199,23 @@ export interface TourScene {
   mapY?: number;
   sourceWidth?: number;
   sourceHeight?: number;
+  coveragePercent?: number;
+  isComplete360?: boolean;
   processingStatus?: 'processing' | 'ready' | 'needs_recapture' | 'error';
+  stitchEngine?: string;
   sessionId?: string;
   stitchQuality?: StitchQualityReport;
   cvAnalysis?: CvRoomAnalysis;
   hotspots: TourHotspot[];
+}
+
+export interface PublishedTourSnapshot {
+  propertyType?: PropertyType;
+  engine?: TourEngineKind;
+  startSceneId: 'front_door';
+  sceneFadeDurationMs?: number;
+  scenes: TourScene[];
+  publishedAt: string;
 }
 
 export interface VirtualTourRecord {
@@ -190,10 +226,15 @@ export interface VirtualTourRecord {
   marketplaceVisible: boolean;
   status: TourPublishStatus;
   captureMethod: TourCaptureMethod;
+  engine?: TourEngineKind;
+  propertyType?: PropertyType;
+  spatial3d?: Spatial3DMeta;
   startSceneId: 'front_door';
-  requiredScenes: ['front_door', 'entrance_hall'];
+  requiredScenes: string[];
   sceneFadeDurationMs: number;
   scenes: TourScene[];
+  /** Preserves the last verified published tour if the owner starts editing a draft replacement */
+  publishedSnapshot?: PublishedTourSnapshot;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
@@ -210,7 +251,9 @@ export interface TourValidationIssue {
     | 'MISSING_PANORAMA_MEDIA'
     | 'DUPLICATE_SCENE_ID'
     | 'SCENE_STILL_PROCESSING'
-    | 'SCENE_NEEDS_RECAPTURE';
+    | 'SCENE_NEEDS_RECAPTURE'
+    | 'SCENE_INCOMPLETE_360'
+    | 'MISSING_CONNECTED_SCENE';
   severity: 'error' | 'warning';
   sceneId?: string;
   hotspotId?: string;

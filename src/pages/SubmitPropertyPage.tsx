@@ -35,6 +35,7 @@ import {
   formatPropertyPrimaryPrice,
   formatTomanCompact,
   getSubmissionFieldConfig,
+  normalizeLegacyAmenityIds,
   toPersianDigits,
   validateSubmissionStep,
 } from '../utils/propertyLogic';
@@ -84,7 +85,14 @@ export function SubmitPropertyPage() {
   const [draft, setDraft] = useState<SubmissionDraft>(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
-      if (saved) return { ...INITIAL_DRAFT, ...JSON.parse(saved) };
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<SubmissionDraft>;
+        return {
+          ...INITIAL_DRAFT,
+          ...parsed,
+          amenities: normalizeLegacyAmenityIds(parsed.amenities || INITIAL_DRAFT.amenities),
+        };
+      }
     } catch {
       // ignore
     }
@@ -220,10 +228,24 @@ export function SubmitPropertyPage() {
 
     setSubmitting(true);
     try {
-      const res = await api.submitProperty(draft as unknown as Record<string, unknown>);
+      const draftTourId =
+        visionSummary?.cloudSyncedTourId ||
+        (user && visionSummary && (visionSummary.readyNodes || 0) > 0
+          ? `draft-${user.id.slice(0, 8)}`
+          : undefined);
+      const res = await api.submitProperty({
+        ...(draft as unknown as Record<string, unknown>),
+        amenities: normalizeLegacyAmenityIds(draft.amenities),
+        ...(draftTourId ? { draftTourId } : {}),
+      });
       localStorage.removeItem(DRAFT_KEY);
       setSubmittedResult({ trackingCode: res.trackingCode, message: res.message });
-      notify('ملک شما با موفقیت ثبت شد.', 'success');
+      notify(
+        res.hasDraftTourPromoted
+          ? 'ملک و تور ۳۶۰ درجه شما با موفقیت ثبت و متصل شدند.'
+          : 'ملک شما با موفقیت ثبت شد.',
+        'success'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'خطا در ثبت نهایی ملک.', 'error');
     } finally {
@@ -1050,8 +1072,18 @@ export function SubmitPropertyPage() {
               >
                 <BamYazdVisionStudio
                   propertyDraftKey={`draft-${user ? user.id.slice(0, 8) : 'guest'}`}
+                  propertyType={draft.propertyType}
                   propertyTitle={draft.title || 'پیش‌نویس ملک جدید'}
                   neighborhood={draft.neighborhood || undefined}
+                  isAuthenticated={Boolean(user)}
+                  selectedAmenities={draft.amenities}
+                  onToggleAmenity={(id) => {
+                    const current = normalizeLegacyAmenityIds(draft.amenities);
+                    const next = current.includes(id)
+                      ? current.filter((x) => x !== id)
+                      : [...current, id];
+                    updateDraft({ amenities: next });
+                  }}
                   onStatusChange={setVisionSummary}
                 />
               </Suspense>

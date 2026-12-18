@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bath,
   BedDouble,
+  Box,
   Car,
   Compass,
   DoorOpen,
@@ -20,7 +21,6 @@ import {
   Pause,
   Play,
   Plus,
-  RotateCcw,
   Shield,
   Smartphone,
   Sofa,
@@ -44,8 +44,10 @@ import {
 import {
   computeTransitionArrivalView,
   getReadyNodesInProject,
+  getVisitorHotspotsForNode,
 } from '../cv/navigationGraph';
 import { ObjectUrlRegistry, visionDb } from '../storage/indexedDbStore';
+import { Spatial3DViewer } from '../spatial3d/Spatial3DViewer';
 
 interface PannellumHotspotConfig {
   id: string;
@@ -61,8 +63,12 @@ interface PannellumHotspotConfig {
 
 interface PannellumViewerHandle {
   destroy?: () => void;
-  loadScene?: (sceneId: string, pitch?: number, yaw?: number, hfov?: number) => void;
+  addScene?: (sceneId: string, config: Record<string, unknown>) => void;
+  removeScene?: (sceneId: string) => boolean;
+  loadScene?: (sceneId: string, pitch?: number | 'same', yaw?: number | 'same', hfov?: number | 'same') => void;
   getScene?: () => string;
+  addHotSpot?: (hs: PannellumHotspotConfig, sceneId?: string) => void;
+  removeHotSpot?: (hotspotId: string, sceneId?: string) => boolean;
   getYaw?: () => number;
   getPitch?: () => number;
   getHfov?: () => number;
@@ -74,6 +80,8 @@ interface PannellumViewerHandle {
   startOrientation?: () => void;
   stopOrientation?: () => void;
   mouseEventToCoords?: (event: MouseEvent) => [number, number];
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
+  off?: (event: string, listener?: (...args: unknown[]) => void) => void;
   resize?: () => void;
 }
 
@@ -184,7 +192,6 @@ const HOTSPOT_KIND_LABELS: Record<HotspotKind, string> = {
 };
 
 function renderRoomBadgeSvg(preset?: VisionSpacePreset): string {
-  // Pure compact white/gold SVG icons for doorway badges inside Pannellum DOM nodes
   switch (preset) {
     case 'bedroom':
       return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>';
@@ -226,8 +233,11 @@ export function RoomPresetIcon({ preset }: { preset?: VisionSpacePreset }) {
   }
 }
 
+const MAX_OBJECT_URL_CACHE_NODES = 10;
+
 export interface VisionTourViewerProps {
   project: VisionProject;
+  propertyId?: string;
   initialSceneId?: string;
   initialNodeId?: string;
   hasWebGL?: boolean;
@@ -240,6 +250,7 @@ export interface VisionTourViewerProps {
 
 export function VisionTourViewer({
   project,
+  propertyId,
   initialSceneId,
   initialNodeId,
   hasWebGL = true,
@@ -276,6 +287,7 @@ export function VisionTourViewer({
     return readyNodes[0]?.node.id || '';
   });
 
+  const [engineMode, setEngineMode] = useState<'panorama' | 'spatial3d'>('panorama');
   const [historyStack, setHistoryStack] = useState<
     Array<{ nodeId: string; yaw: number; pitch: number }>
   >([]);
@@ -291,6 +303,11 @@ export function VisionTourViewer({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<PannellumViewerHandle | null>(null);
+  const viewerMountedSceneKeyRef = useRef<string | null>(null);
+  const registeredSceneKeysRef = useRef<Set<string>>(new Set());
+  const renderedHotspotsBySceneRef = useRef<Map<string, VisionHotspot[]>>(new Map());
+  const hotspotDomMapRef = useRef<Map<string, HTMLElement>>(new Map());
+  const lruOrderRef = useRef<string[]>([]);
 
   const [viewerReady, setViewerReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(!hasWebGL);
@@ -313,7 +330,6 @@ export function VisionTourViewer({
   const [draftHotspotLabel, setDraftHotspotLabel] = useState('');
   const [fallbackPanX, setFallbackPanX] = useState(50);
 
-  // Progressive image URLs per node (lowRes first, full-res upgrades seamlessly)
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const [nodeFullUrls, setNodeFullUrls] = useState<Record<string, string>>({});
   const [nodeLowUrls, setNodeLowUrls] = useState<Record<string, string>>({});
@@ -331,16 +347,22 @@ export function VisionTourViewer({
     }
   }, [activeNodeId, readyNodes, draftTargetNodeId]);
 
-  // Deterministic cleanup of ALL WebGL & ObjectURL resources on unmount
+  // Deterministic cleanup of ALL WebGL & ObjectURL resources strictly on unmount
   useEffect(() => {
     const reg = registryRef.current;
     return () => {
       try {
+        viewerRef.current?.stopAutoRotate?.();
+        viewerRef.current?.stopOrientation?.();
         viewerRef.current?.destroy?.();
       } catch {
         // ignore
       }
       viewerRef.current = null;
+      viewerMountedSceneKeyRef.current = null;
+      registeredSceneKeysRef.current.clear();
+      renderedHotspotsBySceneRef.current.clear();
+      hotspotDomMapRef.current.clear();
       reg.revokeAll();
     };
   }, []);
@@ -368,90 +390,112 @@ export function VisionTourViewer({
     };
   }, [readySpaces]);
 
-  // Active hotspots originating from the current node (backward compatible with legacy scene hotspots)
+  // Hotspots originating from current node: strictly verified for visitors, all edges for owner editor
   const nodeHotspots = useMemo(() => {
     if (!activeNode || !activeSpace) return [];
+    if (!editable) {
+      return getVisitorHotspotsForNode(project, activeNode.id);
+    }
     return project.hotspots.filter((h) => {
       if (h.sourceNodeId) return h.sourceNodeId === activeNode.id;
       return h.sourceSceneId === activeSpace.id && activeNode.orderIndex === 0;
     });
-  }, [project.hotspots, activeNode, activeSpace]);
+  }, [project, activeNode, activeSpace, editable]);
 
-  // Progressive 2-stage loading (low-res preview first -> full-res upgrade) + 1-hop LRU ObjectURL release
+  // Progressive 2-stage loading (lowRes preview first -> fullRes upgrade) + 1-hop Image.decode() + bounded LRU cache
   useEffect(() => {
     if (!activeNode) return;
     let cancelled = false;
 
     const preloadWindow = async () => {
-      const keepNodeIds = new Set<string>([activeNode.id]);
+      const hopNodeIds = new Set<string>([activeNode.id]);
       for (const hs of nodeHotspots) {
-        if (hs.targetNodeId) keepNodeIds.add(hs.targetNodeId);
+        if (hs.targetNodeId) hopNodeIds.add(hs.targetNodeId);
         else if (hs.targetSceneId) {
           const spEntry = readyNodes.find((x) => x.space.id === hs.targetSceneId);
-          if (spEntry) keepNodeIds.add(spEntry.node.id);
+          if (spEntry) hopNodeIds.add(spEntry.node.id);
         }
       }
-      // Keep next sequential node preloaded for fast street walk / auto-tour
       const curIdx = readyNodes.findIndex((x) => x.node.id === activeNode.id);
       if (curIdx >= 0 && readyNodes.length > 1) {
-        keepNodeIds.add(readyNodes[(curIdx + 1) % readyNodes.length].node.id);
+        hopNodeIds.add(readyNodes[(curIdx + 1) % readyNodes.length].node.id);
       }
 
-      const keepBlobKeys = new Set<string>();
+      // Maintain bounded LRU order (active node + 1-hop neighbors at front, max MAX_OBJECT_URL_CACHE_NODES)
+      const nextLru = [
+        activeNode.id,
+        ...Array.from(hopNodeIds).filter((id) => id !== activeNode.id),
+        ...lruOrderRef.current.filter((id) => !hopNodeIds.has(id)),
+      ].slice(0, MAX_OBJECT_URL_CACHE_NODES);
+      lruOrderRef.current = nextLru;
+      const keepSet = new Set(nextLru);
+
       const nextLow: Record<string, string> = {};
       const nextFull: Record<string, string> = {};
 
-      // Stage 1: Load active low-res preview immediately if available
+      // Stage 1: Immediately fetch active low-res preview so user never stares at blank screen
       if (activeNode.lowResPanoramaBlobKey) {
-        const lowMapKey = `low:${activeNode.lowResPanoramaBlobKey}`;
-        keepBlobKeys.add(lowMapKey);
+        const lowKey = `low:${activeNode.lowResPanoramaBlobKey}`;
         const lowAsset = await visionDb.getBlobAsset(activeNode.lowResPanoramaBlobKey);
         if (!cancelled && lowAsset) {
-          nextLow[activeNode.id] = registryRef.current.createOrGet(lowMapKey, lowAsset.blob);
-          setNodeLowUrls((prev) => ({ ...prev, ...nextLow }));
+          const url = registryRef.current.createOrGet(lowKey, lowAsset.blob);
+          nextLow[activeNode.id] = url;
+          setNodeLowUrls((prev) => ({ ...prev, [activeNode.id]: url }));
         }
       }
 
-      // Stage 2: Load full panorama for active + 1-hop reachable nodes
+      // Stage 2: Load full panorama for active node & decode 1-hop neighbors cleanly off main draw frame
       for (const item of readyNodes) {
         const nd = item.node;
-        if (!keepNodeIds.has(nd.id)) continue;
+        if (!hopNodeIds.has(nd.id)) continue;
 
         if (nd.lowResPanoramaBlobKey) {
-          const lKey = `low:${nd.lowResPanoramaBlobKey}`;
-          keepBlobKeys.add(lKey);
           const lAsset = await visionDb.getBlobAsset(nd.lowResPanoramaBlobKey);
           if (cancelled) return;
           if (lAsset) {
-            nextLow[nd.id] = registryRef.current.createOrGet(lKey, lAsset.blob);
+            nextLow[nd.id] = registryRef.current.createOrGet(
+              `low:${nd.lowResPanoramaBlobKey}`,
+              lAsset.blob
+            );
           }
         }
 
         if (nd.panoramaBlobKey) {
-          const fKey = `pano:${nd.panoramaBlobKey}`;
-          keepBlobKeys.add(fKey);
           const fAsset = await visionDb.getBlobAsset(nd.panoramaBlobKey);
           if (cancelled) return;
           if (fAsset) {
-            nextFull[nd.id] = registryRef.current.createOrGet(fKey, fAsset.blob);
+            const fullUrl = registryRef.current.createOrGet(
+              `pano:${nd.panoramaBlobKey}`,
+              fAsset.blob
+            );
+            nextFull[nd.id] = fullUrl;
+            // Decode 1-hop panoramas gently in background so navigation feels instantaneous
+            try {
+              const img = new Image();
+              img.decoding = 'async';
+              img.src = fullUrl;
+              if (typeof img.decode === 'function') {
+                await img.decode().catch(() => undefined);
+              }
+            } catch {
+              // ignore decode errors
+            }
           }
         }
       }
 
-      // LRU cleanup: immediately revoke distant panorama ObjectURLs
+      // Evict nodes outside bounded LRU window
       for (const item of readyNodes) {
         const nd = item.node;
-        if (nd.panoramaBlobKey && !keepBlobKeys.has(`pano:${nd.panoramaBlobKey}`)) {
-          registryRef.current.revokeKey(`pano:${nd.panoramaBlobKey}`);
-        }
-        if (nd.lowResPanoramaBlobKey && !keepBlobKeys.has(`low:${nd.lowResPanoramaBlobKey}`)) {
-          registryRef.current.revokeKey(`low:${nd.lowResPanoramaBlobKey}`);
+        if (!keepSet.has(nd.id)) {
+          if (nd.panoramaBlobKey) registryRef.current.revokeKey(`pano:${nd.panoramaBlobKey}`);
+          if (nd.lowResPanoramaBlobKey) registryRef.current.revokeKey(`low:${nd.lowResPanoramaBlobKey}`);
         }
       }
 
       if (!cancelled) {
-        setNodeLowUrls(nextLow);
-        setNodeFullUrls(nextFull);
+        setNodeLowUrls((prev) => ({ ...prev, ...nextLow }));
+        setNodeFullUrls((prev) => ({ ...prev, ...nextFull }));
       }
     };
 
@@ -485,11 +529,11 @@ export function VisionTourViewer({
       arrivalOverrideRef.current = { yaw: options?.yaw, pitch: options?.pitch };
       setTransitioning(true);
 
-      // Subtle Street-View forward zoom pulse before swapping frame
+      // Subtle Street-View step-forward zoom pulse without resetting viewer
       try {
         const v = viewerRef.current;
         if (v?.getHfov && v?.setHfov) {
-          v.setHfov(Math.max(48, (v.getHfov() || 96) - 14), 160);
+          v.setHfov(Math.max(46, (v.getHfov() || 96) - 12), 150);
         }
       } catch {
         // ignore
@@ -502,11 +546,120 @@ export function VisionTourViewer({
         window.setTimeout(() => {
           setTransitioning(false);
           setLastTransitionMs(Math.round(performance.now() - t0));
-        }, 140);
-      }, 140);
+        }, 120);
+      }, 120);
     },
     [readyNodes, activeNode]
   );
+
+  // Refs bridging mutable React callbacks into the single persistent Pannellum viewer
+  const editableRef = useRef(editable);
+  const editorModeRef = useRef(editorMode);
+  const selectedHotspotIdRef = useRef(selectedHotspotId);
+  const readyNodesRef = useRef(readyNodes);
+  const navigateToNodeRef = useRef(navigateToNode);
+
+  useEffect(() => {
+    editableRef.current = editable;
+    editorModeRef.current = editorMode;
+    selectedHotspotIdRef.current = selectedHotspotId;
+    readyNodesRef.current = readyNodes;
+    navigateToNodeRef.current = navigateToNode;
+  }, [editable, editorMode, selectedHotspotId, readyNodes, navigateToNode]);
+
+  // Update editing outline class directly on hotspot DOM elements without touching Pannellum WebGL
+  useEffect(() => {
+    hotspotDomMapRef.current.forEach((el, hsId) => {
+      if (hsId === selectedHotspotId) {
+        el.classList.add('by-hotspot-editing');
+      } else {
+        el.classList.remove('by-hotspot-editing');
+      }
+    });
+  }, [selectedHotspotId]);
+
+  const buildPannellumHotspots = useCallback((hotspots: VisionHotspot[]): PannellumHotspotConfig[] => {
+    return hotspots.map((hs) => {
+      const targetEntry = hs.targetNodeId
+        ? readyNodesRef.current.find((x) => x.node.id === hs.targetNodeId)
+        : hs.targetSceneId
+        ? readyNodesRef.current.find((x) => x.space.id === hs.targetSceneId)
+        : undefined;
+      const isGroundArrow = hs.kind === 'ground_step' || hs.kind === 'hall';
+
+      return {
+        id: hs.id,
+        yaw: hs.yaw,
+        pitch: hs.pitch,
+        type: 'custom',
+        cssClass: `${isGroundArrow ? 'by-street-arrow' : 'by-room-badge'} ${
+          !isGroundArrow && hs.suggestedByCv && !hs.approvedByOwner
+            ? 'by-room-badge-suggested'
+            : ''
+        } ${hs.id === selectedHotspotIdRef.current ? 'by-hotspot-editing' : ''}`,
+        createTooltipFunc: (div) => {
+          div.setAttribute('role', 'button');
+          div.setAttribute('aria-label', hs.label);
+          div.setAttribute('data-hotspot-kind', hs.kind);
+          hotspotDomMapRef.current.set(hs.id, div);
+
+          if (isGroundArrow) {
+            div.innerHTML =
+              '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
+            const tip = document.createElement('span');
+            tip.className = 'by-hotspot-tooltip';
+            tip.textContent = hs.label;
+            div.appendChild(tip);
+          } else {
+            const preset = hs.roomPreset || targetEntry?.space.preset;
+            const iconSpan = document.createElement('span');
+            iconSpan.style.display = 'inline-flex';
+            iconSpan.innerHTML = renderRoomBadgeSvg(preset);
+            const textSpan = document.createElement('span');
+            textSpan.textContent = hs.label;
+            div.appendChild(iconSpan);
+            div.appendChild(textSpan);
+          }
+        },
+        clickHandlerFunc: () => {
+          const liveTarget = hs.targetNodeId
+            ? readyNodesRef.current.find((x) => x.node.id === hs.targetNodeId)
+            : hs.targetSceneId
+            ? readyNodesRef.current.find((x) => x.space.id === hs.targetSceneId)
+            : undefined;
+
+          if (editableRef.current) {
+            setSelectedHotspotId(hs.id);
+            if (editorModeRef.current === 'none' && liveTarget) {
+              const curYaw = viewerRef.current?.getYaw?.() ?? 0;
+              const arrival = computeTransitionArrivalView({
+                currentViewerYaw: curYaw,
+                hotspot: hs,
+                targetNode: liveTarget.node,
+              });
+              navigateToNodeRef.current(liveTarget.node.id, {
+                yaw: arrival.yaw,
+                pitch: arrival.pitch,
+              });
+            }
+          } else if (liveTarget) {
+            const curYaw = viewerRef.current?.getYaw?.() ?? 0;
+            const arrival = computeTransitionArrivalView({
+              currentViewerYaw: curYaw,
+              hotspot: hs,
+              targetNode: liveTarget.node,
+            });
+            navigateToNodeRef.current(liveTarget.node.id, {
+              yaw: arrival.yaw,
+              pitch: arrival.pitch,
+            });
+          } else if (hs.description) {
+            setStatusNote(hs.description);
+          }
+        },
+      };
+    });
+  }, []);
 
   const handleGoBack = () => {
     if (historyStack.length === 0) return;
@@ -529,165 +682,174 @@ export function VisionTourViewer({
     });
   };
 
-  // Prefer full-res once ready, otherwise display low-res immediately without blank/white flash
+  // Prefer full-res once decoded, otherwise low-res preview
+  const isUsingFullRes = Boolean(activeNode && nodeFullUrls[activeNode.id]);
   const activeUrl = activeNode
     ? nodeFullUrls[activeNode.id] || nodeLowUrls[activeNode.id]
     : undefined;
 
+  // Persistent Pannellum Lifecycle: mounts ONCE, switches scenes & upgrades fullRes via addScene + loadScene
   useEffect(() => {
-    if (!activeNode || !activeSpace || !activeUrl || webglFailed || !stageRef.current) return;
+    if (engineMode !== 'panorama' || !activeNode || !activeSpace || !activeUrl || webglFailed || !stageRef.current) {
+      return;
+    }
     let cancelled = false;
 
-    const initViewer = async () => {
+    const syncSceneInPersistentViewer = async () => {
       try {
         await ensurePannellumAssetsLoaded();
         const api = getPannellumApi();
         if (cancelled || !stageRef.current || !api) return;
 
-        // Preserve user look orientation when upgrading from lowRes -> fullRes for the SAME node
-        const prevViewer = viewerRef.current;
-        let startYaw = activeNode.initialYaw || 0;
-        let startPitch = activeNode.initialPitch || 0;
-        let startHfov = activeNode.initialHfov || 96;
+        const targetSceneKey = `${activeNode.id}::${isUsingFullRes ? 'full' : 'low'}`;
+        const pHotspots = buildPannellumHotspots(nodeHotspots);
 
-        if (arrivalOverrideRef.current) {
-          if (typeof arrivalOverrideRef.current.yaw === 'number') {
-            startYaw = arrivalOverrideRef.current.yaw;
-          }
-          if (typeof arrivalOverrideRef.current.pitch === 'number') {
-            startPitch = arrivalOverrideRef.current.pitch;
-          }
+        // First-time mount: initialize ONE multi-scene Pannellum WebGL viewer
+        if (!viewerRef.current) {
+          const startYaw = arrivalOverrideRef.current?.yaw ?? activeNode.initialYaw ?? 0;
+          const startPitch = arrivalOverrideRef.current?.pitch ?? activeNode.initialPitch ?? 0;
+          const startHfov = activeNode.initialHfov || 96;
           arrivalOverrideRef.current = null;
-        } else if (prevViewer?.getYaw && prevViewer?.getPitch && prevViewer?.getHfov) {
-          // If still on same node (progressive upgrade), maintain exact camera pose
-          const sameNodeUrlUpgrade = true;
-          if (sameNodeUrlUpgrade && !transitioning) {
-            startYaw = prevViewer.getYaw() ?? startYaw;
-            startPitch = prevViewer.getPitch() ?? startPitch;
-            startHfov = prevViewer.getHfov() ?? startHfov;
+
+          const viewer = api.viewer(stageRef.current, {
+            default: {
+              firstScene: targetSceneKey,
+              sceneFadeDuration: 280,
+              autoLoad: true,
+              showControls: false,
+              showFullscreenCtrl: false,
+              showZoomCtrl: false,
+              compass: true,
+              minHfov: 42,
+              maxHfov: 118,
+              autoRotate: autoTourActive ? -2.2 : 0,
+            },
+            scenes: {
+              [targetSceneKey]: {
+                type: 'equirectangular',
+                panorama: activeUrl,
+                yaw: startYaw,
+                pitch: startPitch,
+                hfov: startHfov,
+                hotSpots: pHotspots,
+              },
+            },
+          });
+
+          viewerRef.current = viewer;
+          viewerMountedSceneKeyRef.current = targetSceneKey;
+          registeredSceneKeysRef.current.add(targetSceneKey);
+          renderedHotspotsBySceneRef.current.set(targetSceneKey, nodeHotspots);
+          setViewerReady(true);
+          return;
+        }
+
+        const viewer = viewerRef.current;
+
+        // Switching to a different scene key (node navigation OR lowRes -> fullRes upgrade)
+        if (viewerMountedSceneKeyRef.current !== targetSceneKey) {
+          const prevKey = viewerMountedSceneKeyRef.current || '';
+          const sameNodeResUpgrade = prevKey.startsWith(`${activeNode.id}::`);
+
+          let nextYaw = arrivalOverrideRef.current?.yaw ?? activeNode.initialYaw ?? 0;
+          let nextPitch = arrivalOverrideRef.current?.pitch ?? activeNode.initialPitch ?? 0;
+          let nextHfov = activeNode.initialHfov || 96;
+          arrivalOverrideRef.current = null;
+
+          if (sameNodeResUpgrade) {
+            // Keep exact camera pose when upgrading preview -> full-res without visual jump
+            nextYaw = viewer.getYaw?.() ?? nextYaw;
+            nextPitch = viewer.getPitch?.() ?? nextPitch;
+            nextHfov = viewer.getHfov?.() ?? nextHfov;
           }
+
+          if (!registeredSceneKeysRef.current.has(targetSceneKey)) {
+            viewer.addScene?.(targetSceneKey, {
+              type: 'equirectangular',
+              panorama: activeUrl,
+              yaw: nextYaw,
+              pitch: nextPitch,
+              hfov: nextHfov,
+              hotSpots: pHotspots,
+            });
+            registeredSceneKeysRef.current.add(targetSceneKey);
+          }
+
+          viewerMountedSceneKeyRef.current = targetSceneKey;
+          renderedHotspotsBySceneRef.current.set(targetSceneKey, nodeHotspots);
+          viewer.loadScene?.(targetSceneKey, nextPitch, nextYaw, nextHfov);
+          return;
         }
 
-        try {
-          prevViewer?.destroy?.();
-        } catch {
-          // ignore
+        // Same scene key: diff & hot-swap hotspots without reloading or destroying WebGL
+        const prevHotspots = renderedHotspotsBySceneRef.current.get(targetSceneKey) || [];
+        const changed =
+          prevHotspots.length !== nodeHotspots.length ||
+          prevHotspots.some(
+            (p, idx) =>
+              p.id !== nodeHotspots[idx]?.id ||
+              p.yaw !== nodeHotspots[idx]?.yaw ||
+              p.pitch !== nodeHotspots[idx]?.pitch ||
+              p.label !== nodeHotspots[idx]?.label ||
+              p.targetNodeId !== nodeHotspots[idx]?.targetNodeId ||
+              p.approvedByOwner !== nodeHotspots[idx]?.approvedByOwner
+          );
+
+        if (changed) {
+          for (const oldHs of prevHotspots) {
+            try {
+              viewer.removeHotSpot?.(oldHs.id, targetSceneKey);
+              hotspotDomMapRef.current.delete(oldHs.id);
+            } catch {
+              // ignore
+            }
+          }
+          for (const newCfg of pHotspots) {
+            try {
+              viewer.addHotSpot?.(newCfg, targetSceneKey);
+            } catch {
+              // ignore
+            }
+          }
+          renderedHotspotsBySceneRef.current.set(targetSceneKey, nodeHotspots);
         }
-
-        const pHotspots: PannellumHotspotConfig[] = nodeHotspots.map((hs) => {
-          const targetEntry = hs.targetNodeId
-            ? readyNodes.find((x) => x.node.id === hs.targetNodeId)
-            : hs.targetSceneId
-            ? readyNodes.find((x) => x.space.id === hs.targetSceneId)
-            : undefined;
-          const isGroundArrow = hs.kind === 'ground_step' || hs.kind === 'hall';
-
-          return {
-            id: hs.id,
-            yaw: hs.yaw,
-            pitch: hs.pitch,
-            type: 'custom',
-            cssClass: `${isGroundArrow ? 'by-street-arrow' : 'by-room-badge'} ${
-              !isGroundArrow && hs.suggestedByCv && !hs.approvedByOwner
-                ? 'by-room-badge-suggested'
-                : ''
-            } ${hs.id === selectedHotspotId ? 'by-hotspot-editing' : ''}`,
-            createTooltipFunc: (div) => {
-              div.setAttribute('role', 'button');
-              div.setAttribute('aria-label', hs.label);
-              div.setAttribute('data-hotspot-kind', hs.kind);
-
-              if (isGroundArrow) {
-                div.innerHTML =
-                  '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
-                const tip = document.createElement('span');
-                tip.className = 'by-hotspot-tooltip';
-                tip.textContent = hs.label;
-                div.appendChild(tip);
-              } else {
-                const preset = hs.roomPreset || targetEntry?.space.preset;
-                const iconSpan = document.createElement('span');
-                iconSpan.style.display = 'inline-flex';
-                iconSpan.innerHTML = renderRoomBadgeSvg(preset);
-                const textSpan = document.createElement('span');
-                textSpan.textContent = hs.label;
-                div.appendChild(iconSpan);
-                div.appendChild(textSpan);
-              }
-            },
-            clickHandlerFunc: () => {
-              if (editable) {
-                setSelectedHotspotId(hs.id);
-                if (editorMode === 'none' && targetEntry) {
-                  const curYaw = viewerRef.current?.getYaw?.() ?? startYaw;
-                  const arrival = computeTransitionArrivalView({
-                    currentViewerYaw: curYaw,
-                    hotspot: hs,
-                    targetNode: targetEntry.node,
-                  });
-                  navigateToNode(targetEntry.node.id, {
-                    yaw: arrival.yaw,
-                    pitch: arrival.pitch,
-                  });
-                }
-              } else if (targetEntry) {
-                const curYaw = viewerRef.current?.getYaw?.() ?? startYaw;
-                const arrival = computeTransitionArrivalView({
-                  currentViewerYaw: curYaw,
-                  hotspot: hs,
-                  targetNode: targetEntry.node,
-                });
-                navigateToNode(targetEntry.node.id, {
-                  yaw: arrival.yaw,
-                  pitch: arrival.pitch,
-                });
-              } else if (hs.description) {
-                setStatusNote(hs.description);
-              }
-            },
-          };
-        });
-
-        const viewer = api.viewer(stageRef.current, {
-          type: 'equirectangular',
-          panorama: activeUrl,
-          autoLoad: true,
-          showControls: false,
-          showFullscreenCtrl: false,
-          showZoomCtrl: false,
-          compass: true,
-          yaw: startYaw,
-          pitch: startPitch,
-          hfov: startHfov,
-          minHfov: 42,
-          maxHfov: 118,
-          hotSpots: pHotspots,
-          autoRotate: autoTourActive ? -2.2 : 0,
-        });
-
-        viewerRef.current = viewer;
-        setViewerReady(true);
       } catch {
         if (!cancelled) setWebglFailed(true);
       }
     };
 
-    initViewer();
+    syncSceneInPersistentViewer();
     return () => {
       cancelled = true;
     };
   }, [
-    activeNode?.id,
-    activeSpace?.id,
+    engineMode,
+    activeNode,
+    activeSpace,
     activeUrl,
+    isUsingFullRes,
     nodeHotspots,
-    selectedHotspotId,
-    editable,
-    editorMode,
     webglFailed,
-    readyNodes,
-    navigateToNode,
+    autoTourActive,
+    buildPannellumHotspots,
   ]);
+
+  // Dispose Pannellum cleanly if switching away to Spatial 3D tab
+  useEffect(() => {
+    if (engineMode === 'spatial3d' && viewerRef.current) {
+      try {
+        viewerRef.current.stopAutoRotate?.();
+        viewerRef.current.destroy?.();
+      } catch {
+        // ignore
+      }
+      viewerRef.current = null;
+      viewerMountedSceneKeyRef.current = null;
+      registeredSceneKeysRef.current.clear();
+      renderedHotspotsBySceneRef.current.clear();
+      setViewerReady(false);
+    }
+  }, [engineMode]);
 
   useEffect(() => {
     const v = viewerRef.current;
@@ -884,11 +1046,11 @@ export function VisionTourViewer({
           )}
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-              {activeSpace ? `${activeSpace.name} — ${activeNode?.name || ''}` : project.title}
+              {activeSpace ? `${activeSpace.name}${editable && activeNode ? ` — ${activeNode.name}` : ''}` : project.title}
             </h2>
             <p className="text-[11px] text-[#B8B8C2] truncate">
               {project.title}
-              {activeNode?.coverage
+              {editable && activeNode?.coverage
                 ? activeNode.coverage.isComplete360
                   ? ' · ۳۶۰° کامل'
                   : ` · پوشش ${activeNode.coverage.coveragePercent}٪`
@@ -898,54 +1060,82 @@ export function VisionTourViewer({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {historyStack.length > 0 && (
+          {editable && propertyId && (
+            <div className="flex items-center bg-[#24242B] rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setEngineMode('panorama')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold ${
+                  engineMode === 'panorama' ? 'bg-[#ECB122] text-[#141416]' : 'text-[#D4D4DF]'
+                }`}
+              >
+                تور ۳۶۰°
+              </button>
+              <button
+                type="button"
+                onClick={() => setEngineMode('spatial3d')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 ${
+                  engineMode === 'spatial3d' ? 'bg-[#ECB122] text-[#141416]' : 'text-[#D4D4DF]'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>مدل سه‌بعدی</span>
+              </button>
+            </div>
+          )}
+
+          {historyStack.length > 0 && engineMode === 'panorama' && (
             <button
               type="button"
               onClick={handleGoBack}
               className="min-h-[42px] px-3 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
               <Undo2 className="w-4 h-4 text-[#ECB122]" />
-              <span>بازگشت به فضای قبلی</span>
+              <span className="hidden sm:inline">بازگشت</span>
             </button>
           )}
 
-          {frontDoorNode && activeNode?.id !== frontDoorNode.id && (
+          {frontDoorNode && activeNode?.id !== frontDoorNode.id && engineMode === 'panorama' && (
             <button
               type="button"
               onClick={handleRestartFrontDoor}
               className="min-h-[42px] px-3 rounded-xl bg-[#24242B] hover:bg-[#2F2F38] text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
               <Home className="w-4 h-4 text-[#ECB122]" />
-              <span className="hidden md:inline">شروع از درب ورودی</span>
+              <span className="hidden md:inline">درب ورودی</span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setAutoTourActive((v) => !v)}
-            className={`min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-              autoTourActive
-                ? 'bg-[#ECB122] text-[#141416]'
-                : 'bg-[#24242B] hover:bg-[#2F2F38] text-white'
-            }`}
-          >
-            {autoTourActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            <span>{autoTourActive ? 'توقف' : 'بازدید خودکار'}</span>
-          </button>
+          {engineMode === 'panorama' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setAutoTourActive((v) => !v)}
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  autoTourActive
+                    ? 'bg-[#ECB122] text-[#141416]'
+                    : 'bg-[#24242B] hover:bg-[#2F2F38] text-white'
+                }`}
+              >
+                {autoTourActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                <span className="hidden sm:inline">{autoTourActive ? 'توقف' : 'بازدید خودکار'}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={handleToggleGyro}
-            aria-label="کنترل ژیروسکوپ"
-            className={`min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-              gyroActive
-                ? 'bg-[#ECB122] text-[#141416]'
-                : 'bg-[#24242B] hover:bg-[#2F2F38] text-white'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span className="hidden sm:inline">ژیروسکوپ</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleToggleGyro}
+                aria-label="کنترل ژیروسکوپ"
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  gyroActive
+                    ? 'bg-[#ECB122] text-[#141416]'
+                    : 'bg-[#24242B] hover:bg-[#2F2F38] text-white'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span className="hidden sm:inline">ژیروسکوپ</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -968,9 +1158,15 @@ export function VisionTourViewer({
         </div>
       </header>
 
-      {/* Main WebGL / Fallback Panorama Stage */}
+      {/* Main WebGL / Spatial 3D / Fallback Panorama Stage */}
       <div className="relative flex-1 overflow-hidden bg-[#141416]">
-        {readyNodes.length === 0 ? (
+        {engineMode === 'spatial3d' ? (
+          <Spatial3DViewer
+            propertyId={propertyId || project.cloudSyncedTourId}
+            propertyTitle={project.title}
+            onFallbackPanorama={() => setEngineMode('panorama')}
+          />
+        ) : readyNodes.length === 0 ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
             <Compass className="w-10 h-10 text-[#ECB122]" />
             <p className="text-sm font-bold text-white">هنوز هیچ فضای دوخته‌شده‌ای برای نمایش وجود ندارد.</p>
@@ -1016,7 +1212,7 @@ export function VisionTourViewer({
         />
 
         {/* Zoom Controls */}
-        {!webglFailed && viewerReady && (
+        {engineMode === 'panorama' && !webglFailed && viewerReady && (
           <div className="absolute left-4 bottom-24 z-20 flex flex-col gap-2">
             <button
               type="button"
@@ -1043,8 +1239,8 @@ export function VisionTourViewer({
           </div>
         )}
 
-        {/* Owner Editor Toolbar (Street View Arrows, Door Badges, Privacy Blur, Entry Angle) */}
-        {editable && activeSpace && activeNode && (
+        {/* Owner Editor Toolbar */}
+        {engineMode === 'panorama' && editable && activeSpace && activeNode && (
           <div className="absolute top-3 right-3 z-20 flex flex-col gap-2 max-w-[355px]">
             <div className="bg-[#1B1B1F]/95 border border-white/15 rounded-2xl p-3 space-y-2.5 shadow-xl backdrop-blur-md">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1235,6 +1431,7 @@ export function VisionTourViewer({
                       type="button"
                       onClick={() => {
                         if (spNodes[0]) {
+                          setEngineMode('panorama');
                           navigateToNode(spNodes[0].id, {
                             yaw: spNodes[0].initialYaw,
                             pitch: spNodes[0].initialPitch,
@@ -1259,19 +1456,20 @@ export function VisionTourViewer({
                           <span>{sp.name}</span>
                         </div>
                         <div className="text-[11px] text-[#B8B8C2] mt-0.5">
-                          {spNodes.length} نقطه حرکت · {SPACE_PRESET_LABELS[sp.preset]}
+                          {spNodes.length} نقطه · {SPACE_PRESET_LABELS[sp.preset]}
                         </div>
                       </div>
                       {isActiveSp && <ArrowRight className="w-4 h-4 text-[#ECB122] shrink-0" />}
                     </button>
 
-                    {spNodes.length > 1 && (
+                    {editable && spNodes.length > 1 && (
                       <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
                         {spNodes.map((nd) => (
                           <button
                             key={nd.id}
                             type="button"
                             onClick={() => {
+                              setEngineMode('panorama');
                               navigateToNode(nd.id, {
                                 yaw: nd.initialYaw,
                                 pitch: nd.initialPitch,
@@ -1299,7 +1497,7 @@ export function VisionTourViewer({
 
       {/* Bottom Connected Spaces Strip */}
       {readySpaces.length > 0 && (
-        <footer className="relative z-20 bg-[#141416]/95 border-t border-white/10 px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
+        <footer className="relative z-20 bg-[#141416]/95 border-t border-white/10 px-4 py-2.5 flex items-center gap-2 overflow-x-auto pb-[calc(env(safe-area-inset-bottom,0px)+10px)]">
           {readySpaces.map((sp) => {
             const spEntry = sp.nodes.find((n) => Boolean(n.panoramaBlobKey));
             const isActive = sp.id === activeSpace?.id;
@@ -1309,6 +1507,7 @@ export function VisionTourViewer({
                 type="button"
                 onClick={() => {
                   if (spEntry) {
+                    setEngineMode('panorama');
                     navigateToNode(spEntry.id, {
                       yaw: spEntry.initialYaw,
                       pitch: spEntry.initialPitch,

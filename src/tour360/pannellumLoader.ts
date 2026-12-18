@@ -83,7 +83,8 @@ interface HotspotDomArgs {
     targetYaw?: number,
     targetPitch?: number,
     doorwayYaw?: number,
-    doorwayPitch?: number
+    doorwayPitch?: number,
+    preserveHeading?: boolean
   ) => void;
   onInfoClick?: (hotspot: TourHotspot) => void;
 }
@@ -122,9 +123,12 @@ function createBamYazdHotspotDom(hotSpotDiv: HTMLElement, args: HotspotDomArgs):
       onInfoClick?.(hotspot);
     });
   } else {
+    const isGroundStep = hotspot.kind === 'ground_step';
     btn.className =
-      hotspot.type === 'enter'
+      hotspot.type === 'enter' || hotspot.kind === 'room_entry'
         ? 'bamyazd-hotspot-ring bamyazd-hotspot-enter'
+        : isGroundStep
+        ? 'bamyazd-hotspot-ring bamyazd-hotspot-ground'
         : 'bamyazd-hotspot-ring';
 
     const ringOuter = document.createElement('span');
@@ -164,7 +168,8 @@ function createBamYazdHotspotDom(hotSpotDiv: HTMLElement, args: HotspotDomArgs):
           hotspot.targetYaw,
           hotspot.targetPitch,
           hotspot.yaw,
-          hotspot.pitch
+          hotspot.pitch,
+          hotspot.preserveHeading ?? isGroundStep
         );
       }
     });
@@ -184,7 +189,8 @@ export function buildPannellumTourConfig(params: {
     targetYaw?: number,
     targetPitch?: number,
     doorwayYaw?: number,
-    doorwayPitch?: number
+    doorwayPitch?: number,
+    preserveHeading?: boolean
   ) => void;
   onInfoClick: (hotspot: TourHotspot) => void;
 }): Record<string, unknown> {
@@ -235,7 +241,8 @@ function buildSingleSceneConfig(
     targetYaw?: number,
     targetPitch?: number,
     doorwayYaw?: number,
-    doorwayPitch?: number
+    doorwayPitch?: number,
+    preserveHeading?: boolean
   ) => void,
   onInfoClick: (hotspot: TourHotspot) => void
 ): Record<string, unknown> {

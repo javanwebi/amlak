@@ -24,17 +24,23 @@ import {
   type PannellumViewerInstance,
 } from './pannellumLoader';
 import {
+  INTERIOR_ENTRY_ALIASES,
   MANDATORY_INTERIOR_SCENE_ID,
   MANDATORY_START_SCENE_ID,
   SCENE_TYPE_LABELS,
   canNavigateToScene,
   getNextReachableScenes,
+  requiresResidentialEntryHall,
 } from './tourGraphLogic';
 import type { TourHotspot, TourScene, VirtualTourRecord } from './types';
+import type { PropertyType } from '../types';
+import { fetchSpatial3DStatus, type Spatial3DStatusResponse } from '../vision360/spatial3d/spatial3dService';
+import { Spatial3DViewer } from '../vision360/spatial3d/Spatial3DViewer';
 
 interface VirtualTourViewerModalProps {
   propertyId: string;
   propertyTitle: string;
+  propertyType?: PropertyType;
   /** Optional preloaded tour (e.g. previewing unsaved edits from Admin Hotspot Editor) */
   initialTour?: VirtualTourRecord;
   onClose: () => void;
@@ -43,6 +49,7 @@ interface VirtualTourViewerModalProps {
 export function VirtualTourViewerModal({
   propertyId,
   propertyTitle,
+  propertyType,
   initialTour,
   onClose,
 }: VirtualTourViewerModalProps) {
@@ -88,6 +95,8 @@ export function VirtualTourViewerModal({
   const [gyroMessage, setGyroMessage] = useState<string | null>(null);
   const [activeInfo, setActiveInfo] = useState<TourHotspot | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [spatialStatus, setSpatialStatus] = useState<Spatial3DStatusResponse | null>(null);
+  const [viewEngine, setViewEngine] = useState<'panorama' | 'spatial3d'>('panorama');
 
   // Non-WebGL panoramic drag offset state (used ONLY if device lacks WebGL)
   const [fallbackOffsetPct, setFallbackOffsetPct] = useState(50);
@@ -144,10 +153,16 @@ export function VirtualTourViewerModal({
       .finally(() => {
         if (!cancelled) setLoadingTourData(false);
       });
+    fetchSpatial3DStatus(propertyId).then((st) => {
+      if (!cancelled) setSpatialStatus(st);
+    });
     return () => {
       cancelled = true;
     };
   }, [propertyId, initialTour]);
+
+  const effectivePropertyType = propertyType ?? tour?.propertyType;
+  const needInteriorHall = requiresResidentialEntryHall(effectivePropertyType);
 
   const currentScene: TourScene | undefined = useMemo(() => {
     if (!tour) return undefined;
@@ -207,6 +222,7 @@ export function VirtualTourViewerModal({
         pitch?: number;
         doorwayYaw?: number;
         doorwayPitch?: number;
+        preserveHeading?: boolean;
         pushHistory?: boolean;
       }
     ) => {
@@ -218,6 +234,7 @@ export function VirtualTourViewerModal({
         targetSceneId,
         hasEnteredHouse: hasEnteredRef.current,
         currentSceneId: currentSceneIdRef.current,
+        allowAnyDirectNeighbor: !needInteriorHall,
       });
       if (!allowed) {
         setGyroMessage('ابتدا از درب ورودی («ورود به خانه») وارد هال ورودی شوید.');
@@ -233,11 +250,19 @@ export function VirtualTourViewerModal({
         transitionTimerRef.current = null;
       }
 
+      const preservedYaw =
+        opts?.preserveHeading && viewerRef.current?.getYaw
+          ? viewerRef.current.getYaw()
+          : undefined;
+
       const executeSwitch = () => {
         setActiveInfo(null);
         setSceneLoading(true);
 
-        if (targetSceneId === MANDATORY_INTERIOR_SCENE_ID) {
+        if (
+          !needInteriorHall ||
+          INTERIOR_ENTRY_ALIASES.includes(targetSceneId as (typeof INTERIOR_ENTRY_ALIASES)[number])
+        ) {
           hasEnteredRef.current = true;
           setHasEnteredHouse(true);
         }
@@ -258,7 +283,7 @@ export function VirtualTourViewerModal({
           viewerRef.current.loadScene(
             targetSceneId,
             opts?.pitch ?? targetScene?.initialPitch ?? 0,
-            opts?.yaw ?? targetScene?.initialYaw ?? 0,
+            preservedYaw ?? opts?.yaw ?? targetScene?.initialYaw ?? 0,
             targetScene?.initialHfov ?? 98
           );
           triggerTileSettle([110, 340, 620, 980, 1450]);
@@ -302,15 +327,26 @@ export function VirtualTourViewerModal({
 
   const handleEnterHouse = useCallback(() => {
     if (!tour) return;
-    const front = tour.scenes.find((s) => s.id === MANDATORY_START_SCENE_ID);
-    const enterHs = front?.hotspots.find(
-      (h) => (h.type === 'enter' || h.type === 'navigation') && h.targetSceneId === MANDATORY_INTERIOR_SCENE_ID
+    const front = tour.scenes.find((s) => s.id === MANDATORY_START_SCENE_ID) || tour.scenes[0];
+    const firstConnectedHs = front?.hotspots.find(
+      (h) => (h.type === 'enter' || h.type === 'navigation') && h.targetSceneId
     );
-    navigateToScene(MANDATORY_INTERIOR_SCENE_ID, {
+    const hallTarget =
+      tour.scenes.find((s) =>
+        INTERIOR_ENTRY_ALIASES.includes(s.id as (typeof INTERIOR_ENTRY_ALIASES)[number])
+      )?.id ||
+      firstConnectedHs?.targetSceneId ||
+      MANDATORY_INTERIOR_SCENE_ID;
+    const enterHs =
+      front?.hotspots.find(
+        (h) => (h.type === 'enter' || h.type === 'navigation') && h.targetSceneId === hallTarget
+      ) || firstConnectedHs;
+    navigateToScene(hallTarget, {
       yaw: enterHs?.targetYaw,
       pitch: enterHs?.targetPitch,
       doorwayYaw: enterHs?.yaw,
       doorwayPitch: enterHs?.pitch,
+      preserveHeading: enterHs?.preserveHeading,
     });
   }, [tour, navigateToScene]);
 
@@ -326,12 +362,14 @@ export function VirtualTourViewerModal({
       return;
     }
 
+    const startId =
+      tour.scenes.find((s) => s.id === MANDATORY_START_SCENE_ID)?.id || tour.scenes[0].id;
     let disposed = false;
     setSceneLoading(true);
-    currentSceneIdRef.current = MANDATORY_START_SCENE_ID;
-    setCurrentSceneId(MANDATORY_START_SCENE_ID);
-    hasEnteredRef.current = false;
-    setHasEnteredHouse(false);
+    currentSceneIdRef.current = startId;
+    setCurrentSceneId(startId);
+    hasEnteredRef.current = !needInteriorHall;
+    setHasEnteredHouse(!needInteriorHall);
 
     loadPannellumLibrary()
       .then((pannellum) => {
@@ -349,8 +387,8 @@ export function VirtualTourViewerModal({
 
         const config = buildPannellumTourConfig({
           tour,
-          onNavigate: (targetId, yaw, pitch, doorwayYaw, doorwayPitch) => {
-            navigateToScene(targetId, { yaw, pitch, doorwayYaw, doorwayPitch });
+          onNavigate: (targetId, yaw, pitch, doorwayYaw, doorwayPitch, preserveHeading) => {
+            navigateToScene(targetId, { yaw, pitch, doorwayYaw, doorwayPitch, preserveHeading });
           },
           onInfoClick: (hs) => {
             setActiveInfo(hs);
@@ -391,7 +429,10 @@ export function VirtualTourViewerModal({
           userInteractedRef.current = false;
           currentSceneIdRef.current = newSceneId;
           setCurrentSceneId(newSceneId);
-          if (newSceneId === MANDATORY_INTERIOR_SCENE_ID) {
+          if (
+            !needInteriorHall ||
+            INTERIOR_ENTRY_ALIASES.includes(newSceneId as (typeof INTERIOR_ENTRY_ALIASES)[number])
+          ) {
             hasEnteredRef.current = true;
             setHasEnteredHouse(true);
           }
@@ -543,6 +584,12 @@ export function VirtualTourViewerModal({
               بازگشت به صفحه ملک
             </button>
           </div>
+        ) : viewEngine === 'spatial3d' ? (
+          <Spatial3DViewer
+            propertyId={propertyId}
+            propertyTitle={propertyTitle}
+            onFallbackPanorama={() => setViewEngine('panorama')}
+          />
         ) : webglSupported ? (
           /* Primary Pannellum WebGL Multi-Resolution Container */
           <div
@@ -620,8 +667,17 @@ export function VirtualTourViewerModal({
             </div>
           </div>
 
-          {/* Left side (RTL end): Exit Tour Button */}
+          {/* Left side (RTL end): Spatial 3D switcher (only when configured) + Fullscreen + Exit */}
           <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+            {spatialStatus?.available && (
+              <button
+                type="button"
+                onClick={() => setViewEngine((v) => (v === 'panorama' ? 'spatial3d' : 'panorama'))}
+                className="min-h-[44px] px-3 rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#ECB122] text-[#2C2118] border border-[#E2D4BF] shadow-sm backdrop-blur-md text-xs font-extrabold"
+              >
+                {viewEngine === 'panorama' ? 'مدل سه‌بعدی' : 'تور ۳۶۰°'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleToggleFullscreen}

@@ -16,6 +16,22 @@ import {
   validateZipManifest,
 } from './zipManifest';
 
+const MAX_ZIP_ARCHIVE_BYTES = 150 * 1024 * 1024;
+
+export function assertSafeZipAssetPath(relPath: string): string {
+  const cleaned = relPath.trim();
+  if (
+    !cleaned ||
+    cleaned.startsWith('/') ||
+    cleaned.includes('\\') ||
+    cleaned.includes('..') ||
+    cleaned.includes('\0')
+  ) {
+    throw new Error(`مسیر غیرمجاز در آرشیو ZIP: ${relPath}`);
+  }
+  return cleaned;
+}
+
 async function fetchPublicTextAsset(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) {
@@ -140,7 +156,26 @@ export async function importVisionZipBundle(
   zipFile: Blob,
   overrideDraftKey?: string
 ): Promise<VisionProject> {
-  const zip = await JSZip.loadAsync(zipFile);
+  if (!zipFile || zipFile.size <= 0) {
+    throw new Error('فایل ZIP انتخاب‌شده خالی است.');
+  }
+  if (zipFile.size > MAX_ZIP_ARCHIVE_BYTES) {
+    throw new Error('حجم آرشیو ZIP بیش از حد مجاز (۱۵۰ مگابایت) است.');
+  }
+
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(zipFile);
+  } catch {
+    throw new Error('فایل انتخاب‌شده یک آرشیو ZIP معتبر نیست.');
+  }
+
+  for (const entryName of Object.keys(zip.files)) {
+    if (entryName.includes('..') || entryName.startsWith('/') || entryName.includes('\\')) {
+      throw new Error(`فایل با مسیر غیرمجاز در آرشیو شناسایی شد: ${entryName}`);
+    }
+  }
+
   const manifestEntry = zip.file('manifest.json');
   if (!manifestEntry) {
     throw new Error('فایل manifest.json در آرشیو انتخاب‌شده یافت نشد.');
@@ -165,7 +200,7 @@ export async function importVisionZipBundle(
         let thumbKey: string | undefined;
 
         if (nd.panoramaPath) {
-          const f = zip.file(nd.panoramaPath);
+          const f = zip.file(assertSafeZipAssetPath(nd.panoramaPath));
           if (f) {
             const blob = new Blob([await f.async('blob')], { type: 'image/jpeg' });
             panoKey = `${newProjectId}:${sp.id}:${nd.id}:panorama`;
@@ -183,7 +218,7 @@ export async function importVisionZipBundle(
           }
         }
         if (nd.lowResPanoramaPath) {
-          const f = zip.file(nd.lowResPanoramaPath);
+          const f = zip.file(assertSafeZipAssetPath(nd.lowResPanoramaPath));
           if (f) {
             const blob = new Blob([await f.async('blob')], { type: 'image/jpeg' });
             lowResKey = `${newProjectId}:${sp.id}:${nd.id}:panorama_preview`;
@@ -201,7 +236,7 @@ export async function importVisionZipBundle(
           }
         }
         if (nd.thumbnailPath) {
-          const f = zip.file(nd.thumbnailPath);
+          const f = zip.file(assertSafeZipAssetPath(nd.thumbnailPath));
           if (f) {
             const blob = new Blob([await f.async('blob')], { type: 'image/jpeg' });
             thumbKey = `${newProjectId}:${sp.id}:${nd.id}:thumbnail`;
@@ -221,7 +256,7 @@ export async function importVisionZipBundle(
 
         for (const sf of nd.sourceFrames || []) {
           if (!sf.path) continue;
-          const fEntry = zip.file(sf.path);
+          const fEntry = zip.file(assertSafeZipAssetPath(sf.path));
           if (!fEntry) continue;
           const blob = new Blob([await fEntry.async('blob')], { type: 'image/jpeg' });
           const blobKey = `${newProjectId}:${sp.id}:${nd.id}:${sf.id}`;
@@ -331,7 +366,7 @@ export async function importVisionZipBundle(
     let thumbBlobKey: string | undefined;
 
     if (sc.panoramaPath) {
-      const pFile = zip.file(sc.panoramaPath);
+      const pFile = zip.file(assertSafeZipAssetPath(sc.panoramaPath));
       if (pFile) {
         const blob = new Blob([await pFile.async('blob')], { type: 'image/jpeg' });
         panoBlobKey = `${newProjectId}:${sc.id}:${nodeId}:panorama`;
@@ -350,7 +385,7 @@ export async function importVisionZipBundle(
     }
 
     if (sc.thumbnailPath) {
-      const tFile = zip.file(sc.thumbnailPath);
+      const tFile = zip.file(assertSafeZipAssetPath(sc.thumbnailPath));
       if (tFile) {
         const blob = new Blob([await tFile.async('blob')], { type: 'image/jpeg' });
         thumbBlobKey = `${newProjectId}:${sc.id}:${nodeId}:thumbnail`;
@@ -369,7 +404,7 @@ export async function importVisionZipBundle(
     }
 
     for (const sf of sc.sourceFrames || []) {
-      const fEntry = zip.file(sf.path);
+      const fEntry = zip.file(assertSafeZipAssetPath(sf.path));
       if (!fEntry) continue;
       const blob = new Blob([await fEntry.async('blob')], { type: 'image/jpeg' });
       const blobKey = `${newProjectId}:${sc.id}:${nodeId}:${sf.id}`;

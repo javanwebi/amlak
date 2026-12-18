@@ -88,16 +88,20 @@ export function directionLabelFa(yawDeg: number, pitchDeg: number): string {
 
 /**
  * Generates adaptive spherical guide targets (horizon, upper, lower, zenith, nadir)
- * tuned for mobile camera FOV (~64deg horizontal, ~48deg vertical) with ~35-45% overlap.
+ * dynamically scaled by calibrated horizontal & vertical FOV with ~35-45% overlap.
  */
 export function generateTargetSlots(
   preset: VisionSpacePreset,
-  hfovDeg = 64
+  hfovDeg = 64,
+  vfovDeg = 48
 ): TargetCaptureSlot[] {
-  const horizonStep = clamp(Math.round(hfovDeg * 0.62), 36, 52);
-  const horizonCount = Math.max(8, Math.round(360 / horizonStep));
-  const upperCount = preset === 'building_facade' ? 4 : 6;
-  const lowerCount = preset === 'building_facade' ? 4 : 6;
+  const safeHfov = clamp(hfovDeg, 36, 115);
+  const safeVfov = clamp(vfovDeg, 28, 100);
+  const horizonStep = clamp(Math.round(safeHfov * 0.62), 28, 56);
+  const horizonCount = Math.max(safeHfov < 75 ? 9 : 8, Math.round(360 / horizonStep));
+  const needsExtraVertical = safeHfov < 75 || safeVfov < 56;
+  const upperCount = preset === 'building_facade' ? 4 : needsExtraVertical ? 8 : 6;
+  const lowerCount = preset === 'building_facade' ? 4 : needsExtraVertical ? 8 : 6;
 
   const slots: TargetCaptureSlot[] = [];
 

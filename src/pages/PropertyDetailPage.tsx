@@ -922,6 +922,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
           <VirtualTourViewerModal
             propertyId={property.id}
             propertyTitle={property.title}
+            propertyType={property.propertyType}
             onClose={() => setVirtualTourOpen(false)}
           />
         </Suspense>
