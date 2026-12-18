@@ -13,6 +13,7 @@ import type {
 
 export interface StitchJobResult {
   panoramaBlob: Blob;
+  lowResPanoramaBlob: Blob;
   thumbnailBlob: Blob;
   refinedFrames: RefinedFramePose[];
   coverage: CoverageReport;
@@ -51,6 +52,7 @@ export function runPanoramaStitchJob(params: {
     const inputFrames: StitchWorkerInputFrame[] = params.frames.map(({ record, blob }) => ({
       id: record.id,
       slotId: record.slotId,
+      direction: record.direction,
       ring: record.ring,
       blob,
       sensorYawDeg: record.sensorYawDeg,
@@ -70,6 +72,7 @@ export function runPanoramaStitchJob(params: {
         worker = null;
         resolve({
           panoramaBlob: msg.panoramaBlob,
+          lowResPanoramaBlob: msg.lowResPanoramaBlob,
           thumbnailBlob: msg.thumbnailBlob,
           refinedFrames: msg.refinedFrames,
           coverage: msg.coverage,

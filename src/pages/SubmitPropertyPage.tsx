@@ -1332,7 +1332,9 @@ export function SubmitPropertyPage() {
                       {visionSummary.status === 'deferred'
                         ? 'موکول‌شده به بعد'
                         : visionSummary.readySpaces > 0
-                        ? `${toPersianDigits(visionSummary.readySpaces)} فضای آماده`
+                        ? `${toPersianDigits(visionSummary.readySpaces)} فضا · ${toPersianDigits(
+                            visionSummary.readyNodes || visionSummary.readySpaces
+                          )} نقطه${visionSummary.ownerPublishApproved ? ' (تأییدشده)' : ''}`
                         : 'پیش‌نویس'}
                     </dd>
                   </div>

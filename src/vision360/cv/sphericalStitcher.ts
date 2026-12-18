@@ -1,4 +1,5 @@
 import type {
+  CaptureDirection,
   CaptureRing,
   CoverageReport,
   MissingCoverageSector,
@@ -30,6 +31,7 @@ import {
 export interface DecodedStitchFrame {
   id: string;
   slotId: string;
+  direction?: CaptureDirection;
   ring: CaptureRing;
   width: number;
   height: number;
@@ -164,6 +166,16 @@ function computeCoverageReport(
 
   // Identify coarse missing sectors in 45-deg yaw blocks for clear user guidance
   const missingSectors: MissingCoverageSector[] = [];
+  const inferSuggestedDirection = (ring: CaptureRing, yawDeg: number): CaptureDirection => {
+    if (ring === 'zenith') return 'ceiling';
+    if (ring === 'nadir') return 'floor';
+    const norm = (((yawDeg + 180) % 360) + 360) % 360 - 180;
+    if (norm >= -45 && norm <= 45) return 'front';
+    if (norm > 45 && norm <= 135) return 'right';
+    if (norm < -45 && norm >= -135) return 'left';
+    return 'back';
+  };
+
   const checkBand = (
     ring: CaptureRing,
     pitchMin: number,
@@ -193,6 +205,7 @@ function computeCoverageReport(
           yawDeg: Math.round(yCenter),
           pitchDeg: repPitch,
           labelFa: directionLabelFa(yCenter, repPitch),
+          suggestedDirection: inferSuggestedDirection(ring, yCenter),
         });
       }
     }
@@ -207,6 +220,7 @@ function computeCoverageReport(
       yawDeg: 0,
       pitchDeg: 80,
       labelFa: 'سقف (بالا)',
+      suggestedDirection: 'ceiling',
     });
   }
   if (!hasNadir) {
@@ -215,6 +229,7 @@ function computeCoverageReport(
       yawDeg: 0,
       pitchDeg: -80,
       labelFa: 'کف (پایین)',
+      suggestedDirection: 'floor',
     });
   }
 
@@ -312,7 +327,15 @@ export function stitchEquirectangularPanorama(
           frames[j].sensorYawDeg,
           frames[j].sensorPitchDeg
         );
-        if (dist <= Math.max(frames[i].hfovDeg, frames[j].hfovDeg) * 1.1) {
+        const involvesVerticalPole =
+          frames[i].ring === 'zenith' ||
+          frames[i].ring === 'nadir' ||
+          frames[j].ring === 'zenith' ||
+          frames[j].ring === 'nadir';
+        const maxPairDist = involvesVerticalPole
+          ? Math.max(88, Math.max(frames[i].hfovDeg, frames[j].hfovDeg) * 1.25)
+          : Math.max(frames[i].hfovDeg, frames[j].hfovDeg) * 1.15;
+        if (dist <= maxPairDist) {
           addPair(i, j);
         }
       }
@@ -619,7 +642,7 @@ export function stitchEquirectangularPanorama(
     refinedFrames,
     coverage,
     diagnostics: {
-      engine: 'vision360_worker_cv_v1',
+      engine: 'vision360_worker_cv_v2',
       processedAt: new Date().toISOString(),
       durationMs: Math.max(1, Date.now() - startedAt),
       frameCount: n,

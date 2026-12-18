@@ -1,4 +1,5 @@
 import type {
+  CaptureDirection,
   CaptureRing,
   CoverageReport,
   StitchDiagnostics,
@@ -13,6 +14,7 @@ import {
 export interface StitchWorkerInputFrame {
   id: string;
   slotId: string;
+  direction?: CaptureDirection;
   ring: CaptureRing;
   blob: Blob;
   sensorYawDeg: number;
@@ -37,6 +39,7 @@ export type StitchWorkerMessage =
       type: 'done';
       jobId: string;
       panoramaBlob: Blob;
+      lowResPanoramaBlob: Blob;
       thumbnailBlob: Blob;
       refinedFrames: RefinedFramePose[];
       coverage: CoverageReport;
@@ -105,7 +108,7 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
 
     postProgress({
       stage: 'decoding',
-      stageLabelFa: 'رمزگشایی تصاویر خام دوربین',
+      stageLabelFa: 'رمزگشایی تصاویر دوربین',
       percent: 4,
       detailFa: `${req.frames.length} تصویر`,
     });
@@ -113,10 +116,11 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
     const decoded: DecodedStitchFrame[] = [];
     for (let i = 0; i < req.frames.length; i++) {
       const f = req.frames[i];
-      const { width, height, rgba } = await decodeBlobToRgba(f.blob, 900);
+      const { width, height, rgba } = await decodeBlobToRgba(f.blob, 920);
       decoded.push({
         id: f.id,
         slotId: f.slotId,
+        direction: f.direction,
         ring: f.ring,
         width,
         height,
@@ -139,28 +143,21 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
 
     postProgress({
       stage: 'encoding',
-      stageLabelFa: 'ذخیره فایل نهایی پانوراما و پیش‌نمایش',
+      stageLabelFa: 'آماده‌سازی پانورامای اصلی و پیش‌بارگذاری سریع',
       percent: 96,
     });
 
-    const panoramaBlob = await encodeRgbaToJpegBlob(
-      stitched.equirectRgba,
-      stitched.width,
-      stitched.height,
-      0.9
-    );
-    const thumbnailBlob = await encodeRgbaToJpegBlob(
-      stitched.equirectRgba,
-      stitched.width,
-      stitched.height,
-      0.82,
-      512
-    );
+    const [panoramaBlob, lowResPanoramaBlob, thumbnailBlob] = await Promise.all([
+      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.9),
+      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.68, 768),
+      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.82, 512),
+    ]);
 
     const doneMsg: StitchWorkerMessage = {
       type: 'done',
       jobId: req.jobId,
       panoramaBlob,
+      lowResPanoramaBlob,
       thumbnailBlob,
       refinedFrames: stitched.refinedFrames,
       coverage: stitched.coverage,

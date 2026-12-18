@@ -3,11 +3,13 @@ import type {
   VisionFrameRecord,
   VisionProject,
   VisionSpace,
+  VisionSpacePreset,
 } from '../types';
 import type { VisionStorageAdapter } from './storageAdapter';
+import { createDefaultCaptureNode, normalizeVisionProject } from '../cv/navigationGraph';
 
 const DB_NAME = 'bamyazd_vision360_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROJECTS = 'projects';
 const STORE_FRAMES = 'frames';
 const STORE_BLOBS = 'blobs';
@@ -29,7 +31,13 @@ function openVisionDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_FRAMES)) {
         const frames = db.createObjectStore(STORE_FRAMES, { keyPath: 'id' });
         frames.createIndex('by_project_space', ['projectId', 'spaceId'], { unique: false });
+        frames.createIndex('by_project_node', ['projectId', 'spaceId', 'nodeId'], { unique: false });
         frames.createIndex('by_project', 'projectId', { unique: false });
+      } else {
+        const framesStore = req.transaction?.objectStore(STORE_FRAMES);
+        if (framesStore && !framesStore.indexNames.contains('by_project_node')) {
+          framesStore.createIndex('by_project_node', ['projectId', 'spaceId', 'nodeId'], { unique: false });
+        }
       }
       if (!db.objectStoreNames.contains(STORE_BLOBS)) {
         const blobs = db.createObjectStore(STORE_BLOBS, { keyPath: 'key' });
@@ -66,7 +74,7 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
       const tx = db.transaction(STORE_PROJECTS, 'readonly');
       const all = await idbRequest(tx.objectStore(STORE_PROJECTS).getAll() as IDBRequest<VisionProject[]>);
       await waitTx(tx);
-      return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return all.map(normalizeVisionProject).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     } finally {
       db.close();
     }
@@ -80,7 +88,7 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
         tx.objectStore(STORE_PROJECTS).get(projectId) as IDBRequest<VisionProject | undefined>
       );
       await waitTx(tx);
-      return found ?? null;
+      return found ? normalizeVisionProject(found) : null;
     } finally {
       db.close();
     }
@@ -94,7 +102,8 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
       const matches = await idbRequest(idx.getAll(draftKey) as IDBRequest<VisionProject[]>);
       await waitTx(tx);
       if (matches.length === 0) return null;
-      return matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const latest = matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      return normalizeVisionProject(latest);
     } finally {
       db.close();
     }
@@ -105,7 +114,7 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
     try {
       const tx = db.transaction(STORE_PROJECTS, 'readwrite');
       tx.objectStore(STORE_PROJECTS).put({
-        ...project,
+        ...normalizeVisionProject(project),
         updatedAt: new Date().toISOString(),
       });
       await waitTx(tx);
@@ -155,6 +164,12 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
     }
   }
 
+  async listFramesByNode(projectId: string, spaceId: string, nodeId: string): Promise<VisionFrameRecord[]> {
+    const allInSpace = await this.listFramesBySpace(projectId, spaceId);
+    const matching = allInSpace.filter((f) => f.nodeId === nodeId || (!f.nodeId && nodeId.endsWith('_node_1')));
+    return matching.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  }
+
   async saveFrame(frame: VisionFrameRecord, blob: Blob): Promise<void> {
     const db = await openVisionDb();
     try {
@@ -164,6 +179,7 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
         key: frame.imageBlobKey,
         projectId: frame.projectId,
         spaceId: frame.spaceId,
+        nodeId: frame.nodeId,
         kind: 'frame',
         mimeType: blob.type || 'image/jpeg',
         sizeBytes: blob.size,
@@ -183,6 +199,24 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
       const tx = db.transaction([STORE_FRAMES, STORE_BLOBS], 'readwrite');
       tx.objectStore(STORE_FRAMES).delete(frameId);
       tx.objectStore(STORE_BLOBS).delete(blobKey);
+      await waitTx(tx);
+    } finally {
+      db.close();
+    }
+  }
+
+  async deleteNodeAssets(projectId: string, spaceId: string, nodeId: string): Promise<void> {
+    const frames = await this.listFramesByNode(projectId, spaceId, nodeId);
+    const db = await openVisionDb();
+    try {
+      const tx = db.transaction([STORE_FRAMES, STORE_BLOBS], 'readwrite');
+      for (const f of frames) {
+        tx.objectStore(STORE_FRAMES).delete(f.id);
+        tx.objectStore(STORE_BLOBS).delete(f.imageBlobKey);
+      }
+      tx.objectStore(STORE_BLOBS).delete(`${projectId}:${spaceId}:${nodeId}:panorama`);
+      tx.objectStore(STORE_BLOBS).delete(`${projectId}:${spaceId}:${nodeId}:panorama_preview`);
+      tx.objectStore(STORE_BLOBS).delete(`${projectId}:${spaceId}:${nodeId}:thumbnail`);
       await waitTx(tx);
     } finally {
       db.close();
@@ -286,38 +320,147 @@ export class ObjectUrlRegistry {
   }
 }
 
+export function createSpaceWithDefaultNode(params: {
+  id: string;
+  projectId: string;
+  preset: VisionSpacePreset;
+  name: string;
+  orderIndex: number;
+  isMandatoryStart?: boolean;
+  isMandatoryWorkflow?: boolean;
+  existsInProperty?: boolean;
+}): VisionSpace {
+  const now = new Date().toISOString();
+  const node = createDefaultCaptureNode({
+    id: `${params.id}_node_1`,
+    projectId: params.projectId,
+    spaceId: params.id,
+    name: 'نقطه ۱',
+    orderIndex: 0,
+  });
+  return {
+    id: params.id,
+    projectId: params.projectId,
+    preset: params.preset,
+    name: params.name,
+    orderIndex: params.orderIndex,
+    isMandatoryStart: Boolean(params.isMandatoryStart),
+    isMandatoryWorkflow: Boolean(params.isMandatoryWorkflow),
+    existsInProperty: params.existsInProperty ?? true,
+    confirmed: false,
+    status: 'draft',
+    initialYaw: 0,
+    initialPitch: 0,
+    initialHfov: 96,
+    nodes: [node],
+    updatedAt: now,
+  };
+}
+
 export function createDefaultVisionProject(params: {
   id?: string;
   propertyDraftKey?: string;
   title?: string;
   neighborhood?: string;
+  minimal?: boolean;
 }): VisionProject {
   const projectId =
     params.id ||
     `v360-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Date.now()}`;
   const now = new Date().toISOString();
-  const frontDoorSpace: VisionSpace = {
+
+  const frontDoor = createSpaceWithDefaultNode({
     id: 'front_door',
     projectId,
     preset: 'front_door',
     name: 'درب ورودی',
     orderIndex: 0,
     isMandatoryStart: true,
-    status: 'draft',
-    initialYaw: 0,
-    initialPitch: 0,
-    initialHfov: 96,
-    updatedAt: now,
-  };
+    isMandatoryWorkflow: true,
+    existsInProperty: true,
+  });
+
+  if (params.minimal) {
+    return {
+      id: projectId,
+      propertyDraftKey: params.propertyDraftKey,
+      title: params.title?.trim() || 'تور ۳۶۰ درجه بام یزد',
+      neighborhood: params.neighborhood?.trim() || undefined,
+      status: 'draft',
+      workflowStage: 'entrance',
+      activeSpaceId: frontDoor.id,
+      activeNodeId: frontDoor.nodes[0].id,
+      spaces: [frontDoor],
+      hotspots: [],
+      supplementalAmenities: [],
+      ownerPublishApproved: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  const spaces: VisionSpace[] = [
+    frontDoor,
+    createSpaceWithDefaultNode({
+      id: 'entry_hall',
+      projectId,
+      preset: 'hallway',
+      name: 'مسیر ورودی تا هال',
+      orderIndex: 1,
+      isMandatoryWorkflow: true,
+      existsInProperty: true,
+    }),
+    createSpaceWithDefaultNode({
+      id: 'living_room',
+      projectId,
+      preset: 'living_room',
+      name: 'هال و پذیرایی',
+      orderIndex: 2,
+      isMandatoryWorkflow: true,
+      existsInProperty: true,
+    }),
+    createSpaceWithDefaultNode({
+      id: 'kitchen',
+      projectId,
+      preset: 'kitchen',
+      name: 'آشپزخانه',
+      orderIndex: 3,
+      isMandatoryWorkflow: false,
+      existsInProperty: true,
+    }),
+    createSpaceWithDefaultNode({
+      id: 'bedroom_1',
+      projectId,
+      preset: 'bedroom',
+      name: 'اتاق خواب ۱',
+      orderIndex: 4,
+      isMandatoryWorkflow: false,
+      existsInProperty: true,
+    }),
+    createSpaceWithDefaultNode({
+      id: 'bathroom_1',
+      projectId,
+      preset: 'bathroom',
+      name: 'سرویس بهداشتی و حمام',
+      orderIndex: 5,
+      isMandatoryWorkflow: false,
+      existsInProperty: true,
+    }),
+  ];
+
   return {
     id: projectId,
     propertyDraftKey: params.propertyDraftKey,
     title: params.title?.trim() || 'تور ۳۶۰ درجه بام یزد',
     neighborhood: params.neighborhood?.trim() || undefined,
     status: 'draft',
-    activeSpaceId: frontDoorSpace.id,
-    spaces: [frontDoorSpace],
+    workflowStage: 'entrance',
+    activeSpaceId: frontDoor.id,
+    activeNodeId: frontDoor.nodes[0].id,
+    spaces,
     hotspots: [],
+    supplementalAmenities: [],
+    ownerPublishApproved: false,
     createdAt: now,
     updatedAt: now,
   };
