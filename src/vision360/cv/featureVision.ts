@@ -7,6 +7,7 @@ import {
   projectPixelToRay,
   radToDeg,
   rotateVec3,
+  rotationGeodesicAngleDeg,
 } from './captureMath';
 
 export interface Keypoint {
@@ -107,33 +108,81 @@ export function rgbaToGrayscaleDownsampled(
   const height = Math.max(16, Math.round(srcH * scale));
   const gray = new Uint8Array(width * height);
 
+  const stepX = srcW / width;
+  const stepY = srcH / height;
+
   for (let y = 0; y < height; y++) {
-    const sy = Math.min(srcH - 1, Math.floor((y / height) * srcH));
-    const rowOff = sy * srcW;
+    const sy0 = Math.floor(y * stepY);
+    const sy1 = Math.min(srcH, Math.max(sy0 + 1, Math.floor((y + 1) * stepY)));
     for (let x = 0; x < width; x++) {
-      const sx = Math.min(srcW - 1, Math.floor((x / width) * srcW));
-      const idx = (rowOff + sx) * 4;
-      gray[y * width + x] = (
-        77 * rgba[idx] +
-        150 * rgba[idx + 1] +
-        29 * rgba[idx + 2]
-      ) >> 8;
+      const sx0 = Math.floor(x * stepX);
+      const sx1 = Math.min(srcW, Math.max(sx0 + 1, Math.floor((x + 1) * stepX)));
+      let sum = 0;
+      let cnt = 0;
+      const yStride = Math.max(1, Math.floor((sy1 - sy0) / 2));
+      const xStride = Math.max(1, Math.floor((sx1 - sx0) / 2));
+      for (let sy = sy0; sy < sy1; sy += yStride) {
+        const rowOff = sy * srcW;
+        for (let sx = sx0; sx < sx1; sx += xStride) {
+          const idx = (rowOff + sx) * 4;
+          sum += (77 * rgba[idx] + 150 * rgba[idx + 1] + 29 * rgba[idx + 2]) >> 8;
+          cnt++;
+        }
+      }
+      gray[y * width + x] = cnt > 0 ? Math.round(sum / cnt) : 0;
     }
   }
 
   return { gray, width, height, scale };
 }
 
+function applySpatialGridBucketing(
+  points: Keypoint[],
+  width: number,
+  height: number,
+  maxPoints: number,
+  gridCols = 4,
+  gridRows = 4
+): Keypoint[] {
+  if (points.length <= maxPoints) return points;
+  const buckets: Keypoint[][] = Array.from({ length: gridCols * gridRows }, () => []);
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const gx = Math.min(gridCols - 1, Math.floor((p.x / Math.max(1, width)) * gridCols));
+    const gy = Math.min(gridRows - 1, Math.floor((p.y / Math.max(1, height)) * gridRows));
+    buckets[gy * gridCols + gx].push(p);
+  }
+  const perCellBase = Math.max(2, Math.floor(maxPoints / buckets.length));
+  const selected: Keypoint[] = [];
+  const leftovers: Keypoint[] = [];
+  for (const cell of buckets) {
+    cell.sort((a, b) => b.score - a.score);
+    for (let i = 0; i < cell.length; i++) {
+      if (i < perCellBase) selected.push(cell[i]);
+      else leftovers.push(cell[i]);
+    }
+  }
+  if (selected.length < maxPoints && leftovers.length > 0) {
+    leftovers.sort((a, b) => b.score - a.score);
+    const need = maxPoints - selected.length;
+    for (let i = 0; i < Math.min(need, leftovers.length); i++) {
+      selected.push(leftovers[i]);
+    }
+  }
+  selected.sort((a, b) => b.score - a.score);
+  return selected.slice(0, maxPoints);
+}
+
 /**
- * FAST-9 corner detector with quick 4-cardinal rejection, 9-contiguous arc test,
- * corner score, and 3x3 non-maximum suppression.
+ * FAST-9 corner detector with mathematically valid 2-of-4 cardinal rejector,
+ * 9-contiguous arc test, 3x3 NMS, and 4x4 spatial grid bucketing.
  */
 export function detectFast9Keypoints(
   gray: Uint8Array,
   width: number,
   height: number,
   threshold = 18,
-  maxPoints = 260
+  maxPoints = 320
 ): Keypoint[] {
   const margin = 13; // leave room for Oriented BRIEF patch radius 12
   if (width <= margin * 2 + 2 || height <= margin * 2 + 2) return [];
@@ -148,7 +197,7 @@ export function detectFast9Keypoints(
       const hi = c + threshold;
       const lo = c - threshold;
 
-      // Fast 4-cardinal rejector (indices 0, 4, 8, 12)
+      // Mathematically valid FAST-9 pre-check: 9 contiguous bits out of 16 MUST hit >= 2 of 4 cardinals
       const p0 = gray[(y - 3) * width + x];
       const p8 = gray[(y + 3) * width + x];
       const p4 = gray[row + x + 3];
@@ -161,7 +210,7 @@ export function detectFast9Keypoints(
       if (p8 > hi) brightCount4++; else if (p8 < lo) darkCount4++;
       if (p12 > hi) brightCount4++; else if (p12 < lo) darkCount4++;
 
-      if (brightCount4 < 3 && darkCount4 < 3) continue;
+      if (brightCount4 < 2 && darkCount4 < 2) continue;
 
       let runBright = 0;
       let maxBright = 0;
@@ -219,8 +268,91 @@ export function detectFast9Keypoints(
     }
   }
 
-  suppressed.sort((a, b) => b.score - a.score);
-  return suppressed.slice(0, maxPoints);
+  return applySpatialGridBucketing(suppressed, width, height, maxPoints);
+}
+
+/**
+ * Shi-Tomasi (min-eigenvalue of 3x3 structure tensor) architectural corner detector.
+ * Captures subtle indoor junctions (paintings, wainscoting, window mullions, tile crossings)
+ * even when FAST-9 misses low-contrast or slightly smoothed corners.
+ */
+export function detectShiTomasiCorners(
+  gray: Uint8Array,
+  width: number,
+  height: number,
+  maxPoints = 220,
+  minEigenThreshold = 260
+): Keypoint[] {
+  const margin = 13;
+  if (width <= margin * 2 + 4 || height <= margin * 2 + 4) return [];
+
+  const ix = new Float32Array(width * height);
+  const iy = new Float32Array(width * height);
+  for (let y = 1; y < height - 1; y++) {
+    const r0 = (y - 1) * width;
+    const r1 = y * width;
+    const r2 = (y + 1) * width;
+    for (let x = 1; x < width - 1; x++) {
+      ix[r1 + x] =
+        (gray[r0 + x + 1] + 2 * gray[r1 + x + 1] + gray[r2 + x + 1]) -
+        (gray[r0 + x - 1] + 2 * gray[r1 + x - 1] + gray[r2 + x - 1]);
+      iy[r1 + x] =
+        (gray[r2 + x - 1] + 2 * gray[r2 + x] + gray[r2 + x + 1]) -
+        (gray[r0 + x - 1] + 2 * gray[r0 + x] + gray[r0 + x + 1]);
+    }
+  }
+
+  const scoreMap = new Float32Array(width * height);
+  const candidates: Array<{ x: number; y: number; score: number }> = [];
+
+  for (let y = margin; y < height - margin; y++) {
+    for (let x = margin; x < width - margin; x++) {
+      let sxx = 0, syy = 0, sxy = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const row = (y + dy) * width;
+        for (let dx = -1; dx <= 1; dx++) {
+          const gx = ix[row + x + dx] * 0.25;
+          const gy = iy[row + x + dx] * 0.25;
+          sxx += gx * gx;
+          syy += gy * gy;
+          sxy += gx * gy;
+        }
+      }
+      const trace = sxx + syy;
+      const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
+      const lambdaMin = 0.5 * (trace - disc);
+      if (lambdaMin >= minEigenThreshold) {
+        scoreMap[y * width + x] = lambdaMin;
+        candidates.push({ x, y, score: lambdaMin });
+      }
+    }
+  }
+
+  const suppressed: Keypoint[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const pt = candidates[i];
+    const s = pt.score;
+    const idx = pt.y * width + pt.x;
+    if (
+      s >= scoreMap[idx - width - 1] &&
+      s >= scoreMap[idx - width] &&
+      s >= scoreMap[idx - width + 1] &&
+      s >= scoreMap[idx - 1] &&
+      s > scoreMap[idx + 1] &&
+      s >= scoreMap[idx + width - 1] &&
+      s >= scoreMap[idx + width] &&
+      s >= scoreMap[idx + width + 1]
+    ) {
+      suppressed.push({
+        x: pt.x,
+        y: pt.y,
+        score: s,
+        angle: computePatchOrientation(gray, width, pt.x, pt.y),
+      });
+    }
+  }
+
+  return applySpatialGridBucketing(suppressed, width, height, maxPoints);
 }
 
 /**
@@ -305,8 +437,8 @@ export function extractFeaturesFromRgba(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  targetMaxDim = 320,
-  maxPoints = 240
+  targetMaxDim = 420,
+  maxPoints = 300
 ): FeatureSet {
   const { gray, width: gw, height: gh, scale } = rgbaToGrayscaleDownsampled(
     rgba,
@@ -314,9 +446,21 @@ export function extractFeaturesFromRgba(
     height,
     targetMaxDim
   );
-  let keypoints = detectFast9Keypoints(gray, gw, gh, 16, maxPoints);
-  if (keypoints.length < 40) {
-    keypoints = detectFast9Keypoints(gray, gw, gh, 9, maxPoints);
+  let keypoints = detectFast9Keypoints(gray, gw, gh, 11, maxPoints);
+  if (keypoints.length < Math.round(maxPoints * 0.45)) {
+    keypoints = detectFast9Keypoints(gray, gw, gh, 5, maxPoints);
+  }
+  if (keypoints.length < Math.round(maxPoints * 0.75)) {
+    const stCorners = detectShiTomasiCorners(gray, gw, gh, maxPoints, 85);
+    const merged = [...keypoints];
+    for (const c of stCorners) {
+      const tooClose = merged.some((k) => Math.abs(k.x - c.x) <= 4 && Math.abs(k.y - c.y) <= 4);
+      if (!tooClose) {
+        merged.push(c);
+        if (merged.length >= maxPoints) break;
+      }
+    }
+    keypoints = merged;
   }
   const set = extractOrientedBriefDescriptors(gray, gw, gh, keypoints);
   // Rescale keypoints back to original frame pixel coordinates
@@ -406,11 +550,13 @@ export function estimateRotationRansac(
   hfovB = 64,
   k1 = -0.06,
   k2 = 0.015,
-  iterations = 140,
-  inlierThresholdDeg = 2.6
+  iterations = 180,
+  inlierThresholdDeg = 2.6,
+  expectedRotAtoB?: Mat3,
+  maxSensorDeviationDeg = 60
 ): RansacRotationResult {
   const identity: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  if (matches.length < 4) {
+  if (matches.length < 5) {
     return {
       rotAtoB: identity,
       inliers: [],
@@ -448,13 +594,19 @@ export function estimateRotationRansac(
 
     const a1 = raysA[i1];
     const a2 = raysA[i2];
-    // Reject near-collinear pairs
+    // Require >= 11.5 deg angular baseline between sampled rays to avoid roll instability
     const dotA = a1[0] * a2[0] + a1[1] * a2[1] + a1[2] * a2[2];
-    if (Math.abs(dotA) > 0.996) continue;
+    if (Math.abs(dotA) > 0.98) continue;
 
     const candidateR = kabschRotation3D([a1, a2], [raysB[i1], raysB[i2]]);
-    const inliersIdx: number[] = [];
+    if (
+      expectedRotAtoB &&
+      rotationGeodesicAngleDeg(candidateR, expectedRotAtoB) > maxSensorDeviationDeg
+    ) {
+      continue;
+    }
 
+    const inliersIdx: number[] = [];
     for (let m = 0; m < matches.length; m++) {
       const pred = rotateVec3(candidateR, raysA[m]);
       const target = raysB[m];
@@ -467,13 +619,13 @@ export function estimateRotationRansac(
     if (inliersIdx.length > bestInliersIdx.length) {
       bestInliersIdx = inliersIdx;
       bestRot = candidateR;
-      if (bestInliersIdx.length > matches.length * 0.88 && bestInliersIdx.length >= 16) {
+      if (bestInliersIdx.length > matches.length * 0.88 && bestInliersIdx.length >= 18) {
         break;
       }
     }
   }
 
-  if (bestInliersIdx.length >= 3) {
+  if (bestInliersIdx.length >= 5) {
     const inlierSrc = bestInliersIdx.map((idx) => raysA[idx]);
     const inlierDst = bestInliersIdx.map((idx) => raysB[idx]);
     bestRot = kabschRotation3D(inlierSrc, inlierDst);
@@ -490,16 +642,53 @@ export function estimateRotationRansac(
         errSum += radToDeg(Math.acos(dot));
       }
     }
-    if (refinedIdx.length >= 3) {
+    if (refinedIdx.length >= 5) {
+      // Check angular spread of inliers so small repetitive texture clusters cannot forge wild rotations
+      let minDotSpread = 1;
+      const sampleCount = Math.min(refinedIdx.length, 16);
+      for (let s1 = 0; s1 < sampleCount; s1++) {
+        const r1 = raysA[refinedIdx[s1]];
+        for (let s2 = s1 + 1; s2 < sampleCount; s2++) {
+          const r2 = raysA[refinedIdx[s2]];
+          const d = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+          if (d < minDotSpread) minDotSpread = d;
+        }
+      }
+      const spreadDeg = radToDeg(Math.acos(clamp(minDotSpread, -1, 1)));
+      if (spreadDeg < 7.5 && refinedIdx.length < 10) {
+        return {
+          rotAtoB: identity,
+          inliers: [],
+          totalMatches: matches.length,
+          inlierCount: 0,
+          meanErrorDeg: 999,
+          confidence: 0,
+        };
+      }
+
       bestRot = kabschRotation3D(
         refinedIdx.map((i) => raysA[i]),
         refinedIdx.map((i) => raysB[i])
       );
+      if (
+        expectedRotAtoB &&
+        rotationGeodesicAngleDeg(bestRot, expectedRotAtoB) > maxSensorDeviationDeg
+      ) {
+        return {
+          rotAtoB: identity,
+          inliers: [],
+          totalMatches: matches.length,
+          inlierCount: 0,
+          meanErrorDeg: 999,
+          confidence: 0,
+        };
+      }
+
       const inliers = refinedIdx.map((i) => matches[i]);
       const meanErrorDeg = errSum / refinedIdx.length;
       const confidence = clamp(
-        (inliers.length / Math.max(10, matches.length * 0.6)) *
-          clamp(1 - meanErrorDeg / (inlierThresholdDeg * 1.4), 0.1, 1),
+        (inliers.length / Math.max(10, matches.length * 0.55)) *
+          clamp(1 - meanErrorDeg / (inlierThresholdDeg * 1.4), 0.15, 1),
         0,
         1
       );

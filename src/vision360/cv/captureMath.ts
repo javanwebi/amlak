@@ -88,20 +88,29 @@ export function directionLabelFa(yawDeg: number, pitchDeg: number): string {
 
 /**
  * Generates adaptive spherical guide targets (horizon, upper, lower, zenith, nadir)
- * dynamically scaled by calibrated horizontal & vertical FOV with ~35-45% overlap.
+ * dynamically scaled by calibrated horizontal & vertical FOV with >=35-45% overlap
+ * in both portrait (narrow HFOV, tall VFOV) and landscape smartphone modes.
  */
 export function generateTargetSlots(
   preset: VisionSpacePreset,
   hfovDeg = 64,
   vfovDeg = 48
 ): TargetCaptureSlot[] {
-  const safeHfov = clamp(hfovDeg, 36, 115);
-  const safeVfov = clamp(vfovDeg, 28, 100);
-  const horizonStep = clamp(Math.round(safeHfov * 0.62), 28, 56);
-  const horizonCount = Math.max(safeHfov < 75 ? 9 : 8, Math.round(360 / horizonStep));
-  const needsExtraVertical = safeHfov < 75 || safeVfov < 56;
-  const upperCount = preset === 'building_facade' ? 4 : needsExtraVertical ? 8 : 6;
-  const lowerCount = preset === 'building_facade' ? 4 : needsExtraVertical ? 8 : 6;
+  const safeHfov = clamp(hfovDeg, 28, 115);
+  const safeVfov = clamp(vfovDeg, 28, 105);
+  // Guarantee ~38% horizontal overlap on equator
+  const horizonStep = clamp(Math.round(safeHfov * 0.6), 22, 54);
+  const horizonCount = Math.max(safeHfov < 75 ? 9 : 8, Math.ceil(360 / horizonStep));
+
+  // Upper / lower elevation rings depend on VFOV so upper captures rich wall+ceiling junctions while meeting zenith/nadir cleanly
+  const ringPitch = clamp(Math.round(Math.min(43, safeVfov * 0.68)), 34, 43);
+  const latCos = Math.cos(degToRad(ringPitch));
+  const ringCountRaw = Math.max(
+    safeHfov < 75 ? 8 : 6,
+    Math.ceil((360 * latCos) / Math.max(20, safeHfov * 0.64))
+  );
+  const upperCount = preset === 'building_facade' ? Math.min(6, ringCountRaw) : clamp(ringCountRaw, 6, 12);
+  const lowerCount = preset === 'building_facade' ? Math.min(6, ringCountRaw) : clamp(ringCountRaw, 6, 12);
 
   const slots: TargetCaptureSlot[] = [];
 
@@ -122,8 +131,8 @@ export function generateTargetSlots(
       id: `u_${i}`,
       ring: 'upper',
       yawDeg: yaw,
-      pitchDeg: 40,
-      labelFa: directionLabelFa(yaw, 40),
+      pitchDeg: ringPitch,
+      labelFa: directionLabelFa(yaw, ringPitch),
     });
   }
 
@@ -133,26 +142,58 @@ export function generateTargetSlots(
       id: `l_${i}`,
       ring: 'lower',
       yawDeg: yaw,
-      pitchDeg: -40,
-      labelFa: directionLabelFa(yaw, -40),
+      pitchDeg: -ringPitch,
+      labelFa: directionLabelFa(yaw, -ringPitch),
     });
   }
 
-  slots.push({
-    id: 'zenith_0',
-    ring: 'zenith',
-    yawDeg: 0,
-    pitchDeg: 80,
-    labelFa: 'سقف (مرکز بالا)',
-  });
+  const needsDualPole = Math.min(safeHfov, safeVfov) < 64;
+  if (needsDualPole) {
+    slots.push({
+      id: 'zenith_0',
+      ring: 'zenith',
+      yawDeg: 0,
+      pitchDeg: 82,
+      labelFa: 'سقف (جهت اول)',
+    });
+    slots.push({
+      id: 'zenith_1',
+      ring: 'zenith',
+      yawDeg: 90,
+      pitchDeg: 82,
+      labelFa: 'سقف (چرخش ۹۰ درجه)',
+    });
+    slots.push({
+      id: 'nadir_0',
+      ring: 'nadir',
+      yawDeg: 0,
+      pitchDeg: -82,
+      labelFa: 'کف (جهت اول)',
+    });
+    slots.push({
+      id: 'nadir_1',
+      ring: 'nadir',
+      yawDeg: 90,
+      pitchDeg: -82,
+      labelFa: 'کف (چرخش ۹۰ درجه)',
+    });
+  } else {
+    slots.push({
+      id: 'zenith_0',
+      ring: 'zenith',
+      yawDeg: 0,
+      pitchDeg: 87,
+      labelFa: 'سقف (مرکز بالا)',
+    });
 
-  slots.push({
-    id: 'nadir_0',
-    ring: 'nadir',
-    yawDeg: 0,
-    pitchDeg: -80,
-    labelFa: 'کف (مرکز پایین)',
-  });
+    slots.push({
+      id: 'nadir_0',
+      ring: 'nadir',
+      yawDeg: 0,
+      pitchDeg: -87,
+      labelFa: 'کف (مرکز پایین)',
+    });
+  }
 
   return slots;
 }
@@ -439,3 +480,127 @@ export function kabschRotation3D(srcRays: Vec3[], dstRays: Vec3[]): Mat3 {
     2 * (qx * qz - qy * qw),     2 * (qy * qz + qx * qw),     1 - 2 * (qx * qx + qy * qy),
   ];
 }
+
+/**
+ * Exact geodesic angular distance (in degrees, [0..180]) between two 3x3 rotation matrices on SO(3).
+ */
+export function rotationGeodesicAngleDeg(rA: Mat3, rB: Mat3): number {
+  const tr =
+    rA[0] * rB[0] + rA[1] * rB[1] + rA[2] * rB[2] +
+    rA[3] * rB[3] + rA[4] * rB[4] + rA[5] * rB[5] +
+    rA[6] * rB[6] + rA[7] * rB[7] + rA[8] * rB[8];
+  const cosTheta = clamp((tr - 1) * 0.5, -1, 1);
+  return radToDeg(Math.acos(cosTheta));
+}
+
+/**
+ * Polar-like Gram-Schmidt orthonormalization of a 3x3 matrix preserving right/up/forward columns.
+ */
+export function orthonormalizeMat3(m: Mat3): Mat3 {
+  const f = normalizeVec3([m[2], m[5], m[8]]);
+  const uRaw: Vec3 = [m[1], m[4], m[7]];
+  const rRaw: Vec3 = [
+    uRaw[1] * f[2] - uRaw[2] * f[1],
+    uRaw[2] * f[0] - uRaw[0] * f[2],
+    uRaw[0] * f[1] - uRaw[1] * f[0],
+  ];
+  const rLen = Math.hypot(rRaw[0], rRaw[1], rRaw[2]);
+  const r: Vec3 = rLen > 1e-5 ? [rRaw[0] / rLen, rRaw[1] / rLen, rRaw[2] / rLen] : [1, 0, 0];
+  const u: Vec3 = [
+    f[1] * r[2] - f[2] * r[1],
+    f[2] * r[0] - f[0] * r[2],
+    f[0] * r[1] - f[1] * r[0],
+  ];
+  return [
+    r[0], u[0], f[0],
+    r[1], u[1], f[1],
+    r[2], u[2], f[2],
+  ];
+}
+
+/**
+ * Converts W3C DeviceOrientationEvent (alpha, beta, gamma) + screen.orientation.angle
+ * into a continuous, gimbal-lock-free 3D camera orientation matrix & (yaw, pitch, roll)
+ * in the BamYazd sphere coordinate system (+Y up, +Z forward, +X right).
+ * Completely eliminates the beta≈90° Euler flip / 180° alpha jump when tilting up/down on phones.
+ */
+export function w3cOrientationToCameraPose(params: {
+  alphaDeg: number;
+  betaDeg: number;
+  gammaDeg: number;
+  screenAngleDeg?: number;
+  yawZeroWorldDeg?: number;
+}): {
+  yawDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  worldYawDeg: number;
+  rotCamToWorld: Mat3;
+} {
+  const a = degToRad(params.alphaDeg);
+  const b = degToRad(params.betaDeg);
+  const g = degToRad(params.gammaDeg);
+  const s = degToRad(-(params.screenAngleDeg ?? 0));
+
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const cb = Math.cos(b), sb = Math.sin(b);
+  const cg = Math.cos(g), sg = Math.sin(g);
+  const cs = Math.cos(s), ss = Math.sin(s);
+
+  // R_dev = Rz(a) * Rx(b) * Ry(g) (W3C DeviceOrientation intrinsic Z-X'-Y'')
+  const r00 = ca * cg - sa * sb * sg;
+  const r01 = -sa * cb;
+  const r02 = ca * sg + sa * sb * cg;
+
+  const r10 = sa * cg + ca * sb * sg;
+  const r11 = ca * cb;
+  const r12 = sa * sg - ca * sb * cg;
+
+  const r20 = -cb * sg;
+  const r21 = sb;
+  const r22 = cb * cg;
+
+  // Apply screen orientation around device Z: M = R_dev * Rz(-screenAngle)
+  const rightEnu: Vec3 = [
+    r00 * cs + r01 * ss,
+    r10 * cs + r11 * ss,
+    r20 * cs + r21 * ss,
+  ];
+  const upEnu: Vec3 = [
+    -r00 * ss + r01 * cs,
+    -r10 * ss + r11 * cs,
+    -r20 * ss + r21 * cs,
+  ];
+  const fwdEnu: Vec3 = [-r02, -r12, -r22]; // rear camera looks along -Z_dev
+
+  // Map ENU [E, N, U] -> Stitcher World [E, U, N]
+  const rawWorld: Mat3 = [
+    rightEnu[0], upEnu[0], fwdEnu[0],
+    rightEnu[2], upEnu[2], fwdEnu[2],
+    rightEnu[1], upEnu[1], fwdEnu[1],
+  ];
+
+  // Continuous horizontal heading for zeroing frame 0 without touching gravity pitch/roll
+  const worldYawDeg = wrapDeg180(radToDeg(Math.atan2(rawWorld[2], rawWorld[8])));
+  const yawZero = params.yawZeroWorldDeg ?? worldYawDeg;
+
+  const yz = degToRad(-yawZero);
+  const cy = Math.cos(yz);
+  const sy = Math.sin(yz);
+  const rotY: Mat3 = [
+    cy, 0, sy,
+    0, 1, 0,
+    -sy, 0, cy,
+  ];
+  const rotCamToWorld = orthonormalizeMat3(multiplyMat3(rotY, rawWorld));
+  const euler = rotMatrixToEuler(rotCamToWorld);
+
+  return {
+    yawDeg: euler.yawDeg,
+    pitchDeg: euler.pitchDeg,
+    rollDeg: euler.rollDeg,
+    worldYawDeg,
+    rotCamToWorld,
+  };
+}
+

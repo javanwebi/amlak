@@ -117,6 +117,15 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
     for (let i = 0; i < req.frames.length; i++) {
       const f = req.frames[i];
       const { width, height, rgba } = await decodeBlobToRgba(f.blob, 920);
+      // Guard against portrait/landscape mismatch between recorded metadata and decoded pixels
+      const longFov = Math.max(f.hfovDeg || 64, f.vfovDeg || 48);
+      const isPortrait = height > width;
+      const effHfov = isPortrait
+        ? (2 * Math.atan(Math.tan((longFov * Math.PI) / 360) * (width / height)) * 180) / Math.PI
+        : longFov;
+      const effVfov = isPortrait
+        ? longFov
+        : (2 * Math.atan(Math.tan((longFov * Math.PI) / 360) * (height / width)) * 180) / Math.PI;
       decoded.push({
         id: f.id,
         slotId: f.slotId,
@@ -128,8 +137,8 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
         sensorYawDeg: f.sensorYawDeg,
         sensorPitchDeg: f.sensorPitchDeg,
         sensorRollDeg: f.sensorRollDeg,
-        hfovDeg: f.hfovDeg,
-        vfovDeg: f.vfovDeg,
+        hfovDeg: Math.round(effHfov * 10) / 10,
+        vfovDeg: Math.round(effVfov * 10) / 10,
       });
     }
 

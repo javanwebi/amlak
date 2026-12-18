@@ -13,6 +13,7 @@ import {
   clamp,
   directionLabelFa,
   eulerToRotMatrix,
+  kabschRotation3D,
   multiplyMat3,
   rayToDistortedPixel,
   rotMatrixToEuler,
@@ -237,8 +238,8 @@ export function computeCoverageReport(
 
   const isComplete360 =
     frameCount >= 6 &&
-    coveragePercent >= 86 &&
-    coveredHorizonPct >= 90 &&
+    coveragePercent >= 85 &&
+    coveredHorizonPct >= 92 &&
     coveredUpperPct >= 72 &&
     coveredLowerPct >= 72 &&
     hasZenith &&
@@ -260,14 +261,98 @@ export function computeCoverageReport(
 }
 
 /**
- * Pure offline spherical panorama stitching engine:
- * 1. Extracts FAST-9 + Oriented BRIEF features per frame
- * 2. Finds candidate overlapping pairs (sensor proximity + sequential adjacency)
- * 3. Matches binary descriptors via Hamming distance & estimates 3D SO(3) relative rotations via RANSAC
- * 4. Solves global frame rotation matrices refining gyro priors (or purely visual pose if sensorless)
- * 5. Compensates exposure differences across overlapping regions
- * 6. Inverse-projects with radial lens distortion correction + cosine feather blending onto 2:1 equirectangular canvas
- * 7. Outputs exact spherical coverage map, missing sectors, seam score, and doorway candidate azimuths
+ * Computes a fast integral-image blurred RGB buffer (radius 6px) for true 2-band
+ * low/high-frequency pyramid blending that eliminates seam steps and parallax double-edges.
+ */
+function buildBoxBlurredRgb(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+  radius = 6
+): Uint8Array {
+  const stride = w + 1;
+  const intR = new Int32Array((w + 1) * (h + 1));
+  const intG = new Int32Array((w + 1) * (h + 1));
+  const intB = new Int32Array((w + 1) * (h + 1));
+
+  for (let y = 0; y < h; y++) {
+    let rowR = 0;
+    let rowG = 0;
+    let rowB = 0;
+    const srcRow = y * w;
+    const dstRow = (y + 1) * stride;
+    const prevRow = y * stride;
+    for (let x = 0; x < w; x++) {
+      const idx = (srcRow + x) * 4;
+      rowR += rgba[idx];
+      rowG += rgba[idx + 1];
+      rowB += rgba[idx + 2];
+      intR[dstRow + x + 1] = intR[prevRow + x + 1] + rowR;
+      intG[dstRow + x + 1] = intG[prevRow + x + 1] + rowG;
+      intB[dstRow + x + 1] = intB[prevRow + x + 1] + rowB;
+    }
+  }
+
+  const out = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(h - 1, y + radius);
+    const topOff = y0 * stride;
+    const botOff = (y1 + 1) * stride;
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const o = (y * w + x) * 3;
+      out[o] = Math.round((intR[botOff + x1 + 1] - intR[topOff + x1 + 1] - intR[botOff + x0] + intR[topOff + x0]) / area);
+      out[o + 1] = Math.round((intG[botOff + x1 + 1] - intG[topOff + x1 + 1] - intG[botOff + x0] + intG[topOff + x0]) / area);
+      out[o + 2] = Math.round((intB[botOff + x1 + 1] - intB[topOff + x1 + 1] - intB[botOff + x0] + intB[topOff + x0]) / area);
+    }
+  }
+  return out;
+}
+
+function sampleBilinearRgb(
+  rgb: Uint8Array,
+  w: number,
+  h: number,
+  px: number,
+  py: number
+): [number, number, number] {
+  const x0 = Math.floor(px);
+  const y0 = Math.floor(py);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const fx = px - x0;
+  const fy = py - y0;
+
+  const w00 = (1 - fx) * (1 - fy);
+  const w10 = fx * (1 - fy);
+  const w01 = (1 - fx) * fy;
+  const w11 = fx * fy;
+
+  const i00 = (y0 * w + x0) * 3;
+  const i10 = (y0 * w + x1) * 3;
+  const i01 = (y1 * w + x0) * 3;
+  const i11 = (y1 * w + x1) * 3;
+
+  return [
+    rgb[i00] * w00 + rgb[i10] * w10 + rgb[i01] * w01 + rgb[i11] * w11,
+    rgb[i00 + 1] * w00 + rgb[i10 + 1] * w10 + rgb[i01 + 1] * w01 + rgb[i11 + 1] * w11,
+    rgb[i00 + 2] * w00 + rgb[i10 + 2] * w10 + rgb[i01 + 2] * w01 + rgb[i11 + 2] * w11,
+  ];
+}
+
+/**
+ * Pure offline spherical panorama stitching engine (v3):
+ * 1. Extracts FAST-9 + Shi-Tomasi + Oriented BRIEF features across 4x4 grid cells
+ * 2. Builds candidate overlapping pairs (gyro proximity + sequential adjacency + visual rescue)
+ * 3. Estimates SO(3) pairwise rotations via spatially-validated RANSAC with sensor plausibility check
+ * 4. Solves global frame rotations via Max-Confidence Spanning Tree + 8-pass SO(3) loop relaxation
+ *    with gentle gravity-up stabilization (keeping horizon level across 360° loops)
+ * 5. Excludes unaligned horizon/non-pole frames instead of stacking garbage on top of aligned scenes
+ * 6. Compensates exposure & renders 2-band (low-freq illumination + high-freq Voronoi detail) blending
+ * 7. Enforces strict alignment & coverage quality gates (never certifies broken stitches)
  */
 export function stitchEquirectangularPanorama(
   frames: DecodedStitchFrame[],
@@ -285,15 +370,21 @@ export function stitchEquirectangularPanorama(
   const k2 = options.lensK2 ?? 0.012;
   const report = options.onProgress;
 
+  // Ensure each frame's hfovDeg/vfovDeg remain aspect-consistent with its decoded pixel buffer
+  const normalizedFrames = frames.map((f) => {
+    const safeHfov = clamp(f.hfovDeg || 64, 28, 115);
+    return { ...f, hfovDeg: safeHfov };
+  });
+
   report?.({
     stage: 'keypoints',
-    stageLabelFa: 'استخراج نقاط شاخص تصاویر (FAST + BRIEF)',
+    stageLabelFa: 'استخراج نقاط شاخص تصاویر (FAST + Shi-Tomasi + BRIEF)',
     percent: 12,
     detailFa: `${n} فریم در حال تحلیل`,
   });
 
-  const features: FeatureSet[] = frames.map((f) =>
-    extractFeaturesFromRgba(f.rgba, f.width, f.height, 300, 220)
+  const features: FeatureSet[] = normalizedFrames.map((f) =>
+    extractFeaturesFromRgba(f.rgba, f.width, f.height, 420, 300)
   );
   const totalKeypoints = features.reduce((sum, fs) => sum + fs.keypoints.length, 0);
 
@@ -303,11 +394,22 @@ export function stitchEquirectangularPanorama(
     percent: 28,
   });
 
-  // Check if frames carry distinct sensor orientations or are sensorless/constant
-  const uniqueYawSpread =
-    Math.max(...frames.map((f) => f.sensorYawDeg)) -
-    Math.min(...frames.map((f) => f.sensorYawDeg));
-  const hasMeaningfulSensors = uniqueYawSpread > 8;
+  const sensorR: Mat3[] = normalizedFrames.map((f) =>
+    eulerToRotMatrix(f.sensorYawDeg, f.sensorPitchDeg, f.sensorRollDeg)
+  );
+
+  // Measure real angular spread across sensorR without 180/-180 wrap-around bugs
+  let maxSensorSpreadDeg = 0;
+  for (let i = 1; i < n; i++) {
+    const dist = angularDistanceSphericalDeg(
+      normalizedFrames[0].sensorYawDeg,
+      normalizedFrames[0].sensorPitchDeg,
+      normalizedFrames[i].sensorYawDeg,
+      normalizedFrames[i].sensorPitchDeg
+    );
+    if (dist > maxSensorSpreadDeg) maxSensorSpreadDeg = dist;
+  }
+  const hasMeaningfulSensors = maxSensorSpreadDeg > 14;
 
   const candidatePairs = new Set<string>();
   const addPair = (i: number, j: number) => {
@@ -316,7 +418,6 @@ export function stitchEquirectangularPanorama(
     if (a !== b) candidatePairs.add(`${a}:${b}`);
   };
 
-  // Always connect sequential captures (crucial for sensorless fallback & continuous pans)
   for (let i = 0; i < n - 1; i++) {
     addPair(i, i + 1);
     if (i + 2 < n) addPair(i, i + 2);
@@ -327,22 +428,35 @@ export function stitchEquirectangularPanorama(
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const dist = angularDistanceSphericalDeg(
-          frames[i].sensorYawDeg,
-          frames[i].sensorPitchDeg,
-          frames[j].sensorYawDeg,
-          frames[j].sensorPitchDeg
+          normalizedFrames[i].sensorYawDeg,
+          normalizedFrames[i].sensorPitchDeg,
+          normalizedFrames[j].sensorYawDeg,
+          normalizedFrames[j].sensorPitchDeg
         );
         const involvesVerticalPole =
-          frames[i].ring === 'zenith' ||
-          frames[i].ring === 'nadir' ||
-          frames[j].ring === 'zenith' ||
-          frames[j].ring === 'nadir';
+          normalizedFrames[i].ring === 'zenith' ||
+          normalizedFrames[i].ring === 'nadir' ||
+          normalizedFrames[j].ring === 'zenith' ||
+          normalizedFrames[j].ring === 'nadir';
+        const maxFovPair = Math.max(
+          normalizedFrames[i].hfovDeg,
+          normalizedFrames[i].vfovDeg,
+          normalizedFrames[j].hfovDeg,
+          normalizedFrames[j].vfovDeg
+        );
         const maxPairDist = involvesVerticalPole
-          ? Math.max(88, Math.max(frames[i].hfovDeg, frames[j].hfovDeg) * 1.25)
-          : Math.max(frames[i].hfovDeg, frames[j].hfovDeg) * 1.15;
+          ? Math.max(88, maxFovPair * 1.32)
+          : maxFovPair * 1.25;
         if (dist <= maxPairDist) {
           addPair(i, j);
         }
+      }
+    }
+  } else if (n <= 32) {
+    // Sensorless capture: test broader neighbors so ring transitions link visually
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        addPair(i, j);
       }
     }
   }
@@ -354,46 +468,57 @@ export function stitchEquirectangularPanorama(
   });
 
   const adj: PairEdge[][] = Array.from({ length: n }, () => []);
+  const testedPairs = new Set<string>();
   let totalMatches = 0;
   let totalInliers = 0;
   let errorWeightedSum = 0;
 
-  for (const key of candidatePairs) {
-    const [iStr, jStr] = key.split(':');
-    const i = Number(iStr);
-    const j = Number(jStr);
-    const matches = matchFeatureSets(features[i], features[j], 66, 0.85);
+  const tryEvaluatePair = (i: number, j: number, enforceGyroBound: boolean, minInliersReq: number) => {
+    const a = Math.min(i, j);
+    const b = Math.max(i, j);
+    const key = `${a}:${b}`;
+    if (testedPairs.has(key)) return;
+    testedPairs.add(key);
+
+    const matches = matchFeatureSets(features[a], features[b], 66, 0.84);
     totalMatches += matches.length;
-    if (matches.length < 5) continue;
+    if (matches.length < minInliersReq) return;
+
+    const expectedRotAtoB =
+      enforceGyroBound && hasMeaningfulSensors
+        ? multiplyMat3(transposeMat3(sensorR[b]), sensorR[a])
+        : undefined;
 
     const ransac = estimateRotationRansac(
-      features[i],
-      features[j],
+      features[a],
+      features[b],
       matches,
-      frames[i].hfovDeg,
-      frames[j].hfovDeg,
+      normalizedFrames[a].hfovDeg,
+      normalizedFrames[b].hfovDeg,
       k1,
       k2,
-      140,
-      2.8
+      180,
+      2.6,
+      expectedRotAtoB,
+      62
     );
 
-    if (ransac.inlierCount >= 6 && ransac.confidence >= 0.2) {
+    if (ransac.inlierCount >= minInliersReq && ransac.confidence >= 0.22) {
       totalInliers += ransac.inlierCount;
       errorWeightedSum += ransac.meanErrorDeg * ransac.inlierCount;
 
-      adj[i].push({
-        i,
-        j,
+      adj[a].push({
+        i: a,
+        j: b,
         rotItoJ: ransac.rotAtoB,
         inliers: ransac.inlierCount,
         totalMatches: ransac.totalMatches,
         meanErrorDeg: ransac.meanErrorDeg,
         confidence: ransac.confidence,
       });
-      adj[j].push({
-        i: j,
-        j: i,
+      adj[b].push({
+        i: b,
+        j: a,
         rotItoJ: transposeMat3(ransac.rotAtoB),
         inliers: ransac.inlierCount,
         totalMatches: ransac.totalMatches,
@@ -401,18 +526,48 @@ export function stitchEquirectangularPanorama(
         confidence: ransac.confidence,
       });
     }
+  };
+
+  for (const key of candidatePairs) {
+    const [iStr, jStr] = key.split(':');
+    tryEvaluatePair(Number(iStr), Number(jStr), true, 6);
   }
 
-  // Propagate visual poses along strongest-confidence spanning tree from frame 0
-  const sensorR: Mat3[] = frames.map((f) =>
-    eulerToRotMatrix(f.sensorYawDeg, f.sensorPitchDeg, f.sensorRollDeg)
-  );
+  // Visual rescue pass: preserve gyro plausibility when sensors exist so repetitive walls never warp a frame 180 deg!
+  if (n <= 36) {
+    for (let i = 0; i < n; i++) {
+      if (adj[i].length >= 2) continue;
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        tryEvaluatePair(i, j, hasMeaningfulSensors, hasMeaningfulSensors ? 5 : 7);
+      }
+    }
+  }
+
+  // Choose anchor root: frame 0 if well connected, else node with highest total visual inlier weight
+  let rootIdx = 0;
+  let bestRootScore = -1;
+  for (let i = 0; i < n; i++) {
+    const score = adj[i].reduce((s, e) => s + e.inliers * e.confidence, 0);
+    if (i === 0 && score > 0) {
+      rootIdx = 0;
+      bestRootScore = score;
+      break;
+    }
+    if (score > bestRootScore) {
+      bestRootScore = score;
+      rootIdx = i;
+    }
+  }
+
   const globalR: Mat3[] = sensorR.slice();
   const visited = new Uint8Array(n);
-  visited[0] = 1;
-  globalR[0] = sensorR[0];
+  if (bestRootScore > 0 || n === 1) {
+    visited[rootIdx] = 1;
+    globalR[rootIdx] = sensorR[rootIdx];
+  }
 
-  // Prim-like maximum-confidence pose propagation from frame 0
+  // Maximum-Confidence Spanning Tree pose propagation
   for (let step = 0; step < n - 1; step++) {
     let bestEdge: PairEdge | null = null;
     for (let u = 0; u < n; u++) {
@@ -425,34 +580,36 @@ export function stitchEquirectangularPanorama(
       }
     }
     if (!bestEdge) break;
-    // R_j = R_i * rotItoJ^T
     globalR[bestEdge.j] = multiplyMat3(globalR[bestEdge.i], transposeMat3(bestEdge.rotItoJ));
     visited[bestEdge.j] = 1;
   }
 
-  // One Gauss-Seidel spherical relaxation pass across all RANSAC edges so closed loops distribute drift
+  // Multi-pass SO(3) bundle averaging across all visual edges + gentle gravity-up stabilization
   if (totalInliers >= 12) {
-    for (let pass = 0; pass < 2; pass++) {
-      for (let idx = 1; idx < n; idx++) {
-        if (!visited[idx] || adj[idx].length === 0) continue;
-        // Average neighbor-predicted forward/up vectors weighted by inlier count
+    for (let pass = 0; pass < 8; pass++) {
+      for (let idx = 0; idx < n; idx++) {
+        if (idx === rootIdx || !visited[idx] || adj[idx].length === 0) continue;
         let fx = 0, fy = 0, fz = 0;
         let ux = 0, uy = 0, uz = 0;
         let wSum = 0;
         for (const edge of adj[idx]) {
-          // R_idx predicted by neighbor edge.j: R_j * rot_j_to_idx^T
-          // Note adj[idx] stores edge.rotItoJ = rot(idx -> j), so R_idx_pred = R_j * rot(idx->j)
+          if (!visited[edge.j]) continue;
           const pred = multiplyMat3(globalR[edge.j], edge.rotItoJ);
           const w = edge.inliers * edge.confidence;
           fx += pred[2] * w; fy += pred[5] * w; fz += pred[8] * w;
           ux += pred[1] * w; uy += pred[4] * w; uz += pred[7] * w;
           wSum += w;
         }
+        if (hasMeaningfulSensors && wSum > 0) {
+          const gravW = wSum * 0.08;
+          ux += sensorR[idx][1] * gravW;
+          uy += sensorR[idx][4] * gravW;
+          uz += sensorR[idx][7] * gravW;
+        }
         if (wSum > 0) {
           const fLen = Math.hypot(fx, fy, fz) || 1;
           const fVec: Vec3 = [fx / fLen, fy / fLen, fz / fLen];
           const uRaw: Vec3 = [ux / wSum, uy / wSum, uz / wSum];
-          // Orthonormalize right = normalize(u x f) and up = f x right
           const rx = uRaw[1] * fVec[2] - uRaw[2] * fVec[1];
           const ry = uRaw[2] * fVec[0] - uRaw[0] * fVec[2];
           const rz = uRaw[0] * fVec[1] - uRaw[1] * fVec[0];
@@ -475,6 +632,48 @@ export function stitchEquirectangularPanorama(
     }
   }
 
+  // Rigidly align solved visual sphere to consensus of ALL sensor poses via Kabsch SO(3)
+  // Eliminates any single-frame bias on rootIdx (frame 0) and keeps global horizon dead level
+  const alignedFramesCountRaw = visited.reduce((sum, v) => sum + v, 0);
+  if (hasMeaningfulSensors && alignedFramesCountRaw >= 4) {
+    const srcDirs: Vec3[] = [];
+    const dstDirs: Vec3[] = [];
+    for (let i = 0; i < n; i++) {
+      if (!visited[i]) continue;
+      srcDirs.push([globalR[i][2], globalR[i][5], globalR[i][8]]);
+      dstDirs.push([sensorR[i][2], sensorR[i][5], sensorR[i][8]]);
+      srcDirs.push([globalR[i][1], globalR[i][4], globalR[i][7]]);
+      dstDirs.push([sensorR[i][1], sensorR[i][4], sensorR[i][7]]);
+    }
+    const consensusR = kabschRotation3D(srcDirs, dstDirs);
+    for (let i = 0; i < n; i++) {
+      if (visited[i]) {
+        globalR[i] = multiplyMat3(consensusR, globalR[i]);
+      }
+    }
+  }
+
+  // Compute effective aligned ratio (counting legitimately featureless zenith/nadir/upper ceiling tiles if calibrated)
+  let alignedFramesCount = alignedFramesCountRaw;
+  const includedForBlend = normalizedFrames.map((f, i) => {
+    if (visited[i] === 1) return true;
+    const isLowTextureTile = features[i].keypoints.length < 55;
+    const isPoleOrCeilingFloor =
+      f.ring === 'zenith' ||
+      f.ring === 'nadir' ||
+      Math.abs(f.sensorPitchDeg) >= 34;
+    if (
+      hasMeaningfulSensors &&
+      alignedFramesCountRaw >= Math.max(6, Math.round(n * 0.7)) &&
+      (f.ring === 'zenith' || f.ring === 'nadir' || (isLowTextureTile && isPoleOrCeilingFloor))
+    ) {
+      alignedFramesCount++;
+      return true;
+    }
+    return false;
+  });
+  const alignedFrameRatio = n > 0 ? Math.min(1, alignedFramesCount / n) : 0;
+
   const globalRt: Mat3[] = globalR.map((r) => transposeMat3(r));
 
   report?.({
@@ -486,8 +685,6 @@ export function stitchEquirectangularPanorama(
   // Exposure gain estimation via coarse overlap sampling (72x36 grid)
   const sampleCols = 72;
   const sampleRows = 36;
-  const frameLumaSums = new Float64Array(n);
-  const frameCounts = new Uint32Array(n);
   const totalOverlapLuma = new Float64Array(n);
   const overlapRefLuma = new Float64Array(n);
   const overlapCounts = new Uint32Array(n);
@@ -500,14 +697,13 @@ export function stitchEquirectangularPanorama(
       const hits: Array<{ idx: number; luma: number }> = [];
 
       for (let i = 0; i < n; i++) {
+        if (!includedForBlend[i]) continue;
         const camRay = rotateVec3(globalRt[i], worldRay);
-        const pt = rayToDistortedPixel(camRay, frames[i].width, frames[i].height, frames[i].hfovDeg, k1, k2);
+        const pt = rayToDistortedPixel(camRay, normalizedFrames[i].width, normalizedFrames[i].height, normalizedFrames[i].hfovDeg, k1, k2);
         if (!pt) continue;
-        const [rr, gg, bb] = sampleBilinearRgba(frames[i].rgba, frames[i].width, frames[i].height, pt.px, pt.py);
+        const [rr, gg, bb] = sampleBilinearRgba(normalizedFrames[i].rgba, normalizedFrames[i].width, normalizedFrames[i].height, pt.px, pt.py);
         const luma = 0.299 * rr + 0.587 * gg + 0.114 * bb;
         hits.push({ idx: i, luma });
-        frameLumaSums[i] += luma;
-        frameCounts[i]++;
       }
 
       if (hits.length >= 2) {
@@ -524,8 +720,8 @@ export function stitchEquirectangularPanorama(
   let exposureAdjusted = false;
   const gains = new Float32Array(n).fill(1);
   for (let i = 0; i < n; i++) {
-    if (overlapCounts[i] >= 8 && totalOverlapLuma[i] > 10) {
-      const ratio = clamp(overlapRefLuma[i] / totalOverlapLuma[i], 0.74, 1.35);
+    if (overlapCounts[i] >= 6 && totalOverlapLuma[i] > 10) {
+      const ratio = clamp(overlapRefLuma[i] / totalOverlapLuma[i], 0.68, 1.45);
       gains[i] = ratio;
       if (Math.abs(ratio - 1) > 0.03) exposureAdjusted = true;
     }
@@ -533,11 +729,15 @@ export function stitchEquirectangularPanorama(
 
   report?.({
     stage: 'blending',
-    stageLabelFa: 'ترکیب نرم لبه‌ها و حذف خط درز تصاویر',
+    stageLabelFa: 'ترکیب دوباندی لبه‌ها و حذف درز تصاویر',
     percent: 78,
   });
 
-  // Inverse spherical projection + cosine edge feather blending into equirectangular RGBA
+  // Precompute box-blurred low-pass RGB per included frame for fast 2-band anti-ghost blending
+  const lowBandFrames: Array<Uint8Array | null> = normalizedFrames.map((f, i) =>
+    includedForBlend[i] ? buildBoxBlurredRgb(f.rgba, f.width, f.height, 6) : null
+  );
+
   const outRgba = new Uint8ClampedArray(outW * outH * 4);
   const hitGrid = new Uint8Array(sampleCols * sampleRows);
 
@@ -552,50 +752,67 @@ export function stitchEquirectangularPanorama(
       const yawDeg = ((ex + 0.5) / outW - 0.5) * 360;
       const worldRay = sphericalDirection(yawDeg, pitchDeg);
 
-      let sumR = 0;
-      let sumG = 0;
-      let sumB = 0;
-      let sumW = 0;
+      let lowSumR = 0, lowSumG = 0, lowSumB = 0, lowSumW = 0;
+      let highSumR = 0, highSumG = 0, highSumB = 0, highSumW = 0;
       let minLuma = 255;
       let maxLuma = 0;
       let hitCount = 0;
 
       for (let i = 0; i < n; i++) {
+        if (!includedForBlend[i]) continue;
         const camRay = rotateVec3(globalRt[i], worldRay);
         if (camRay[2] <= 0.02) continue;
-        const fw = frames[i].width;
-        const fh = frames[i].height;
-        const pt = rayToDistortedPixel(camRay, fw, fh, frames[i].hfovDeg, k1, k2);
+        const fw = normalizedFrames[i].width;
+        const fh = normalizedFrames[i].height;
+        const pt = rayToDistortedPixel(camRay, fw, fh, normalizedFrames[i].hfovDeg, k1, k2);
         if (!pt) continue;
 
         const nx = pt.px / fw;
         const ny = pt.py / fh;
         const edgeX = Math.sin(Math.PI * clamp(nx, 0.001, 0.999));
         const edgeY = Math.sin(Math.PI * clamp(ny, 0.001, 0.999));
-        const w = Math.pow(edgeX * edgeY, 1.75) + 1e-4;
+        const edgeProd = edgeX * edgeY;
+        const wLow = Math.pow(edgeProd, 1.35) + 1e-4;
+        const wHigh = Math.pow(edgeProd, 6.0) + 1e-6;
 
-        const [rr, gg, bb] = sampleBilinearRgba(frames[i].rgba, fw, fh, pt.px, pt.py);
+        const [rr, gg, bb] = sampleBilinearRgba(normalizedFrames[i].rgba, fw, fh, pt.px, pt.py);
+        const lowBuf = lowBandFrames[i];
+        const [lr, lg, lb] = lowBuf
+          ? sampleBilinearRgb(lowBuf, fw, fh, pt.px, pt.py)
+          : [rr, gg, bb];
+
         const gain = gains[i];
-        const gr = clamp(rr * gain, 0, 255);
-        const ggc = clamp(gg * gain, 0, 255);
-        const gb = clamp(bb * gain, 0, 255);
+        const rawR = rr * gain;
+        const rawG = gg * gain;
+        const rawB = bb * gain;
+        const lowR = lr * gain;
+        const lowG = lg * gain;
+        const lowB = lb * gain;
 
-        sumR += gr * w;
-        sumG += ggc * w;
-        sumB += gb * w;
-        sumW += w;
+        lowSumR += lowR * wLow;
+        lowSumG += lowG * wLow;
+        lowSumB += lowB * wLow;
+        lowSumW += wLow;
 
-        const lum = 0.299 * gr + 0.587 * ggc + 0.114 * gb;
+        highSumR += (rawR - lowR) * wHigh;
+        highSumG += (rawG - lowG) * wHigh;
+        highSumB += (rawB - lowB) * wHigh;
+        highSumW += wHigh;
+
+        const lum = 0.299 * rawR + 0.587 * rawG + 0.114 * rawB;
         if (lum < minLuma) minLuma = lum;
         if (lum > maxLuma) maxLuma = lum;
         hitCount++;
       }
 
       const outIdx = (ey * outW + ex) * 4;
-      if (sumW > 0) {
-        outRgba[outIdx] = Math.round(sumR / sumW);
-        outRgba[outIdx + 1] = Math.round(sumG / sumW);
-        outRgba[outIdx + 2] = Math.round(sumB / sumW);
+      if (lowSumW > 0) {
+        const finalR = lowSumR / lowSumW + highSumR / highSumW;
+        const finalG = lowSumG / lowSumW + highSumG / highSumW;
+        const finalB = lowSumB / lowSumW + highSumB / highSumW;
+        outRgba[outIdx] = clamp(Math.round(finalR), 0, 255);
+        outRgba[outIdx + 1] = clamp(Math.round(finalG), 0, 255);
+        outRgba[outIdx + 2] = clamp(Math.round(finalB), 0, 255);
         outRgba[outIdx + 3] = 255;
 
         const gridC = Math.min(sampleCols - 1, Math.floor((ex / outW) * sampleCols));
@@ -617,7 +834,7 @@ export function stitchEquirectangularPanorama(
 
   report?.({
     stage: 'coverage',
-    stageLabelFa: 'محاسبه نقشه پوشش کروی و تشخیص درگاه‌ها',
+    stageLabelFa: 'محاسبه نقشه پوشش کروی و کنترل کیفیت نهایی',
     percent: 91,
   });
 
@@ -625,7 +842,7 @@ export function stitchEquirectangularPanorama(
   const semanticCues = extractSceneSemanticCues(outRgba, outW, outH);
   const doorwayCandidatesYaw = semanticCues.doorwayCandidates.map((d) => d.yawDeg);
 
-  const refinedFrames: RefinedFramePose[] = frames.map((f, i) => {
+  const refinedFrames: RefinedFramePose[] = normalizedFrames.map((f, i) => {
     const euler = rotMatrixToEuler(globalR[i]);
     return {
       id: f.id,
@@ -637,9 +854,46 @@ export function stitchEquirectangularPanorama(
   });
 
   const meanReprojectionErrorDeg =
-    totalInliers > 0 ? Number((errorWeightedSum / totalInliers).toFixed(2)) : 0;
+    totalInliers > 0 ? Number((errorWeightedSum / totalInliers).toFixed(2)) : 999;
   const seamErrorScore =
     seamSamples > 0 ? Number((seamDiffSum / seamSamples).toFixed(2)) : 0;
+  const seamConsistencyScore = Math.round(clamp(100 - seamErrorScore * 1.4, 0, 100));
+
+  // Strict non-negotiable quality verification gate (Requirement #6)
+  const qualityIssuesFa: string[] = [];
+  if (alignedFrameRatio < 0.85) {
+    qualityIssuesFa.push(
+      `فقط ${alignedFramesCount} از ${n} تصویر از نظر بصری هم‌تراز شدند؛ هم‌پوشانی تصاویر کافی نیست.`
+    );
+  }
+  if (totalInliers < Math.max(12, n * 3)) {
+    qualityIssuesFa.push('نقاط مشترک بین تصاویر برای دوخت مطمئن ۳۶۰° کافی نبود.');
+  }
+  if (meanReprojectionErrorDeg > 2.6) {
+    qualityIssuesFa.push('خطای هم‌ترازی هندسی بین زوایا بیش از حد مجاز است.');
+  }
+  if (seamSamples > 0 && seamConsistencyScore < 55) {
+    qualityIssuesFa.push('درز نوری یا جابه‌جایی دوربین بین فریم‌ها زیاد است.');
+  }
+  if (!coverage.isComplete360) {
+    qualityIssuesFa.push(
+      `پوشش کروی کامل نیست (${coverage.coveragePercent}٪ پوشش، افق ${coverage.coveredHorizonPct}٪).`
+    );
+  }
+
+  const stitchQualityOk =
+    alignedFrameRatio >= 0.85 &&
+    totalInliers >= Math.max(12, n * 3) &&
+    meanReprojectionErrorDeg <= 2.6 &&
+    (seamSamples === 0 || seamConsistencyScore >= 55);
+
+  coverage.isComplete360 = coverage.isComplete360 && stitchQualityOk;
+
+  const qualityStatus: StitchDiagnostics['qualityStatus'] = coverage.isComplete360
+    ? 'verified'
+    : alignedFrameRatio < 0.6 || coverage.coveragePercent < 55 || totalInliers < 10
+    ? 'invalid'
+    : 'partial';
 
   return {
     equirectRgba: outRgba,
@@ -649,19 +903,24 @@ export function stitchEquirectangularPanorama(
     coverage,
     semanticCues,
     diagnostics: {
-      engine: 'vision360_worker_cv_v2',
+      engine: 'vision360_worker_cv_v3',
       processedAt: new Date().toISOString(),
       durationMs: Math.max(1, Date.now() - startedAt),
       frameCount: n,
       totalKeypoints,
       matchedPairs: totalMatches,
       ransacInliers: totalInliers,
-      meanReprojectionErrorDeg,
+      meanReprojectionErrorDeg: totalInliers > 0 ? meanReprojectionErrorDeg : 0,
       exposureAdjusted,
       lensDistortionK1: k1,
       outputWidth: outW,
       outputHeight: outH,
       seamErrorScore,
+      seamConsistencyScore,
+      alignedFramesCount,
+      alignedFrameRatio: Number(alignedFrameRatio.toFixed(2)),
+      qualityStatus,
+      qualityIssuesFa,
       doorwayCandidatesYaw,
     },
   };

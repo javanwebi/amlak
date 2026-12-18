@@ -216,7 +216,8 @@ export function saveCalibrationProfile(profile: CalibrationProfile): void {
 
 /**
  * Computes calibrated horizontal & vertical FOV for the active camera stream + lens.
- * Adapts radial distortion priors (k1, k2) per lens and persists per-device calibration.
+ * Properly handles both landscape (width >= height) and portrait (height > width) smartphone streams
+ * by mapping the sensor's long-axis FOV to max(width, height) and deriving the short-axis FOV cleanly.
  */
 export function calibrateCameraFov(params: {
   lens?: CameraLensInfo | null;
@@ -231,15 +232,32 @@ export function calibrateCameraFov(params: {
   const lensKind = lens?.kind || 'wide';
   const stored = getStoredCalibrationProfile(deviceId);
 
-  let baseHfov = overrideHfovDeg ?? stored?.hfovDeg ?? lens?.estimatedHfovDeg ?? 68;
+  const safeW = Math.max(1, frameWidth);
+  const safeH = Math.max(1, frameHeight);
+  const isPortrait = safeH > safeW;
+
+  // Sensor nominal long-side FOV (landscape horizontal FOV)
+  const storedLongFov = stored
+    ? Math.max(stored.hfovDeg, stored.vfovDeg)
+    : undefined;
+  let longAxisFov = overrideHfovDeg ?? storedLongFov ?? lens?.estimatedHfovDeg ?? 68;
   if (zoomRatio > 1.05) {
-    const rad = (baseHfov * Math.PI) / 180;
-    baseHfov = (2 * Math.atan(Math.tan(rad / 2) / zoomRatio) * 180) / Math.PI;
+    const rad = (longAxisFov * Math.PI) / 180;
+    longAxisFov = (2 * Math.atan(Math.tan(rad / 2) / zoomRatio) * 180) / Math.PI;
   }
-  const hfovDeg = Math.max(36, Math.min(115, Math.round(baseHfov * 10) / 10));
-  const aspect = frameHeight > 0 && frameWidth > 0 ? frameHeight / frameWidth : 0.75;
-  const vfovRad = 2 * Math.atan(Math.tan((hfovDeg * Math.PI) / 360) * aspect);
-  const vfovDeg = Math.max(28, Math.min(100, Math.round(((vfovRad * 180) / Math.PI) * 10) / 10));
+  longAxisFov = Math.max(36, Math.min(115, Math.round(longAxisFov * 10) / 10));
+
+  let hfovDeg: number;
+  let vfovDeg: number;
+  if (isPortrait) {
+    vfovDeg = longAxisFov;
+    const hfovRad = 2 * Math.atan(Math.tan((vfovDeg * Math.PI) / 360) * (safeW / safeH));
+    hfovDeg = Math.max(28, Math.min(110, Math.round(((hfovRad * 180) / Math.PI) * 10) / 10));
+  } else {
+    hfovDeg = longAxisFov;
+    const vfovRad = 2 * Math.atan(Math.tan((hfovDeg * Math.PI) / 360) * (safeH / safeW));
+    vfovDeg = Math.max(28, Math.min(100, Math.round(((vfovRad * 180) / Math.PI) * 10) / 10));
+  }
 
   const k1 = lensKind === 'ultra_wide' ? -0.11 : lensKind === 'tele' ? -0.02 : -0.055;
   const k2 = lensKind === 'ultra_wide' ? 0.028 : lensKind === 'tele' ? 0.004 : 0.012;

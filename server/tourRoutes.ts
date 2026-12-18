@@ -160,6 +160,7 @@ const VALID_PROPERTY_TYPES: PropertyType[] = [
 ];
 
 const VALID_STITCH_ENGINES = new Set([
+  'vision360_worker_cv_v3',
   'vision360_worker_cv_v2',
   'vision360_worker_cv',
   'sharp_equirectangular_v1',
@@ -320,16 +321,18 @@ export function registerVirtualTourRoutes(app: Express): void {
     const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim() || '';
     const available = Boolean(endpoint);
     res.json({
-      engine: 'spatial_3d',
+      engine: available ? 'spatial_3d' : 'smart_panorama',
       available,
       endpointConfigured: available,
+      pipeline: 'colmap_sfm_plus_3d_gaussian_splatting',
       status: tour?.spatial3d?.status || (available ? 'idle' : 'unavailable'),
       modelUrl: tour?.spatial3d?.modelUrl,
       previewImageUrl: tour?.spatial3d?.previewImageUrl,
       format: tour?.spatial3d?.format,
+      requiresGpuWorker: true,
       note: available
-        ? 'سرویس پردازش سه‌بعدی GPU پیکربندی شده است.'
-        : 'موتور بازسازی سه‌بعدی واقعی (Gaussian Splatting / Mesh) نیازمند سرور GPU مجزا است و در حال حاضر فعال نشده است.',
+        ? 'سرویس پردازش سه‌بعدی GPU (COLMAP + 3D Gaussian Splatting) پیکربندی شده است.'
+        : 'موتور بازسازی سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) نیازمند سرور CUDA/GPU مجزا است و روی Vercel یا مرورگر گوشی اجرا نمی‌شود.',
     });
   });
 

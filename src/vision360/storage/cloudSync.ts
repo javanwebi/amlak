@@ -288,7 +288,7 @@ export async function syncVisionProjectToCloud(params: {
       processingStatus: complete360 ? 'ready' : 'needs_recapture',
       coveragePercent: nd.coverage?.coveragePercent,
       isComplete360: complete360,
-      stitchEngine: 'vision360_worker_cv_v2',
+      stitchEngine: nd.stitchDiagnostics?.engine || 'vision360_worker_cv_v3',
       hotspots: mappedHotspots,
     });
   }

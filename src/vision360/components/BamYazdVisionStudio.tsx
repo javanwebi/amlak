@@ -64,7 +64,11 @@ import {
   exportVisionZipBundle,
   importVisionZipBundle,
 } from '../storage/zipArchive';
-import { type Spatial3DStatusResponse, fetchSpatial3DStatus } from '../spatial3d/spatial3dService';
+import {
+  SPATIAL_3D_PIPELINE_ARCHITECTURE,
+  type Spatial3DStatusResponse,
+  fetchSpatial3DStatus,
+} from '../spatial3d/spatial3dService';
 import { type RunningStitchJob, runPanoramaStitchJob } from '../workers/stitchClient';
 import { PrivacyRedactorModal } from './PrivacyRedactorModal';
 import { type NodePostCaptureAction, VisionCameraStudio } from './VisionCameraStudio';
@@ -550,14 +554,21 @@ export function BamYazdVisionStudio({
           }
         }
 
-        const isVerifiedComplete = result.coverage.isComplete360;
+        const qualityStatus = result.diagnostics.qualityStatus;
+        const isVerifiedComplete = result.coverage.isComplete360 && qualityStatus !== 'invalid' && qualityStatus !== 'partial';
+        const nextNodeStatus = isVerifiedComplete
+          ? ('ready_360' as const)
+          : qualityStatus === 'invalid'
+          ? ('needs_recapture' as const)
+          : ('ready_partial' as const);
+
         const nextSpaces: VisionSpace[] = project.spaces.map((sp) => {
           if (sp.id !== spaceId) return sp;
           const nextNodes = sp.nodes.map((nd) =>
             nd.id === nodeId
               ? {
                   ...nd,
-                  status: isVerifiedComplete ? ('ready_360' as const) : ('ready_partial' as const),
+                  status: nextNodeStatus,
                   directions: directionsSnapshot || nd.directions,
                   panoramaBlobKey: panoKey,
                   lowResPanoramaBlobKey: lowResKey,
@@ -570,7 +581,7 @@ export function BamYazdVisionStudio({
               : nd
           );
 
-          // Strict gating: NEVER mark a space confirmed if the stitch is incomplete!
+          // Strict gating: NEVER mark a space confirmed if the stitch is invalid or incomplete!
           const spaceHasComplete = nextNodes.some((n) => isNodeCompleteAndVerified(n));
           const shouldConfirmSpace =
             spaceHasComplete &&
@@ -595,11 +606,14 @@ export function BamYazdVisionStudio({
           true
         );
 
+        const topIssue = result.diagnostics.qualityIssuesFa?.[0];
         setNotice({
-          type: isVerifiedComplete ? 'success' : 'info',
+          type: isVerifiedComplete ? 'success' : qualityStatus === 'invalid' ? 'error' : 'info',
           text: isVerifiedComplete
-            ? `«${targetSpace.name}» با پوشش ۳۶۰° کامل (${toPersianDigits(result.coverage.coveragePercent)}٪) دوخته و آماده شد.`
-            : `«${targetSpace.name}» با پوشش ${toPersianDigits(result.coverage.coveragePercent)}٪ ذخیره شد اما هنوز کامل نیست؛ لطفاً زوایای خالی را تکمیل کنید.`,
+            ? `«${targetSpace.name}» با پوشش ۳۶۰° کامل (${toPersianDigits(result.coverage.coveragePercent)}٪) دوخته و تأیید شد.`
+            : qualityStatus === 'invalid'
+            ? `خروجی «${targetSpace.name}» به دلیل هم‌پوشانی ناکافی تأیید نشد: ${topIssue || 'لطفاً دوباره اسکن کنید.'}`
+            : `«${targetSpace.name}» با پوشش ${toPersianDigits(result.coverage.coveragePercent)}٪ ذخیره شد اما هنوز کامل نیست؛ ${topIssue || 'لطفاً زوایای خالی را تکمیل کنید.'}`,
         });
 
         if (postAction === 'continue_same_space') {
@@ -1070,10 +1084,10 @@ export function BamYazdVisionStudio({
               </h4>
               <p className="text-xs text-[#C4C4CE] leading-6">
                 {!hasAnyReadyNodes
-                  ? 'در جای خود بایستید و به آرامی یک دور کامل بچرخید (جلو، راست، پشت، چپ، سقف و کف).'
+                  ? 'در مرکز فضا بایستید و دوربین را به آرامی به سمت دایره‌های طلایی (دور تا دور، بالا، پایین، سقف و کف) بچرخانید تا خودکار ثبت شوند.'
                   : `${toPersianDigits(readiness.totalComplete360Nodes)} از ${toPersianDigits(
                       existingSpaces.length
-                    )} فضا با پوشش ۳۶۰° کامل آماده است.`}
+                    )} فضا با پوشش ۳۶۰° کامل و تأییدشده آماده است.`}
               </p>
             </div>
           </div>
@@ -1261,7 +1275,11 @@ export function BamYazdVisionStudio({
                               </span>
                               {complete360 ? (
                                 <span className="px-2 py-0.5 rounded bg-[#1F3A2B] text-[#4ADE80] text-[10px] font-bold shrink-0">
-                                  ۳۶۰° کامل
+                                  ۳۶۰° تأییدشده
+                                </span>
+                              ) : nd.stitchDiagnostics?.qualityStatus === 'invalid' || nd.status === 'needs_recapture' ? (
+                                <span className="px-2 py-0.5 rounded bg-[#9E2A2B]/40 text-[#FCA5A5] text-[10px] font-bold shrink-0">
+                                  نامعتبر — اسکن مجدد
                                 </span>
                               ) : cov ? (
                                 <span className="px-2 py-0.5 rounded bg-[#2C2414] text-[#ECB122] text-[10px] font-bold shrink-0">
@@ -1272,21 +1290,25 @@ export function BamYazdVisionStudio({
                             <div className="text-[11px] text-[#B8B8C2] mt-1">
                               {cov
                                 ? complete360
-                                  ? `پوشش کامل (${toPersianDigits(cov.coveragePercent)}٪)`
-                                  : `پوشش ${toPersianDigits(cov.coveragePercent)}٪ · نیاز به تکمیل زاویه`
+                                  ? `پوشش کامل (${toPersianDigits(cov.coveragePercent)}٪) · هم‌ترازی ${toPersianDigits(
+                                      nd.stitchDiagnostics?.alignedFramesCount ?? nd.stitchDiagnostics?.frameCount ?? 0
+                                    )} فریم`
+                                  : `پوشش ${toPersianDigits(cov.coveragePercent)}٪ · ${
+                                      nd.stitchDiagnostics?.qualityIssuesFa?.[0] || 'نیاز به تکمیل زاویه'
+                                    }`
                                 : `${toPersianDigits(fCount)} تصویر ثبت‌شده`}
                             </div>
                           </div>
                         </div>
 
-                        {cov && !cov.isComplete360 && cov.missingSectors.length > 0 && (
+                        {!complete360 && cov && (cov.missingSectors.length > 0 || (nd.stitchDiagnostics?.qualityIssuesFa?.length ?? 0) > 0) && (
                           <div className="rounded-lg bg-[#1B1B1F] border border-[#ECB122]/35 p-2 text-[11px] flex items-center justify-between gap-2">
                             <span className="text-[#ECB122] truncate">
-                              جاافتاده:{' '}
-                              {cov.missingSectors
-                                .slice(0, 2)
-                                .map((m) => m.labelFa)
-                                .join('، ')}
+                              {nd.stitchDiagnostics?.qualityIssuesFa?.[0] ||
+                                `جاافتاده: ${cov.missingSectors
+                                  .slice(0, 2)
+                                  .map((m) => m.labelFa)
+                                  .join('، ')}`}
                             </span>
                             <button
                               type="button"
@@ -1530,7 +1552,7 @@ export function BamYazdVisionStudio({
                 <div className="rounded-xl bg-[#141416] border border-white/10 p-3 space-y-1.5">
                   <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
                     <Box className="w-4 h-4" />
-                    <span>موتور بازسازی سه‌بعدی (Spatial 3D)</span>
+                    <span>معماری سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting)</span>
                   </div>
                   <div className="text-[#C4C4CE] leading-6 text-[11px]">
                     {spatialStatus
@@ -1538,6 +1560,9 @@ export function BamYazdVisionStudio({
                         ? 'سرور GPU بازسازی سه‌بعدی متصل است.'
                         : spatialStatus.message
                       : 'در حال بررسی وضعیت موتور سه‌بعدی...'}
+                  </div>
+                  <div className="text-[10px] text-[#9A9AA8] leading-5 pt-1 border-t border-white/10">
+                    {SPATIAL_3D_PIPELINE_ARCHITECTURE.limitations.vercelServerlessFa}
                   </div>
                 </div>
               </div>

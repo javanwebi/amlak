@@ -259,7 +259,7 @@ export interface CoverageReport {
 }
 
 export interface StitchDiagnostics {
-  engine: 'vision360_worker_cv_v1' | 'vision360_worker_cv_v2';
+  engine: 'vision360_worker_cv_v1' | 'vision360_worker_cv_v2' | 'vision360_worker_cv_v3';
   processedAt: string;
   durationMs: number;
   frameCount: number;
@@ -272,6 +272,11 @@ export interface StitchDiagnostics {
   outputWidth: number;
   outputHeight: number;
   seamErrorScore: number;
+  seamConsistencyScore?: number;
+  alignedFramesCount?: number;
+  alignedFrameRatio?: number;
+  qualityStatus?: 'verified' | 'partial' | 'invalid';
+  qualityIssuesFa?: string[];
   doorwayCandidatesYaw: number[];
 }
 
