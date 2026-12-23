@@ -28,7 +28,7 @@ import {
   generateTargetSlots,
   w3cOrientationToCameraPose,
 } from '../cv/captureMath';
-import { analyzeFrameQuality, extractFeaturesFromRgba, matchFeatureSets } from '../cv/featureVision';
+import { analyzeFrameQuality, extractFeaturesFromRgba } from '../cv/featureVision';
 import { createDefaultDirectionsMap, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { getMobileRuntimeProfile, pickSupportedTransitionMimeType } from '../mobilePerfManager';
 import { visionDb } from '../storage/indexedDbStore';
@@ -133,7 +133,7 @@ export function SmartWalkCameraStudio({
     focusDirections?.[0] || 'front'
   );
   const [liveHintFa, setLiveHintFa] = useState(
-    'روی «شروع تصویربرداری» بزنید و آرام در جای خود بچرخید.'
+    'شروع را بزنید و آرام در اتاق حرکت کنید؛ دوربین را نرم به چپ، راست، بالا و پایین بچرخانید. لازم نیست سر جای خود ثابت بمانید.'
   );
   const [liveIssueType, setLiveIssueType] = useState<'ok' | 'warn'>('ok');
   const [flashTick, setFlashTick] = useState(false);
@@ -384,7 +384,7 @@ export function SmartWalkCameraStudio({
       if (!opts.forceManual) {
         if (metrics.sharpnessScore < 20) {
           setLiveIssueType('warn');
-          setLiveHintFa('تصویر کمی تار است — یک لحظه دست را ثابت نگه دارید.');
+          setLiveHintFa('حرکت کمی تند است؛ نرم‌تر حرکت کنید تا فریم واضح بعدی خودکار ثبت شود.');
           return;
         }
         if (metrics.overexposedRatio > 0.45 || metrics.underexposedRatio > 0.5) {
@@ -398,25 +398,8 @@ export function SmartWalkCameraStudio({
           return;
         }
 
-        // Detect unintended walking translation drift while standing in one spot
-        if (prevFeaturesRef.current && pose.angVel < 8 && sensorActive) {
-          const curFeat = extractFeaturesFromRgba(rgba, sW, sH, 110, 80);
-          const matches = matchFeatureSets(prevFeaturesRef.current, curFeat, 68, 0.85);
-          if (matches.length >= 8) {
-            const shifts = matches.map((m) => {
-              const a = prevFeaturesRef.current!.keypoints[m.idxA];
-              const b = curFeat.keypoints[m.idxB];
-              return Math.hypot((b.x - a.x) / sW, (b.y - a.y) / sH);
-            });
-            shifts.sort((x, y) => x - y);
-            const med = shifts[Math.floor(shifts.length / 2)];
-            if (med > 0.24) {
-              setLiveIssueType('warn');
-              setLiveHintFa('در همان نقطه ثابت بایستید و فقط بچرخید (راه نروید).');
-              return;
-            }
-          }
-        }
+        // Walking translation is intentional: owners may move through the room while scanning.
+        // Sharpness and perceptual duplicate checks still reject unusable or redundant frames.
 
         // Enforce sufficient angular/overlap spacing inside the same sector
         const currentCount = framesRef.current.filter(
@@ -428,20 +411,8 @@ export function SmartWalkCameraStudio({
           return;
         }
 
-        const tooClose = framesRef.current.some(
-          (f) =>
-            angularDistanceSphericalDeg(
-              f.sensorYawDeg,
-              f.sensorPitchDeg,
-              sensorActive ? pose.yaw : meta.targetYawDeg,
-              sensorActive ? pose.pitch : meta.targetPitchDeg
-            ) < Math.max(18, calibration.hfovDeg * 0.34)
-        );
-        if (tooClose && sensorActive) {
-          setLiveIssueType('ok');
-          setLiveHintFa('آرام‌تر به سمت بخش سفید بچرخید.');
-          return;
-        }
+        // While walking, the viewpoint can change even when yaw/pitch stay nearly constant.
+        // Perceptual duplicate detection above is a safer redundancy guard.
       }
 
       // Encode high-quality JPEG/WebP frame
@@ -517,7 +488,7 @@ export function SmartWalkCameraStudio({
     ]
   );
 
-  // Automatic real-time video frame extraction loop (~2.4 fps) during fixed-spot scan
+  // Automatic real-time video frame extraction loop (~2.2 fps) while the owner slowly walks and scans the room
   useEffect(() => {
     if (!scanning || phase !== 'sector_scan' || cameraState !== 'ready') return;
     const id = window.setInterval(() => {
@@ -670,7 +641,7 @@ export function SmartWalkCameraStudio({
           <div className="text-[11px] text-[#C4C4CE] tabular-nums">
             {phase === 'walk_clip'
               ? `در حال ضبط حرکت (${walkElapsedSec} از ${perfProfile.maxTransitionDurationSec} ثانیه)`
-              : `${completedSectorsCount} از ۶ جهت تکمیل · ${frames.length} فریم`}
+              : `${completedSectorsCount} از ۶ جهت پوشش داده شد · ${frames.length} فریم`}
           </div>
         </div>
 
@@ -723,7 +694,7 @@ export function SmartWalkCameraStudio({
           <div className="pointer-events-none absolute inset-0 border-4 border-[#4ADE80]/80 transition-opacity" />
         )}
 
-        {/* Center Level Horizon Guide during fixed-spot scan */}
+        {/* Center level guide while walking and scanning */}
         {cameraState === 'ready' && phase === 'sector_scan' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div
