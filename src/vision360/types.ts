@@ -15,7 +15,8 @@ export type VisionSpacePreset =
   | 'site_overview'
   | 'courtyard'
   | 'shop_floor'
-  | 'office_room';
+  | 'office_room'
+  | 'other_space';
 
 export interface SpacePresetDefinition {
   preset: VisionSpacePreset;
@@ -40,6 +41,7 @@ export const VISION_SPACE_PRESETS: readonly SpacePresetDefinition[] = [
   { preset: 'courtyard', labelFa: 'حیاط / باغچه', defaultTargetSlots: 18 },
   { preset: 'shop_floor', labelFa: 'فضای اصلی مغازه', defaultTargetSlots: 18 },
   { preset: 'office_room', labelFa: 'اتاق اداری / مدیریت', defaultTargetSlots: 18 },
+  { preset: 'other_space', labelFa: 'فضای دیگر', defaultTargetSlots: 18 },
 ] as const;
 
 export const SPACE_PRESET_LABELS: Record<VisionSpacePreset, string> = {
@@ -58,6 +60,7 @@ export const SPACE_PRESET_LABELS: Record<VisionSpacePreset, string> = {
   courtyard: 'حیاط / باغچه',
   shop_floor: 'فضای اصلی مغازه',
   office_room: 'اتاق کار',
+  other_space: 'فضای دیگر',
 };
 
 export type CaptureDirection = 'front' | 'right' | 'back' | 'left' | 'ceiling' | 'floor';

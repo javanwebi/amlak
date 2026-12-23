@@ -33,7 +33,7 @@ import { createDefaultDirectionsMap, findNearestDirectionForPose } from '../cv/n
 import { getMobileRuntimeProfile, pickSupportedTransitionMimeType } from '../mobilePerfManager';
 import { visionDb } from '../storage/indexedDbStore';
 
-export type SmartWalkCaptureFinishMode = 'stitch_only' | 'stitch_and_walk_next';
+export type SmartWalkCaptureFinishMode = 'stitch_only' | 'stitch_and_walk_next' | 'finish_tour';
 
 export interface SmartWalkCameraStudioProps {
   projectId: string;
@@ -118,6 +118,7 @@ export function SmartWalkCameraStudio({
   const walkMotionSeenRef = useRef(false);
   const walkStillSinceRef = useRef<number | null>(null);
   const walkPreviousLumaRef = useRef<Uint8Array | null>(null);
+  const walkFinishModeRef = useRef<SmartWalkCaptureFinishMode>('stitch_and_walk_next');
 
   const [phase, setPhase] = useState<'sector_scan' | 'walk_clip'>('sector_scan');
   const [cameraState, setCameraState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -580,6 +581,7 @@ export function SmartWalkCameraStudio({
     walkMotionSeenRef.current = false;
     walkStillSinceRef.current = null;
     walkPreviousLumaRef.current = null;
+    walkFinishModeRef.current = 'stitch_and_walk_next';
     forwardYawRef.current = poseRef.current.yaw;
     setWalkElapsedSec(0);
 
@@ -604,7 +606,7 @@ export function SmartWalkCameraStudio({
           frames: framesRef.current,
           directions: buildDirectionsSnapshot(),
           calibration,
-          mode: 'stitch_and_walk_next',
+          mode: walkFinishModeRef.current,
           transitionVideoBlob: blob,
           transitionDurationSec: durSec,
           forwardYawDeg: forwardYawRef.current,
@@ -640,6 +642,22 @@ export function SmartWalkCameraStudio({
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
+  };
+
+  const handleFinishWholeHomeTour = () => {
+    walkFinishModeRef.current = 'finish_tour';
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+      return;
+    }
+    onCompleteSpot({
+      nodeId: node.id,
+      frames: framesRef.current,
+      directions: buildDirectionsSnapshot(),
+      calibration,
+      mode: 'finish_tour',
+      forwardYawDeg: poseRef.current.yaw,
+    });
   };
 
   // Detect arrival without asking the owner to press a stop button: wait for visible movement,
@@ -944,6 +962,11 @@ export function SmartWalkCameraStudio({
               <div className="flex-1 text-center text-xs text-[#BBF7D0] leading-5">
                 آرام حرکت کنید؛ پس از مکث در فضای بعدی، ثبت خودکار ادامه پیدا می‌کند.
               </div>
+            )}
+            {automaticWholeHome && (
+              <button type="button" onClick={handleFinishWholeHomeTour} className="min-h-[52px] px-3 rounded-xl bg-[#ECB122] text-[#141416] text-xs font-extrabold">
+                پایان تور
+              </button>
             )}
             <button
               type="button"
