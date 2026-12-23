@@ -119,6 +119,7 @@ export function BamYazdVisionStudio({
   const perfProfile = useMemo(() => getMobileRuntimeProfile(), []);
   const thumbRegistryRef = useRef<ObjectUrlRegistry>(new ObjectUrlRegistry());
   const stitchJobRef = useRef<RunningStitchJob | null>(null);
+  const cloudSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const pendingWalkEdgeRef = useRef<{
     sourceSpaceId: string;
     sourceNodeId: string;
@@ -584,14 +585,57 @@ export function BamYazdVisionStudio({
           ...updated,
           hotspots: confirmVerifiedSpaceLinks(updated),
         };
-        await persistProject(updated);
+        const savedProject = await persistProject(updated);
 
         setNotice({
           type: result.coverage.isComplete360 ? 'success' : 'info',
           text: result.coverage.isComplete360
-            ? `نمای ۳۶۰° «${space.name}» با موفقیت ساخته شد.`
+            ? `نمای ۳۶۰° «${space.name}» ساخته شد؛ در حال ذخیره امن تور...`
             : `نمای «${space.name}» ساخته شد (${toPersianDigits(result.coverage.coveragePercent)}٪). بخش‌های ناقص را از کارت فضا تکمیل کنید.`,
         });
+
+        // Keep every completed room recoverable in the cloud without blocking the guided walk.
+        // Uploads are serialized and always sync the newest local snapshot to avoid stale overwrites.
+        if (result.coverage.isComplete360 && isAuthenticated) {
+          cloudSyncQueueRef.current = cloudSyncQueueRef.current
+            .catch(() => undefined)
+            .then(async () => {
+              setSyncingCloud(true);
+              try {
+                const latestProject = (await visionDb.getProject(savedProject.id)) || savedProject;
+                const cloudResult = await syncVisionProjectToCloud({
+                  project: latestProject,
+                  targetPropertyId: latestProject.propertyDraftKey || `draft-${latestProject.id}`,
+                  publishIfValid: false,
+                });
+                const nextMeta = {
+                  tourId: cloudResult.tour.propertyId,
+                  syncedAt: new Date().toISOString(),
+                  published: cloudResult.publishedOnServer,
+                };
+                const cloudSavedProject = await persistProject({
+                  ...latestProject,
+                  cloudSyncedTourId: nextMeta.tourId,
+                  cloudLastSyncedAt: nextMeta.syncedAt,
+                });
+                setCloudMeta(nextMeta);
+                emitSummary(cloudSavedProject, tourEnabled, nextMeta);
+                setNotice({
+                  type: 'success',
+                  text: `«${space.name}» ذخیره شد و نسخه پشتیبان تور در سرور به‌روزرسانی شد.`,
+                });
+              } catch (cloudError) {
+                setNotice({
+                  type: 'info',
+                  text: cloudError instanceof Error
+                    ? `تصاویر روی همین دستگاه امن ذخیره شدند؛ همگام‌سازی ابری بعداً قابل تکرار است: ${cloudError.message}`
+                    : 'تصاویر روی همین دستگاه ذخیره شدند؛ همگام‌سازی ابری بعداً قابل تکرار است.',
+                });
+              } finally {
+                setSyncingCloud(false);
+              }
+            });
+        }
       } catch (err) {
         setNotice({
           type: 'error',
@@ -602,7 +646,7 @@ export function BamYazdVisionStudio({
         setStitchProgress(null);
       }
     },
-    [perfProfile, persistProject]
+    [emitSummary, isAuthenticated, perfProfile, persistProject, tourEnabled]
   );
 
   const handleCompleteSpot = useCallback(
@@ -649,16 +693,33 @@ export function BamYazdVisionStudio({
 
       await runStitchForNode(savedProj, spaceId, nodeId, pendingEdge || undefined);
 
-      // If user chose Walk-to-Next-Spot, prepare transition clip and open next camera immediately
+      if (params.mode === 'finish_tour') {
+        setNotice({ type: 'success', text: 'تور کل خانه ذخیره شد؛ حالا می‌توانید نام فضاها و درگاه‌های ورود را بررسی کنید.' });
+        return;
+      }
+
+      // Continue through every discovered space; append generic spaces when the initial plan is exhausted.
       if (params.mode === 'stitch_and_walk_next' && sourceSpace) {
         const nextSpace = existingSpaces.find(
           (s) => s.id !== spaceId && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
         );
-        const targetSpaceId = nextSpace?.id || spaceId;
-        let targetNodeId = nextSpace?.nodes[0]?.id;
-
         let workingProj = await visionDb.getProject(savedProj.id);
         if (!workingProj) workingProj = savedProj;
+        let targetSpace = nextSpace;
+        if (!targetSpace) {
+          const nextRoomNumber = workingProj.spaces.filter((sp) => sp.id.startsWith('auto_room_')).length + 1;
+          targetSpace = createSpaceWithDefaultNode({
+            id: `auto_room_${Date.now().toString(36)}`,
+            projectId: workingProj.id,
+            preset: 'other_space',
+            name: `فضای ${toPersianDigits(nextRoomNumber)}`,
+            orderIndex: workingProj.spaces.length,
+            existsInProperty: true,
+          });
+          workingProj = await persistProject({ ...workingProj, spaces: [...workingProj.spaces, targetSpace] });
+        }
+        const targetSpaceId = targetSpace.id;
+        let targetNodeId = targetSpace.nodes[0]?.id;
 
         if (!targetNodeId) {
           const newNode = createDefaultCaptureNode({
@@ -929,7 +990,7 @@ export function BamYazdVisionStudio({
           </div>
           <p className="text-xs text-[#666B75] mt-0.5 leading-relaxed">
             {tourEnabled
-              ? 'تور فعال است؛ تا تأیید ورودی و فضای اصلی، مرحله ۴ قفل می‌ماند.'
+              ? 'از نمای بیرونی درب شروع کنید؛ اسکن ۳۶۰ هر فضا و ثبت مسیر بین فضاها به‌صورت خودکار انجام می‌شود.'
               : 'اختیاری — می‌توانید فقط با عکس‌های معمولی آگهی را ثبت کنید.'}
           </p>
         </div>
@@ -1077,16 +1138,39 @@ export function BamYazdVisionStudio({
                 type="button"
                 disabled={Boolean(stitchingNodeId)}
                 data-testid="smart-walk-primary-cta"
-                onClick={() =>
-                  handleOpenCamera(nextActionTarget.space, nextActionTarget.node)
-                }
+                onClick={async () => {
+                  const requiredStartIds = new Set(['front_door', 'entrance_hall', 'living_room']);
+                  const hasNonCoreCapture = project.spaces.some(
+                    (sp) => !requiredStartIds.has(sp.id) && sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                  );
+                  if (!hasNonCoreCapture) {
+                    const prepared = await persistProject({
+                      ...project,
+                      spaces: project.spaces.map((sp) =>
+                        requiredStartIds.has(sp.id) ||
+                        !new Set(['kitchen', 'bedroom_1', 'bathroom_1']).has(sp.id) ||
+                        sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                          ? sp
+                          : { ...sp, existsInProperty: false, confirmed: false }
+                      ),
+                    });
+                    const firstSpace = prepared.spaces.find(
+                      (sp) => requiredStartIds.has(sp.id) && !sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                    );
+                    const firstNode = firstSpace?.nodes[0];
+                    if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
+                    else handleOpenCamera(nextActionTarget.space, nextActionTarget.node);
+                  } else {
+                    handleOpenCamera(nextActionTarget.space, nextActionTarget.node);
+                  }
+                }}
                 className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] disabled:opacity-50 text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <Camera className="w-5 h-5" />
                 <span>
                   {nextActionTarget.isEntrance
-                    ? 'شروع تصویربرداری ورودی'
-                    : `ادامه اسکن: ${nextActionTarget.space.name}`}
+                    ? 'شروع تور از درب ورودی'
+                    : `ادامه خودکار مسیر: ${nextActionTarget.space.name}`}
                 </span>
               </button>
             ) : (
@@ -1433,6 +1517,7 @@ export function BamYazdVisionStudio({
           requiresIosPermission={capabilities.requiresIosSensorPermission}
           focusDirections={cameraTarget.focusDirections}
           nextDestinationLabel={cameraTarget.nextDestinationLabel}
+          guidedWholeHome
           onCompleteSpot={handleCompleteSpot}
           onClose={() => {
             pendingWalkEdgeRef.current = null;
