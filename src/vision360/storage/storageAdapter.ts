@@ -21,4 +21,5 @@ export interface VisionStorageAdapter {
   deleteSpaceAssets(projectId: string, spaceId: string): Promise<void>;
   saveBlobAsset(record: BlobAssetRecord): Promise<void>;
   getBlobAsset(key: string): Promise<BlobAssetRecord | null>;
+  deleteBlobAsset(key: string): Promise<void>;
 }
