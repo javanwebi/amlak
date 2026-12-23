@@ -100,6 +100,7 @@ export function VirtualTourViewerModal({
 
   // Non-WebGL panoramic drag offset state (used ONLY if device lacks WebGL)
   const [fallbackOffsetPct, setFallbackOffsetPct] = useState(50);
+  const [failedPanorama, setFailedPanorama] = useState<{ sceneId: string; url: string; exhausted: boolean } | null>(null);
   const dragStartRef = useRef<{ x: number; startPct: number } | null>(null);
 
   // Lock body scroll while full-screen viewer is active
@@ -177,6 +178,12 @@ export function VirtualTourViewerModal({
       tour.scenes[0]
     );
   }, [tour, currentSceneId]);
+
+  const primaryPanoramaUrl = currentScene?.panoramaUrl || currentScene?.previewUrl || '';
+  const failedCurrentPanorama = failedPanorama?.sceneId === currentScene?.id && failedPanorama?.url === primaryPanoramaUrl;
+  const alternativePanoramaUrl = currentScene?.previewUrl !== primaryPanoramaUrl ? currentScene?.previewUrl || '' : '';
+  const fallbackImageUrl = failedCurrentPanorama ? alternativePanoramaUrl : primaryPanoramaUrl;
+  const missingPanorama = !fallbackImageUrl || Boolean(failedCurrentPanorama && failedPanorama?.exhausted);
 
   const connectedDestinations = useMemo(() => {
     if (!tour || !currentScene) return [];
@@ -449,6 +456,8 @@ export function VirtualTourViewerModal({
           if (!disposed) {
             window.clearTimeout(clearLoadingTimer);
             setSceneLoading(false);
+            // Legacy or missing multires tiles can still have a valid equirectangular preview.
+            setWebglSupported(false);
           }
         });
       })
@@ -620,19 +629,37 @@ export function VirtualTourViewerModal({
               dragStartRef.current = null;
             }}
           >
-            {currentScene && (
-              <img
-                src={currentScene.panoramaUrl || currentScene.previewUrl}
-                alt={currentScene.title}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                className="w-full h-full object-cover transition-opacity duration-300"
-                style={{ objectPosition: `${fallbackOffsetPct}% 50%` }}
-              />
+            {currentScene && !missingPanorama ? (
+              <>
+                <img
+                  key={`${currentScene.id}:${fallbackImageUrl}`}
+                  src={fallbackImageUrl}
+                  alt={currentScene.title}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  onError={() => {
+                    setFailedPanorama({
+                      sceneId: currentScene.id,
+                      url: primaryPanoramaUrl,
+                      exhausted: fallbackImageUrl === alternativePanoramaUrl || !alternativePanoramaUrl,
+                    });
+                    setSceneLoading(false);
+                  }}
+                  className="w-full h-full object-cover transition-opacity duration-300"
+                  style={{ objectPosition: `${fallbackOffsetPct}% 50%` }}
+                />
+                <div className="absolute top-20 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#F7F2E9]/95 border border-[#ECB122]/60 text-[11px] font-bold text-[#55534E] shadow-sm">
+                  حالت سازگار — برای حرکت تصویر را بکشید
+                </div>
+              </>
+            ) : (
+              <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-center cursor-default">
+                <Info className="w-10 h-10 text-[#A87314]" />
+                <h2 className="text-base font-extrabold text-[#2C2118]">تصویر ۳۶۰ درجه این فضا در دسترس نیست</h2>
+                <p className="max-w-sm text-sm text-[#55534E]">فایل اصلی یا پیش‌نمایش پانوراما بارگذاری نشد. می‌توانید فضای دیگری را انتخاب کنید یا به صفحه ملک برگردید.</p>
+                <button type="button" onClick={onClose} className="h-11 px-6 rounded-full bg-[#ECB122] text-[#2C2118] font-extrabold text-sm">بازگشت به صفحه ملک</button>
+              </div>
             )}
-            <div className="absolute top-20 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#F7F2E9]/95 border border-[#ECB122]/60 text-[11px] font-bold text-[#55534E] shadow-sm">
-              حالت سازگار (بدون WebGL) — برای چرخش تصویر را بکشید
-            </div>
           </div>
         )}
 
