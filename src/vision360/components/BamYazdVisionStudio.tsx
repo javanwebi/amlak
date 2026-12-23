@@ -1095,8 +1095,11 @@ export function BamYazdVisionStudio({
                 disabled={Boolean(stitchingNodeId)}
                 data-testid="smart-walk-primary-cta"
                 onClick={async () => {
-                  if (readyNodes.length === 0) {
-                    const requiredStartIds = new Set(['front_door', 'entrance_hall', 'living_room']);
+                  const requiredStartIds = new Set(['front_door', 'entrance_hall', 'living_room']);
+                  const hasNonCoreCapture = project.spaces.some(
+                    (sp) => !requiredStartIds.has(sp.id) && sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                  );
+                  if (!hasNonCoreCapture) {
                     const prepared = await persistProject({
                       ...project,
                       spaces: project.spaces.map((sp) =>
@@ -1105,9 +1108,12 @@ export function BamYazdVisionStudio({
                           : { ...sp, existsInProperty: false, confirmed: false }
                       ),
                     });
-                    const firstSpace = prepared.spaces.find((sp) => sp.id === nextActionTarget.space.id);
+                    const firstSpace = prepared.spaces.find(
+                      (sp) => requiredStartIds.has(sp.id) && !sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                    );
                     const firstNode = firstSpace?.nodes[0];
                     if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
+                    else handleOpenCamera(nextActionTarget.space, nextActionTarget.node);
                   } else {
                     handleOpenCamera(nextActionTarget.space, nextActionTarget.node);
                   }
