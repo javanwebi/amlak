@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -68,7 +68,11 @@ import {
   type SmartWalkCaptureFinishMode,
   SmartWalkCameraStudio,
 } from './SmartWalkCameraStudio';
-import { ContinuousWalkthroughStudio } from './ContinuousWalkthroughStudio';
+const ContinuousWalkthroughStudio = lazy(() =>
+  import('./ContinuousWalkthroughStudio').then((module) => ({
+    default: module.ContinuousWalkthroughStudio,
+  }))
+);
 import { RoomPresetIcon, VisionTourViewer } from './VisionTourViewer';
 
 export interface VisionStudioSummary {
@@ -1539,25 +1543,35 @@ export function BamYazdVisionStudio({
 
       {/* Fullscreen continuous video capture and automatic keyframe extraction */}
       {continuousWalkOpen && project && (
-        <ContinuousWalkthroughStudio
-          propertyId={project.propertyDraftKey || propertyDraftKey}
-          projectTitle={project.title || propertyTitle || 'تور مجازی ملک'}
-          spaces={project.spaces.filter((sp) => sp.existsInProperty)}
-          onClose={() => setContinuousWalkOpen(false)}
-          onJobQueued={(jobId) => {
-            void jobId;
-            setNotice({
-              type: 'success',
-              text: 'اسکن دریافت شد و برای پردازش سه‌بعدی در صف قرار گرفت.',
-            });
-          }}
-          onSwitchToPanoramaFallback={() => {
-            setContinuousWalkOpen(false);
-            const firstSpace = project.spaces.find((sp) => sp.existsInProperty);
-            const firstNode = firstSpace?.nodes[0];
-            if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[9990] bg-[#141416] text-white flex items-center justify-center">
+              <div className="rounded-2xl border border-[#ECB122]/30 bg-[#1C1C21] px-6 py-5 text-sm font-bold">
+                در حال آماده‌سازی دوربین و اسکن هوشمند...
+              </div>
+            </div>
+          }
+        >
+          <ContinuousWalkthroughStudio
+            propertyId={project.propertyDraftKey || propertyDraftKey}
+            projectTitle={project.title || propertyTitle || 'تور مجازی ملک'}
+            spaces={project.spaces.filter((sp) => sp.existsInProperty)}
+            onClose={() => setContinuousWalkOpen(false)}
+            onJobQueued={(jobId) => {
+              void jobId;
+              setNotice({
+                type: 'success',
+                text: 'اسکن دریافت شد و برای پردازش سه‌بعدی در صف قرار گرفت.',
+              });
+            }}
+            onSwitchToPanoramaFallback={() => {
+              setContinuousWalkOpen(false);
+              const firstSpace = project.spaces.find((sp) => sp.existsInProperty);
+              const firstNode = firstSpace?.nodes[0];
+              if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
