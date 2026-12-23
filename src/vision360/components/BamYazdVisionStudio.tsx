@@ -649,33 +649,16 @@ export function BamYazdVisionStudio({
 
       await runStitchForNode(savedProj, spaceId, nodeId, pendingEdge || undefined);
 
-      if (params.mode === 'finish_tour') {
-        setNotice({ type: 'success', text: 'تور کل خانه ذخیره شد؛ حالا می‌توانید نام فضاها و درگاه‌های ورود را بررسی کنید.' });
-        return;
-      }
-
-      // Continue through every discovered space; append generic spaces when the initial plan is exhausted.
+      // If user chose Walk-to-Next-Spot, prepare transition clip and open next camera immediately
       if (params.mode === 'stitch_and_walk_next' && sourceSpace) {
         const nextSpace = existingSpaces.find(
           (s) => s.id !== spaceId && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
         );
+        const targetSpaceId = nextSpace?.id || spaceId;
+        let targetNodeId = nextSpace?.nodes[0]?.id;
+
         let workingProj = await visionDb.getProject(savedProj.id);
         if (!workingProj) workingProj = savedProj;
-        let targetSpace = nextSpace;
-        if (!targetSpace) {
-          const nextRoomNumber = workingProj.spaces.filter((sp) => sp.id.startsWith('auto_room_')).length + 1;
-          targetSpace = createSpaceWithDefaultNode({
-            id: `auto_room_${Date.now().toString(36)}`,
-            projectId: workingProj.id,
-            preset: 'other_space',
-            name: `فضای ${toPersianDigits(nextRoomNumber)}`,
-            orderIndex: workingProj.spaces.length,
-            existsInProperty: true,
-          });
-          workingProj = await persistProject({ ...workingProj, spaces: [...workingProj.spaces, targetSpace] });
-        }
-        const targetSpaceId = targetSpace.id;
-        let targetNodeId = targetSpace.nodes[0]?.id;
 
         if (!targetNodeId) {
           const newNode = createDefaultCaptureNode({
@@ -946,7 +929,7 @@ export function BamYazdVisionStudio({
           </div>
           <p className="text-xs text-[#666B75] mt-0.5 leading-relaxed">
             {tourEnabled
-              ? 'از نمای بیرونی درب شروع کنید؛ اسکن ۳۶۰ هر فضا و ثبت مسیر بین فضاها به‌صورت خودکار انجام می‌شود.'
+              ? 'تور فعال است؛ تا تأیید ورودی و فضای اصلی، مرحله ۴ قفل می‌ماند.'
               : 'اختیاری — می‌توانید فقط با عکس‌های معمولی آگهی را ثبت کنید.'}
           </p>
         </div>
@@ -1094,31 +1077,16 @@ export function BamYazdVisionStudio({
                 type="button"
                 disabled={Boolean(stitchingNodeId)}
                 data-testid="smart-walk-primary-cta"
-                onClick={async () => {
-                  if (readyNodes.length === 0) {
-                    const requiredStartIds = new Set(['front_door', 'entrance_hall', 'living_room']);
-                    const prepared = await persistProject({
-                      ...project,
-                      spaces: project.spaces.map((sp) =>
-                        requiredStartIds.has(sp.id) || sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
-                          ? sp
-                          : { ...sp, existsInProperty: false, confirmed: false }
-                      ),
-                    });
-                    const firstSpace = prepared.spaces.find((sp) => sp.id === nextActionTarget.space.id);
-                    const firstNode = firstSpace?.nodes[0];
-                    if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
-                  } else {
-                    handleOpenCamera(nextActionTarget.space, nextActionTarget.node);
-                  }
-                }}
+                onClick={() =>
+                  handleOpenCamera(nextActionTarget.space, nextActionTarget.node)
+                }
                 className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] disabled:opacity-50 text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <Camera className="w-5 h-5" />
                 <span>
                   {nextActionTarget.isEntrance
-                    ? 'شروع تور از درب ورودی'
-                    : `ادامه خودکار مسیر: ${nextActionTarget.space.name}`}
+                    ? 'شروع تصویربرداری ورودی'
+                    : `ادامه اسکن: ${nextActionTarget.space.name}`}
                 </span>
               </button>
             ) : (
@@ -1465,7 +1433,6 @@ export function BamYazdVisionStudio({
           requiresIosPermission={capabilities.requiresIosSensorPermission}
           focusDirections={cameraTarget.focusDirections}
           nextDestinationLabel={cameraTarget.nextDestinationLabel}
-          guidedWholeHome
           onCompleteSpot={handleCompleteSpot}
           onClose={() => {
             pendingWalkEdgeRef.current = null;
