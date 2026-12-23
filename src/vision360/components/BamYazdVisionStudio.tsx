@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   Eye,
+  Film,
   Footprints,
   Lock,
   Plus,
@@ -1544,6 +1545,7 @@ export function BamYazdVisionStudio({
           spaces={project.spaces.filter((sp) => sp.existsInProperty)}
           onClose={() => setContinuousWalkOpen(false)}
           onJobQueued={(jobId) => {
+            void jobId;
             setNotice({
               type: 'success',
               text: 'اسکن دریافت شد و برای پردازش سه‌بعدی در صف قرار گرفت.',
