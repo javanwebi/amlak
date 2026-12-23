@@ -735,7 +735,7 @@ export function BamYazdVisionStudio({
     try{
       let complete=await persistProject({...project,hotspots:confirmVerifiedSpaceLinks(project),ownerPublishApproved:!isAuthenticated});
       if(isAuthenticated){
-        const res=await syncVisionProjectToCloud({project:complete,targetPropertyId:complete.propertyDraftKey,publishIfValid:true,onProgress:text=>setNotice({type:'info',text})});
+        const res=await syncVisionProjectToCloud({project:complete,targetPropertyId:complete.propertyDraftKey || propertyDraftKey,publishIfValid:true,onProgress:text=>setNotice({type:'info',text})});
         if(!res.publishedOnServer){await persistProject({...complete,ownerPublishApproved:false});throw Error('تور در سرور ذخیره شد اما هنوز شرایط انتشار کامل را ندارد.');}
         const meta={tourId:res.tour.propertyId,syncedAt:new Date().toISOString(),published:true};
         cloudMetaRef.current=meta;setCloudMeta(meta);
