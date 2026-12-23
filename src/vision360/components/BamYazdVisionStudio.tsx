@@ -654,8 +654,15 @@ export function BamYazdVisionStudio({
         const nextSpace = existingSpaces.find(
           (s) => s.id !== spaceId && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
         );
-        const targetSpaceId = nextSpace?.id || spaceId;
-        let targetNodeId = nextSpace?.nodes[0]?.id;
+        if (!nextSpace) {
+          setNotice({
+            type: 'success',
+            text: 'تمام فضاهای مسیر ثبت شدند. تور ذخیره شده و آماده بررسی و نام‌گذاری نهایی است.',
+          });
+          return;
+        }
+        const targetSpaceId = nextSpace.id;
+        let targetNodeId = nextSpace.nodes[0]?.id;
 
         let workingProj = await visionDb.getProject(savedProj.id);
         if (!workingProj) workingProj = savedProj;
@@ -929,7 +936,7 @@ export function BamYazdVisionStudio({
           </div>
           <p className="text-xs text-[#666B75] mt-0.5 leading-relaxed">
             {tourEnabled
-              ? 'تور فعال است؛ تا تأیید ورودی و فضای اصلی، مرحله ۴ قفل می‌ماند.'
+              ? 'از نمای بیرونی درب شروع کنید؛ اسکن ۳۶۰ هر فضا و ثبت مسیر بین فضاها به‌صورت خودکار انجام می‌شود.'
               : 'اختیاری — می‌توانید فقط با عکس‌های معمولی آگهی را ثبت کنید.'}
           </p>
         </div>
@@ -1085,8 +1092,8 @@ export function BamYazdVisionStudio({
                 <Camera className="w-5 h-5" />
                 <span>
                   {nextActionTarget.isEntrance
-                    ? 'شروع تصویربرداری ورودی'
-                    : `ادامه اسکن: ${nextActionTarget.space.name}`}
+                    ? 'شروع تور از درب ورودی'
+                    : `ادامه خودکار مسیر: ${nextActionTarget.space.name}`}
                 </span>
               </button>
             ) : (
@@ -1433,6 +1440,7 @@ export function BamYazdVisionStudio({
           requiresIosPermission={capabilities.requiresIosSensorPermission}
           focusDirections={cameraTarget.focusDirections}
           nextDestinationLabel={cameraTarget.nextDestinationLabel}
+          guidedWholeHome
           onCompleteSpot={handleCompleteSpot}
           onClose={() => {
             pendingWalkEdgeRef.current = null;

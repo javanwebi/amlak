@@ -40,6 +40,8 @@ export interface SmartWalkCameraStudioProps {
   space: VisionSpace;
   node: VisionCaptureNode;
   nextDestinationLabel?: string;
+  /** Runs the entire property capture as one guided walk: auto-scan each stop and auto-detect walk completion. */
+  guidedWholeHome?: boolean;
   requiresIosPermission: boolean;
   focusDirections?: CaptureDirection[];
   onCompleteSpot: (params: {
@@ -99,6 +101,7 @@ export function SmartWalkCameraStudio({
   space,
   node,
   nextDestinationLabel,
+  guidedWholeHome = false,
   requiresIosPermission,
   focusDirections,
   onCompleteSpot,
@@ -112,6 +115,9 @@ export function SmartWalkCameraStudio({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const walkChunksRef = useRef<Blob[]>([]);
   const walkStartMsRef = useRef<number>(0);
+  const walkMotionSeenRef = useRef(false);
+  const walkStillSinceRef = useRef<number | null>(null);
+  const walkPreviousLumaRef = useRef<Uint8Array | null>(null);
 
   const [phase, setPhase] = useState<'sector_scan' | 'walk_clip'>('sector_scan');
   const [cameraState, setCameraState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -249,6 +255,14 @@ export function SmartWalkCameraStudio({
   useEffect(() => {
     void startCameraStream(null);
   }, [startCameraStream]);
+
+  // In whole-home mode the first and every subsequent room scan starts automatically.
+  // iOS still requires its one-time, user-gesture sensor permission before this can run.
+  useEffect(() => {
+    if (!guidedWholeHome || cameraState !== 'ready' || iosNeedsSensorPerm || scanning) return;
+    const timer = window.setTimeout(() => setScanning(true), 650);
+    return () => window.clearTimeout(timer);
+  }, [cameraState, guidedWholeHome, iosNeedsSensorPerm, scanning]);
 
   // W3C SO(3) gimbal-lock-free orientation tracking
   useEffect(() => {
@@ -474,6 +488,7 @@ export function SmartWalkCameraStudio({
       }
     },
     [
+      guidedWholeHome,
       calibration.hfovDeg,
       calibration.vfovDeg,
       node.id,
@@ -504,7 +519,7 @@ export function SmartWalkCameraStudio({
     const id = window.setInterval(() => {
       const sec = Math.floor((performance.now() - walkStartMsRef.current) / 1000);
       setWalkElapsedSec(sec);
-      if (sec >= perfProfile.maxTransitionDurationSec) {
+      if (sec >= Math.max(18, perfProfile.maxTransitionDurationSec)) {
         recorderRef.current?.stop();
       }
     }, 250);
@@ -561,6 +576,9 @@ export function SmartWalkCameraStudio({
     setPhase('walk_clip');
     walkChunksRef.current = [];
     walkStartMsRef.current = performance.now();
+    walkMotionSeenRef.current = false;
+    walkStillSinceRef.current = null;
+    walkPreviousLumaRef.current = null;
     forwardYawRef.current = poseRef.current.yaw;
     setWalkElapsedSec(0);
 
@@ -595,7 +613,9 @@ export function SmartWalkCameraStudio({
       recorder.start(300);
       setRecordingWalk(true);
       setLiveHintFa(
-        `آرام به‌سمت ${nextDestinationLabel || 'نقطه بعدی'} قدم بزنید و سپس دکمه توقف را بزنید.`
+        guidedWholeHome
+          ? `آرام از در عبور کنید و به فضای بعدی بروید؛ وقتی به مقصد رسیدید، ثبت به‌صورت خودکار متوقف می‌شود.`
+          : `آرام به‌سمت ${nextDestinationLabel || 'نقطه بعدی'} قدم بزنید و سپس دکمه توقف را بزنید.`
       );
     } catch {
       onCompleteSpot({
@@ -609,11 +629,59 @@ export function SmartWalkCameraStudio({
     }
   };
 
+  // Once all six coverage sectors are genuinely captured, begin the doorway transition automatically.
+  useEffect(() => {
+    if (!guidedWholeHome || !scanning || !allSectorsCovered || phase !== 'sector_scan') return;
+    startWalkClipRecording();
+  }, [allSectorsCovered, guidedWholeHome, phase, scanning]);
+
   const handleStopWalkClip = () => {
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
   };
+
+  // Detect arrival without asking the owner to press a stop button: wait for visible movement,
+  // then stop after the camera view remains still for a short interval.
+  useEffect(() => {
+    if (!guidedWholeHome || !recordingWalk) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 27;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const luma = new Uint8Array(canvas.width * canvas.height);
+      let total = 0;
+      for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
+        const value = Math.round(pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114);
+        luma[p] = value;
+        total += value;
+      }
+      const previous = walkPreviousLumaRef.current;
+      walkPreviousLumaRef.current = luma;
+      if (!previous) return;
+      let diff = 0;
+      for (let i = 0; i < luma.length; i += 3) diff += Math.abs(luma[i] - previous[i]);
+      diff /= Math.ceil(luma.length / 3);
+      const now = performance.now();
+      if (diff >= 5.2) {
+        walkMotionSeenRef.current = true;
+        walkStillSinceRef.current = null;
+        setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
+      } else if (walkMotionSeenRef.current && diff <= 2.8) {
+        if (walkStillSinceRef.current === null) walkStillSinceRef.current = now;
+        if (now - walkStillSinceRef.current >= 1900) handleStopWalkClip();
+      } else if (walkMotionSeenRef.current) {
+        walkStillSinceRef.current = null;
+      }
+    }, 320);
+    return () => window.clearInterval(timer);
+  }, [guidedWholeHome, recordingWalk]);
 
   const handleResetCurrentSpot = async () => {
     setScanning(false);
@@ -797,6 +865,13 @@ export function SmartWalkCameraStudio({
             </div>
 
             {/* Primary Thumb Actions */}
+            {guidedWholeHome && !allSectorsCovered && (
+              <div className="rounded-xl bg-[#24242B] border border-[#ECB122]/25 px-3 py-2 text-center text-xs text-[#E7D7A5]">
+                {scanning
+                  ? 'ثبت خودکار فعال است؛ آرام دوربین را به چپ، راست، سقف و کف بچرخانید.'
+                  : 'در حال آماده‌سازی دوربین...'}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               {!allSectorsCovered ? (
                 <>
@@ -804,7 +879,7 @@ export function SmartWalkCameraStudio({
                     type="button"
                     data-testid="smart-walk-start-btn"
                     onClick={() => setScanning((s) => !s)}
-                    disabled={cameraState !== 'ready'}
+                    disabled={cameraState !== 'ready' || guidedWholeHome}
                     className={`flex-1 min-h-[52px] rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50 ${
                       scanning ? 'bg-[#2A2A32] text-white' : 'bg-[#ECB122] text-[#141416]'
                     }`}
@@ -813,7 +888,7 @@ export function SmartWalkCameraStudio({
                     <span>{scanning ? 'توقف موقت' : 'شروع تصویربرداری'}</span>
                   </button>
 
-                  {!sensorActive && (
+                  {!sensorActive && !guidedWholeHome && (
                     <button
                       type="button"
                       onClick={() => void captureValidatedFrame({ forceManual: true, overrideDir: selectedManualDir })}
@@ -825,7 +900,7 @@ export function SmartWalkCameraStudio({
                     </button>
                   )}
 
-                  {frames.length >= 6 && (
+                  {frames.length >= 6 && !guidedWholeHome && (
                     <button
                       type="button"
                       onClick={finishStitchOnly}
@@ -835,6 +910,11 @@ export function SmartWalkCameraStudio({
                     </button>
                   )}
                 </>
+              ) : guidedWholeHome ? (
+                <div className="flex-1 min-h-[48px] rounded-xl bg-[#1F3A2B] text-[#BBF7D0] text-xs font-bold flex items-center justify-center gap-2">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>پوشش کامل شد؛ در حال ثبت مسیر ورود به فضای بعدی...</span>
+                </div>
               ) : (
                 <>
                   <button
@@ -860,13 +940,18 @@ export function SmartWalkCameraStudio({
           </>
         ) : (
           <div className="flex items-center gap-2.5">
+            {guidedWholeHome && (
+              <div className="flex-1 text-center text-xs text-[#BBF7D0] leading-5">
+                آرام حرکت کنید؛ پس از مکث در فضای بعدی، ثبت خودکار ادامه پیدا می‌کند.
+              </div>
+            )}
             <button
               type="button"
               onClick={handleStopWalkClip}
               className="flex-1 min-h-[52px] rounded-2xl bg-[#DC2626] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2"
             >
               <Square className="w-4 h-4 fill-white" />
-              <span>رسیدم · پایان حرکت ({walkElapsedSec}ث)</span>
+              <span>{guidedWholeHome ? 'ثبت مقصد (در صورت نیاز)' : `رسیدم · پایان حرکت (${walkElapsedSec}ث)`}</span>
             </button>
           </div>
         )}
