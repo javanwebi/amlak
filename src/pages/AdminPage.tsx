@@ -6,13 +6,16 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Copy,
   Download,
   Eye,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Phone,
   RefreshCw,
   Search,
@@ -28,6 +31,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { EmptyState } from '../components/ToastHost';
 import { useApp } from '../context/AppContext';
 import type { PropertyRecord, PropertyStatus, UserRole, ViewingStatus } from '../types';
+import { buildAdminTempPasswordSmsUrl } from '../utils/authLogic';
 import {
   DEAL_TYPE_LABELS,
   PROPERTY_STATUS_LABELS,
@@ -121,12 +125,23 @@ export function AdminPage() {
 
   // First-run claim form state
   const [claimName, setClaimName] = useState('');
+  const [claimUsername, setClaimUsername] = useState('');
   const [claimEmail, setClaimEmail] = useState('');
   const [claimPhone, setClaimPhone] = useState('');
   const [claimPass, setClaimPass] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateSubmitting, setGateSubmitting] = useState(false);
+
+  // One-time temporary password reset state (for super_admin SMS handoff)
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<{
+    userId: string;
+    fullName: string;
+    username?: string;
+    phone: string;
+    tempPassword: string;
+  } | null>(null);
 
   // Add neighborhood state
   const [newNbName, setNewNbName] = useState('');
@@ -175,7 +190,8 @@ export function AdminPage() {
       try {
         const res = await api.claimAdmin({
           fullName: claimName.trim(),
-          email: claimEmail.trim(),
+          username: claimUsername.trim(),
+          email: claimEmail.trim() || undefined,
           password: claimPass,
           phone: claimPhone.trim(),
         });
@@ -206,29 +222,29 @@ export function AdminPage() {
     };
 
     return (
-      <div className="min-h-screen bg-[#F7EFE6] flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-[460px] card-luxury overflow-hidden">
-          <div className="bg-gradient-to-l from-[#2C2118] via-[#3A291B] to-[#241A12] text-white px-6 py-5 flex items-center justify-between border-b border-[#F4C43F]/20">
+      <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-[460px] card-luxury overflow-hidden shadow-[0_20px_50px_-28px_rgba(24,24,27,0.2)]">
+          <div className="bg-white text-[#18181B] px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between border-b border-[#ECECE9]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl gold-gradient-bright flex items-center justify-center text-[#2A1D0D]">
+              <div className="w-10 h-10 rounded-xl gold-gradient-bright flex items-center justify-center text-[#171614]">
                 <Shield className="w-4.5 h-4.5" />
               </div>
               <div>
-                <div className="text-sm font-extrabold text-white">پنل مدیریت بام یزد</div>
-                <div className="text-[11px] text-[#F5C74F]">دسترسی اختصاصی مدیریت و مشاوران</div>
+                <div className="text-sm font-bold text-[#18181B]">پنل مدیریت بام یزد</div>
+                <div className="text-[11px] text-[#7D622D] font-medium">دسترسی اختصاصی مدیریت و مشاوران</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/18 text-xs font-bold text-white inline-flex items-center gap-1 transition-colors"
+              className="btn-secondary h-9 px-3.5 text-xs"
             >
               <ArrowRight className="w-3.5 h-3.5" />
               <span>سایت</span>
             </button>
           </div>
 
-          <div className="p-6 sm:p-7 space-y-5">
+          <div className="p-5 sm:p-7 space-y-5">
             {adminSetupRequired ? (
               <form onSubmit={handleClaim} className="space-y-4">
                 <div>
@@ -254,24 +270,40 @@ export function AdminPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="adm-email" className="block text-xs font-semibold text-[#48494E] mb-1.5">
-                    ایمیل مدیریت *
+                  <label htmlFor="adm-username" className="block text-xs font-semibold text-[#3F3F46] mb-1.5">
+                    نام کاربری مدیریت *
+                  </label>
+                  <input
+                    id="adm-username"
+                    type="text"
+                    dir="ltr"
+                    required
+                    autoComplete="username"
+                    value={claimUsername}
+                    onChange={(e) => setClaimUsername(e.target.value)}
+                    placeholder="admin"
+                    className="input-luxury h-12 sm:h-11 px-3.5 text-sm text-left"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="adm-email" className="block text-xs font-semibold text-[#3F3F46] mb-1.5">
+                    ایمیل مدیریت (اختیاری)
                   </label>
                   <input
                     id="adm-email"
                     type="email"
                     dir="ltr"
-                    required
                     value={claimEmail}
                     onChange={(e) => setClaimEmail(e.target.value)}
                     placeholder="admin@bamyazd.ir"
-                    className="input-luxury h-11 px-3.5 text-sm text-left"
+                    className="input-luxury h-12 sm:h-11 px-3.5 text-sm text-left"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="adm-phone" className="block text-xs font-semibold text-[#48494E] mb-1.5">
-                    شماره تماس (اختیاری)
+                  <label htmlFor="adm-phone" className="block text-xs font-semibold text-[#3F3F46] mb-1.5">
+                    شماره موبایل (اختیاری)
                   </label>
                   <input
                     id="adm-phone"
@@ -357,29 +389,29 @@ export function AdminPage() {
               </form>
             ) : (
               <div className="space-y-4 text-center py-4">
-                <div className="w-12 h-12 rounded-2xl bg-[#F1EBE3] border border-[#E2D9CC] flex items-center justify-center mx-auto">
-                  <Shield className="w-6 h-6 text-[#9A7A3A]" />
+                <div className="w-12 h-12 rounded-2xl bg-[#F4F4F2] border border-[#E5E5E0] flex items-center justify-center mx-auto">
+                  <Shield className="w-6 h-6 text-[#9A7B3E]" />
                 </div>
                 <div className="space-y-1.5">
-                  <h1 className="text-lg font-bold text-[#232428]">
+                  <h1 className="text-lg font-bold text-[#18181B]">
                     دسترسی محدود به مدیریت و مشاوران
                   </h1>
-                  <p className="text-xs text-[#625F5B] leading-6">
+                  <p className="text-xs text-[#71717A] leading-6">
                     برای دسترسی به پیشخوان مدیریت املاک بام یزد، با حساب کاربری دارای نقش مدیریت یا مشاور وارد شوید.
                   </p>
                 </div>
-                <div className="flex items-center justify-center gap-2.5 pt-1">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => navigate('/auth')}
-                    className="btn-primary h-11 px-6 text-sm"
+                    className="btn-primary h-11 px-6 text-sm w-full sm:w-auto"
                   >
                     ورود به حساب مدیریت
                   </button>
                   <button
                     type="button"
                     onClick={() => navigate('/')}
-                    className="btn-secondary h-11 px-5 text-sm"
+                    className="btn-secondary h-11 px-5 text-sm w-full sm:w-auto"
                   >
                     صفحه اصلی
                   </button>
@@ -507,20 +539,20 @@ export function AdminPage() {
             key={item.id}
             type="button"
             onClick={() => selectTab(item.id)}
-            className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs sm:text-[13px] transition-colors ${
+            className={`w-full h-11 sm:h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs sm:text-[13px] transition-colors ${
               active
-                ? 'bg-[#2F3035] text-[#FAF7F1] font-semibold'
-                : 'text-[#54524E] hover:bg-[#EFE8DE] hover:text-[#232428] font-medium'
+                ? 'bg-[#FCF6E8] text-[#18181B] border border-[#E7D4A3] font-bold'
+                : 'text-[#52525B] hover:bg-[#F7F7F5] hover:text-[#18181B] font-medium border border-transparent'
             }`}
           >
             <span className="inline-flex items-center gap-2.5 truncate">
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#C29E56]' : 'text-[#847F79]'}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#9A7B3E]' : 'text-[#8A8A8F]'}`} />
               <span className="truncate">{item.label}</span>
             </span>
             {item.count !== undefined && item.count > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-md text-[11px] tabular-nums shrink-0 ${
-                  active ? 'bg-[#C29E56]/25 text-[#E7D09B]' : 'bg-[#EAE2D7] text-[#48494E]'
+                  active ? 'bg-[#D9B86A]/35 text-[#6B5325] font-bold' : 'bg-[#F4F4F2] text-[#52525B]'
                 }`}
               >
                 {toPersianDigits(item.count)}
@@ -533,29 +565,29 @@ export function AdminPage() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F7EFE6] text-[#2C2118] flex">
-      {/* Fixed 240px Desktop Executive Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col bg-[#FCF8F3] border-l border-[#EADBC8] sticky top-0 h-screen">
-        <div className="h-16 px-4 border-b border-[#EADBC8] bg-[#241A12] flex items-center justify-between">
-          <BrandLogo compact variant="light" />
-          <span className="text-[10px] font-extrabold tracking-wider text-[#2A1D0D] gold-gradient-bright px-2 py-0.5 rounded-full">
-            ADMIN
+    <div className="min-h-screen bg-[#F7F7F5] text-[#18181B] flex">
+      {/* Fixed 256px Desktop Executive Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col bg-white border-l border-[#ECECE9] sticky top-0 h-screen">
+        <div className="h-16 px-4 border-b border-[#ECECE9] bg-white flex items-center justify-between">
+          <BrandLogo compact variant="dark" />
+          <span className="text-[10px] font-bold tracking-wider text-[#6B5325] bg-[#FCF6E8] border border-[#E7D4A3] px-2 py-0.5 rounded-full">
+            مدیریت
           </span>
         </div>
 
         {renderNavList()}
 
-        <div className="p-3 border-t border-[#EADBC8] space-y-2">
-          <div className="px-3 py-2 rounded-2xl bg-[#F7EFE6] border border-[#EFE2D2]">
-            <div className="text-xs font-extrabold text-[#2C2118] truncate">{user?.fullName}</div>
-            <div className="text-[11px] text-[#8E7A68]">
+        <div className="p-3 border-t border-[#ECECE9] space-y-2">
+          <div className="px-3 py-2 rounded-xl bg-[#F7F7F5] border border-[#ECECE9]">
+            <div className="text-xs font-bold text-[#18181B] truncate">{user?.fullName}</div>
+            <div className="text-[11px] text-[#71717A]">
               {user ? ROLE_LABELS[user.role] : ''}
             </div>
           </div>
           <button
             type="button"
             onClick={logout}
-            className="w-full h-9 px-3 rounded-full text-xs font-bold text-[#9E2A2B] hover:bg-[#FCEAEA]/70 flex items-center gap-2 transition-colors"
+            className="w-full h-10 px-3 rounded-xl text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>خروج از مدیریت</span>
@@ -567,27 +599,27 @@ export function AdminPage() {
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[#241A12]/55 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-[#18181B]/45 backdrop-blur-[2px]"
             onClick={() => setDrawerOpen(false)}
           />
-          <aside className="relative z-10 w-72 max-w-[82vw] bg-[#FCF8F3] h-full flex flex-col border-l border-[#EADBC8] shadow-2xl">
-            <div className="h-14 px-4 border-b border-[#EADBC8] bg-[#241A12] flex items-center justify-between">
-              <BrandLogo compact variant="light" />
+          <aside className="relative z-10 w-72 max-w-[84vw] bg-white h-full flex flex-col border-l border-[#ECECE9] shadow-2xl">
+            <div className="h-14 px-4 border-b border-[#ECECE9] bg-white flex items-center justify-between">
+              <BrandLogo compact variant="dark" />
               <button
                 type="button"
                 aria-label="بستن منوی مدیریت"
                 onClick={() => setDrawerOpen(false)}
-                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+                className="w-9 h-9 rounded-full bg-[#F4F4F2] hover:bg-[#E5E5E0] flex items-center justify-center text-[#18181B]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {renderNavList()}
-            <div className="p-3 border-t border-[#EADBC8]">
+            <div className="p-3 border-t border-[#ECECE9]">
               <button
                 type="button"
                 onClick={logout}
-                className="w-full h-10 px-3 rounded-full text-xs font-bold text-[#9E2A2B] hover:bg-[#FCEAEA]/70 flex items-center gap-2"
+                className="w-full h-11 px-3 rounded-xl text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2"
               >
                 <LogOut className="w-4 h-4" />
                 <span>خروج از مدیریت</span>
@@ -600,21 +632,21 @@ export function AdminPage() {
       {/* Main Executive Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Crisp Minimal Top Bar */}
-        <header className="h-14 sm:h-16 bg-[#FCF8F3]/95 backdrop-blur-sm border-b border-[#EADBC8] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-[#ECECE9] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="باز کردن منوی مدیریت"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden w-10 h-10 rounded-full border border-[#E5D6C3] bg-white flex items-center justify-center text-[#2C2118] shrink-0"
+              className="lg:hidden w-10 h-10 rounded-full border border-[#E5E5E0] bg-white flex items-center justify-center text-[#18181B] shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <div className="hidden sm:block text-[11px] text-[#847F79]">
+              <div className="hidden sm:block text-[11px] text-[#71717A]">
                 پنل مدیریت املاک بام یزد
               </div>
-              <h1 className="text-sm sm:text-base font-bold text-[#232428] truncate">
+              <h1 className="text-sm sm:text-base font-bold text-[#18181B] truncate">
                 {TAB_TITLES[tab]}
               </h1>
             </div>
@@ -626,7 +658,7 @@ export function AdminPage() {
               onClick={loadOverview}
               aria-label="به‌روزرسانی داده‌ها"
               title="به‌روزرسانی داده‌ها"
-              className="w-9 h-9 rounded-xl border border-[#DDD3C7] bg-white hover:bg-[#EFE8DE] text-[#48494E] flex items-center justify-center transition-colors"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-[#52525B] flex items-center justify-center transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1356,50 +1388,223 @@ export function AdminPage() {
 
               {/* 9. USERS & RBAC (Super Admin only) */}
               {tab === 'users' && user?.role === 'super_admin' && (
-                <div className="card-luxury overflow-x-auto">
-                  <table className="w-full min-w-[540px] text-right text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-[#F5EFE6] border-b border-[#E2D9CC] text-[#625F5B] font-semibold">
-                        <th className="py-3 px-4">نام و نام خانوادگی</th>
-                        <th className="py-3 px-4">ایمیل</th>
-                        <th className="py-3 px-4">نقش دسترسی</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2D9CC]">
-                      {data.users.map((u) => (
-                        <tr key={u.id} className="hover:bg-[#F5EFE6]/50">
-                          <td className="py-3.5 px-4 font-bold text-[#232428]">{u.fullName}</td>
-                          <td className="py-3.5 px-4 text-[#48494E]" dir="ltr">
-                            {u.email}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <select
-                              aria-label={`نقش ${u.fullName}`}
-                              value={u.role}
-                              onChange={async (e) => {
-                                try {
-                                  await api.adminUpdateUserRole(u.id, {
-                                    role: e.target.value as UserRole,
-                                  });
-                                  notify('نقش کاربر به‌روزرسانی شد.', 'success');
-                                  loadOverview();
-                                } catch (err) {
-                                  notify(err instanceof Error ? err.message : 'خطا', 'error');
-                                }
-                              }}
-                              className="select-luxury h-9 text-xs min-w-[140px]"
-                            >
-                              {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
-                                <option key={r} value={r}>
-                                  {ROLE_LABELS[r]}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
+                <div className="space-y-4">
+                  {resetResult && (
+                    <div
+                      role="status"
+                      className="card-luxury p-4 sm:p-5 bg-[#FCF9F2] border-[#E7D4A3] space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="text-sm font-bold text-[#18181B]">
+                            رمز عبور موقت برای «{resetResult.fullName}» ساخته شد
+                          </div>
+                          <p className="text-xs text-[#52525B] leading-6">
+                            این رمز فقط همین یک‌بار نمایش داده می‌شود. می‌توانید آن را کپی کرده یا مستقیماً برای شماره موبایل کاربر پیامک کنید.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setResetResult(null)}
+                          aria-label="بستن پیام رمز موقت"
+                          className="w-8 h-8 rounded-full hover:bg-[#F4F4F2] text-[#71717A] flex items-center justify-center shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <code
+                          dir="ltr"
+                          className="px-3.5 py-2 rounded-xl bg-white border border-[#E5E5E0] text-sm font-bold tracking-wider text-[#18181B] select-all"
+                        >
+                          {resetResult.tempPassword}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(resetResult.tempPassword);
+                              notify('رمز عبور موقت کپی شد.', 'success');
+                            } catch {
+                              notify('کپی خودکار ناموفق بود؛ رمز را دستی انتخاب کنید.', 'info');
+                            }
+                          }}
+                          className="btn-secondary h-10 px-3.5 text-xs"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>کپی رمز</span>
+                        </button>
+                        {resetResult.phone && (
+                          <a
+                            href={buildAdminTempPasswordSmsUrl({
+                              userPhone: resetResult.phone,
+                              fullName: resetResult.fullName,
+                              username: resetResult.username,
+                              tempPassword: resetResult.tempPassword,
+                            })}
+                            className="btn-primary h-10 px-4 text-xs"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>ارسال پیامک به کاربر</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mobile stacked user cards */}
+                  <div className="md:hidden space-y-3">
+                    {data.users.map((u) => (
+                      <div key={u.id} className="card-luxury p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#18181B] truncate">{u.fullName}</div>
+                            <div className="text-xs text-[#71717A] tabular-nums mt-0.5 flex flex-wrap gap-x-2.5" dir="ltr">
+                              {u.username && <span>@{u.username}</span>}
+                              {u.phone && <span>{toPersianDigits(u.phone)}</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2">
+                          <select
+                            aria-label={`نقش ${u.fullName}`}
+                            value={u.role}
+                            onChange={async (e) => {
+                              try {
+                                await api.adminUpdateUserRole(u.id, {
+                                  role: e.target.value as UserRole,
+                                });
+                                notify('نقش کاربر به‌روزرسانی شد.', 'success');
+                                loadOverview();
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'خطا', 'error');
+                              }
+                            }}
+                            className="select-luxury h-10 text-xs w-full"
+                          >
+                            {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r]}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={resettingUserId === u.id}
+                            onClick={async () => {
+                              setResettingUserId(u.id);
+                              try {
+                                const res = await api.adminResetUserPassword(u.id);
+                                setResetResult({
+                                  userId: u.id,
+                                  fullName: u.fullName,
+                                  username: u.username,
+                                  phone: u.phone || '',
+                                  tempPassword: res.tempPassword,
+                                });
+                                notify('رمز عبور موقت جدید ایجاد شد.', 'success');
+                                loadOverview();
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'بازنشانی رمز ناموفق بود.', 'error');
+                              } finally {
+                                setResettingUserId(null);
+                              }
+                            }}
+                            className="btn-secondary h-10 text-xs w-full"
+                          >
+                            <KeyRound className="w-3.5 h-3.5 text-[#9A7B3E]" />
+                            <span>
+                              {resettingUserId === u.id ? 'در حال ساخت رمز...' : 'صدور رمز موقت و پیامک'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop table */}
+                  <div className="hidden md:block card-luxury overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-right text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#F7F7F5] border-b border-[#ECECE9] text-[#52525B] font-semibold">
+                          <th className="py-3 px-4">نام و نام خانوادگی</th>
+                          <th className="py-3 px-4">نام کاربری</th>
+                          <th className="py-3 px-4">شماره موبایل</th>
+                          <th className="py-3 px-4">نقش دسترسی</th>
+                          <th className="py-3 px-4">بازیابی رمز</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#ECECE9]">
+                        {data.users.map((u) => (
+                          <tr key={u.id} className="hover:bg-[#F7F7F5]/60">
+                            <td className="py-3.5 px-4 font-bold text-[#18181B]">{u.fullName}</td>
+                            <td className="py-3.5 px-4 text-[#52525B]" dir="ltr">
+                              {u.username ? `@${u.username}` : u.email || '—'}
+                            </td>
+                            <td className="py-3.5 px-4 text-[#52525B] tabular-nums" dir="ltr">
+                              {u.phone ? toPersianDigits(u.phone) : '—'}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <select
+                                aria-label={`نقش ${u.fullName}`}
+                                value={u.role}
+                                onChange={async (e) => {
+                                  try {
+                                    await api.adminUpdateUserRole(u.id, {
+                                      role: e.target.value as UserRole,
+                                    });
+                                    notify('نقش کاربر به‌روزرسانی شد.', 'success');
+                                    loadOverview();
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'خطا', 'error');
+                                  }
+                                }}
+                                className="select-luxury h-9 text-xs min-w-[140px]"
+                              >
+                                {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+                                  <option key={r} value={r}>
+                                    {ROLE_LABELS[r]}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <button
+                                type="button"
+                                disabled={resettingUserId === u.id}
+                                onClick={async () => {
+                                  setResettingUserId(u.id);
+                                  try {
+                                    const res = await api.adminResetUserPassword(u.id);
+                                    setResetResult({
+                                      userId: u.id,
+                                      fullName: u.fullName,
+                                      username: u.username,
+                                      phone: u.phone || '',
+                                      tempPassword: res.tempPassword,
+                                    });
+                                    notify('رمز عبور موقت جدید ایجاد شد.', 'success');
+                                    loadOverview();
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'بازنشانی رمز ناموفق بود.', 'error');
+                                  } finally {
+                                    setResettingUserId(null);
+                                  }
+                                }}
+                                className="btn-secondary h-9 px-3 text-xs"
+                              >
+                                <KeyRound className="w-3.5 h-3.5 text-[#9A7B3E]" />
+                                <span>
+                                  {resettingUserId === u.id ? 'در حال ساخت...' : 'رمز موقت'}
+                                </span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 

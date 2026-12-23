@@ -11,10 +11,11 @@ export * from './cv/sceneSemantics';
 export * from './cv/sphericalStitcher';
 export * from './cv/navigationGraph';
 export * from './workers/stitchClient';
+export * from './mobilePerfManager';
 export * from './spatial3d/spatial3dService';
 export { Spatial3DViewer, type Spatial3DViewerProps } from './spatial3d/Spatial3DViewer';
 export { BamYazdVisionStudio, type BamYazdVisionStudioProps, type VisionStudioSummary } from './components/BamYazdVisionStudio';
+export { SmartWalkCameraStudio, type SmartWalkCameraStudioProps, type SmartWalkCaptureFinishMode } from './components/SmartWalkCameraStudio';
 export { VisionCameraStudio, type VisionCameraStudioProps, type NodePostCaptureAction } from './components/VisionCameraStudio';
 export { VisionTourViewer, type VisionTourViewerProps } from './components/VisionTourViewer';
 export { PrivacyRedactorModal, type PrivacyRedactorModalProps } from './components/PrivacyRedactorModal';
-

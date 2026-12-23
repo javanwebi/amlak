@@ -319,19 +319,26 @@ export function registerVirtualTourRoutes(app: Express): void {
     }
     const tour = (db.tables.virtual_tours || []).find((t) => t.propertyId === propertyId);
     const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim() || '';
-    const available = Boolean(endpoint);
+    const hasReadyModel = Boolean(tour?.spatial3d?.status === 'ready' && tour?.spatial3d?.modelUrl);
+    const available = Boolean(endpoint || hasReadyModel);
     res.json({
       engine: available ? 'spatial_3d' : 'smart_panorama',
       available,
-      endpointConfigured: available,
+      endpointConfigured: Boolean(endpoint),
       pipeline: 'colmap_sfm_plus_3d_gaussian_splatting',
-      status: tour?.spatial3d?.status || (available ? 'idle' : 'unavailable'),
+      status: tour?.spatial3d?.status || (endpoint ? 'idle' : 'unavailable'),
+      jobId: tour?.spatial3d?.jobId,
       modelUrl: tour?.spatial3d?.modelUrl,
+      manifestUrl: tour?.spatial3d?.manifestUrl,
       previewImageUrl: tour?.spatial3d?.previewImageUrl,
       format: tour?.spatial3d?.format,
+      registeredImages: tour?.spatial3d?.registeredImages,
+      sparsePointsCount: tour?.spatial3d?.sparsePointsCount,
       requiresGpuWorker: true,
-      note: available
-        ? 'سرویس پردازش سه‌بعدی GPU (COLMAP + 3D Gaussian Splatting) پیکربندی شده است.'
+      note: hasReadyModel
+        ? 'مدل سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) آماده بازدید است.'
+        : endpoint
+        ? 'سرویس پردازش سه‌بعدی GPU (COLMAP + 3D Gaussian Splatting) پیکربندی شده و آماده دریافت اسکن است.'
         : 'موتور بازسازی سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) نیازمند سرور CUDA/GPU مجزا است و روی Vercel یا مرورگر گوشی اجرا نمی‌شود.',
     });
   });
@@ -1180,5 +1187,253 @@ export function registerVirtualTourRoutes(app: Express): void {
     saveDb(db);
 
     res.json({ tour, validation });
+  });
+
+  // 14. Spatial 3D GPU Job Submission (forwards calibrated walkthrough keyframes + manifest to GPU worker)
+  app.post('/api/tours/:propertyId/spatial-jobs', async (req: AuthedRequest, res) => {
+    const propertyId = req.params.propertyId;
+    if (!isSafeStorageSegment(propertyId)) {
+      res.status(400).json({ error: 'شناسه ملک نامعتبر است.' });
+      return;
+    }
+    const perm = canManagePropertyTour(req, propertyId);
+    if (!perm.allowed) {
+      res.status(req.authUser ? 403 : 401).json({ error: perm.reason });
+      return;
+    }
+
+    const manifest = req.body?.manifest;
+    const frames = Array.isArray(req.body?.frames) ? req.body.frames : [];
+    const iterations = Math.min(30000, Math.max(1000, Number(req.body?.iterations) || 7000));
+    if (!manifest || frames.length < 15) {
+      res.status(400).json({
+        error: 'برای بازسازی واقعی سه‌بعدی حداقل ۱۵ فریم کلیدی کالیبره‌شده به همراه مانیفست اسکن لازم است.',
+      });
+      return;
+    }
+
+    const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim();
+    if (!endpoint) {
+      res.status(503).json({
+        accepted: false,
+        status: 'unavailable',
+        error:
+          'سرور پردازشگر GPU (متغیر محیطی SPATIAL_3D_GPU_ENDPOINT) متصل نیست. بسته آفلاین ZIP را دانلود کرده و روی دستگاه دارای GPU انویدیا با spatial-processor اجرا کنید.',
+        missing: ['SPATIAL_3D_GPU_ENDPOINT', 'NVIDIA CUDA GPU', 'COLMAP', '3D Gaussian Splatting'],
+      });
+      return;
+    }
+
+    try {
+      const JSZipMod = await import('jszip');
+      const JSZip = JSZipMod.default;
+      const zip = new JSZip();
+      zip.file('walkthrough_manifest.json', JSON.stringify(manifest, null, 2));
+      for (const fr of frames) {
+        if (!fr || typeof fr.fileName !== 'string' || typeof fr.dataUrl !== 'string') continue;
+        const base64 = fr.dataUrl.split(',')[1] || '';
+        if (!base64) continue;
+        zip.file(`images/${path.basename(fr.fileName)}`, Buffer.from(base64, 'base64'));
+      }
+      const zipBuffer = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+      const callbackBase =
+        process.env.APP_URL?.trim() || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      const form = new FormData();
+      form.append('propertyId', propertyId);
+      form.append('iterations', String(iterations));
+      form.append('callbackUrl', `${callbackBase}/api/tours/${encodeURIComponent(propertyId)}/spatial-webhook`);
+      form.append('manifestJson', JSON.stringify(manifest));
+      form.append('bundleZip', new Blob([Buffer.from(zipBuffer)], { type: 'application/zip' }), 'bundle.zip');
+
+      const workerResp = await fetch(`${endpoint.replace(/\/$/, '')}/jobs`, {
+        method: 'POST',
+        body: form,
+      });
+      const workerJson = (await workerResp.json().catch(() => ({}))) as {
+        jobId?: string;
+        status?: string;
+        detail?: { error?: string; missing?: string[] } | string;
+      };
+      if (!workerResp.ok || !workerJson.jobId) {
+        const msg =
+          typeof workerJson.detail === 'object'
+            ? workerJson.detail?.error
+            : workerJson.detail || 'ورکر GPU آماده پردازش نیست.';
+        res.status(503).json({
+          accepted: false,
+          status: 'error',
+          error: msg,
+          missing: typeof workerJson.detail === 'object' ? workerJson.detail?.missing : undefined,
+        });
+        return;
+      }
+
+      const db = loadDb();
+      let tour = (db.tables.virtual_tours || []).find((t) => t.propertyId === propertyId);
+      if (!tour) {
+        tour = createEmptyVirtualTour({ propertyId });
+        db.tables.virtual_tours = [...(db.tables.virtual_tours || []), tour];
+      }
+      tour.spatial3d = {
+        ...(tour.spatial3d || { enabled: true }),
+        enabled: true,
+        status: 'queued',
+        endpointConfigured: true,
+        jobId: workerJson.jobId,
+        message: 'اسکن پیوسته به صف پردازشگر COLMAP + 3D Gaussian Splatting ارسال شد.',
+      };
+      tour.updatedAt = new Date().toISOString();
+      saveDb(db);
+
+      res.status(202).json({
+        accepted: true,
+        jobId: workerJson.jobId,
+        status: workerJson.status || 'queued',
+        message: 'اسکن برای بازسازی واقعی سه‌بعدی ارسال شد.',
+      });
+    } catch (err) {
+      res.status(502).json({
+        accepted: false,
+        status: 'error',
+        error: err instanceof Error ? err.message : 'خطا در اتصال به سرور پردازشگر GPU.',
+      });
+    }
+  });
+
+  // 15. Poll Spatial 3D GPU Job Progress
+  app.get('/api/tours/:propertyId/spatial-jobs/:jobId', async (req: AuthedRequest, res) => {
+    const { propertyId, jobId } = req.params;
+    if (!isSafeStorageSegment(propertyId) || !isSafeStorageSegment(jobId)) {
+      res.status(400).json({ error: 'شناسه نامعتبر است.' });
+      return;
+    }
+    const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim();
+    if (!endpoint) {
+      res.status(503).json({ error: 'سرویس GPU پیکربندی نشده است.' });
+      return;
+    }
+    try {
+      const workerResp = await fetch(`${endpoint.replace(/\/$/, '')}/jobs/${encodeURIComponent(jobId)}`);
+      if (!workerResp.ok) {
+        res.status(workerResp.status).json({ error: 'وضعیت پردازش یافت نشد.' });
+        return;
+      }
+      const data = (await workerResp.json()) as {
+        status: 'queued' | 'processing' | 'ready' | 'error';
+        progress?: number;
+        stage?: string;
+        message?: string;
+      };
+      const db = loadDb();
+      const tour = (db.tables.virtual_tours || []).find((t) => t.propertyId === propertyId);
+      res.json({
+        jobId,
+        status: data.status,
+        progress: Number(data.progress || 0),
+        stage: data.stage,
+        message: data.message || '',
+        modelUrl: tour?.spatial3d?.modelUrl,
+        manifestUrl: tour?.spatial3d?.manifestUrl,
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'خطا در دریافت وضعیت GPU.' });
+    }
+  });
+
+  // 16. Webhook Callback from Independent GPU Worker with Verified .splat + spatial_manifest.json
+  app.post('/api/tours/:propertyId/spatial-webhook', (req: Request, res: Response) => {
+    const propertyId = req.params.propertyId;
+    if (!isSafeStorageSegment(propertyId)) {
+      res.status(400).json({ error: 'شناسه نامعتبر است.' });
+      return;
+    }
+    const secret = process.env.SPATIAL_3D_WEBHOOK_SECRET?.trim();
+    if (secret && req.header('X-Spatial-Secret') !== secret) {
+      res.status(401).json({ error: 'کلید احراز هویت ورکر نامعتبر است.' });
+      return;
+    }
+
+    const status = String(req.body?.status || 'error');
+    const db = loadDb();
+    let tour = (db.tables.virtual_tours || []).find((t) => t.propertyId === propertyId);
+    if (!tour) {
+      tour = createEmptyVirtualTour({ propertyId });
+      db.tables.virtual_tours = [...(db.tables.virtual_tours || []), tour];
+    }
+
+    if (status !== 'ready') {
+      tour.spatial3d = {
+        ...(tour.spatial3d || { enabled: false }),
+        enabled: false,
+        status: 'error',
+        message: String(req.body?.message || 'بازسازی سه‌بعدی با خطا متوقف شد.'),
+      };
+      tour.updatedAt = new Date().toISOString();
+      saveDb(db);
+      res.json({ ok: true, status: 'error' });
+      return;
+    }
+
+    const splatBase64 = typeof req.body?.splatBase64 === 'string' ? req.body.splatBase64 : '';
+    const spatialManifest = req.body?.spatialManifest;
+    if (!splatBase64 || !spatialManifest) {
+      res.status(400).json({ error: 'خروجی .splat یا مانیفست فضایی موجود نیست.' });
+      return;
+    }
+
+    const splatBuf = Buffer.from(splatBase64, 'base64');
+    if (splatBuf.length === 0 || splatBuf.length % 32 !== 0) {
+      res.status(400).json({ error: 'ساختار باینری فایل .splat نامعتبر است.' });
+      return;
+    }
+
+    const outDir = path.join(TOURS_STORAGE_ROOT, propertyId, 'spatial');
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'scene.splat'), splatBuf);
+    fs.writeFileSync(
+      path.join(outDir, 'spatial_manifest.json'),
+      JSON.stringify(spatialManifest, null, 2),
+      'utf-8'
+    );
+
+    tour.engine = 'spatial_3d';
+    tour.spatial3d = {
+      enabled: true,
+      status: 'ready',
+      endpointConfigured: true,
+      jobId: typeof req.body?.jobId === 'string' ? req.body.jobId : tour.spatial3d?.jobId,
+      format: 'splat',
+      modelUrl: `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/scene.splat`,
+      assetUrl: `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/scene.splat`,
+      manifestUrl: `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/spatial_manifest.json`,
+      registeredImages: Number(req.body?.registeredImages || 0),
+      sparsePointsCount: Number(spatialManifest.sparsePointsCount || 0),
+      message: 'بازسازی واقعی COLMAP + 3D Gaussian Splatting تکمیل شد.',
+    };
+    tour.updatedAt = new Date().toISOString();
+    saveDb(db);
+    res.json({ ok: true, status: 'ready', splatBytes: splatBuf.length });
+  });
+
+  // 17. Serve Stored Spatial 3D Artifacts (.splat / .ply / spatial_manifest.json)
+  app.get('/api/tours/media/:propertyId/spatial/:filename', (req: AuthedRequest, res: Response) => {
+    const { propertyId, filename } = req.params;
+    if (
+      !isSafeStorageSegment(propertyId) ||
+      !['scene.splat', 'point_cloud.ply', 'spatial_manifest.json'].includes(filename)
+    ) {
+      res.status(400).json({ error: 'نام فایل مجاز نیست.' });
+      return;
+    }
+    const target = path.join(TOURS_STORAGE_ROOT, propertyId, 'spatial', filename);
+    if (!fs.existsSync(target)) {
+      res.status(404).json({ error: 'فایل مدل سه‌بعدی یافت نشد.' });
+      return;
+    }
+    res.setHeader(
+      'Content-Type',
+      filename.endsWith('.json') ? 'application/json; charset=utf-8' : 'application/octet-stream'
+    );
+    res.sendFile(target);
   });
 }

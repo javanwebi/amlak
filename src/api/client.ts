@@ -42,10 +42,11 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
+  headers.set('X-Requested-With', 'BamYazd');
   if (authTokenInMemory) {
     headers.set('Authorization', `Bearer ${authTokenInMemory}`);
   }
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers, credentials: 'include' });
   const text = await res.text();
   let data: Record<string, unknown> = {};
   if (text) {
@@ -154,19 +155,37 @@ export const api = {
   // Auth
   me: () => request<{ user: PublicUser | null }>('/api/auth/me'),
 
-  register: (payload: { fullName: string; email: string; password: string; phone?: string }) =>
+  register: (payload: {
+    fullName: string;
+    phone: string;
+    username: string;
+    password: string;
+    email?: string;
+  }) =>
     request<{ token: string; user: PublicUser }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  login: (payload: { email: string; password: string }) =>
+  login: (payload: { username: string; password: string }) =>
     request<{ token: string; user: PublicUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  claimAdmin: (payload: { fullName: string; email: string; password: string; phone?: string }) =>
+  requestPasswordReset: (payload: { identifier?: string; phone?: string; note?: string }) =>
+    request<{ ok: boolean; message: string }>('/api/auth/forgot-password-request', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  claimAdmin: (payload: {
+    fullName: string;
+    username?: string;
+    email?: string;
+    password: string;
+    phone?: string;
+  }) =>
     request<{ token: string; user: PublicUser }>('/api/auth/admin-setup', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -255,10 +274,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  adminResetUserPassword: (id: string) =>
+    request<{ tempPassword: string; user: PublicUser }>(
+      `/api/admin/users/${encodeURIComponent(id)}/reset-password`,
+      { method: 'POST' }
+    ),
+
   downloadAdminCsv: async () => {
-    const headers = new Headers();
+    const headers = new Headers({ 'X-Requested-With': 'BamYazd' });
     if (authTokenInMemory) headers.set('Authorization', `Bearer ${authTokenInMemory}`);
-    const res = await fetch('/api/admin/reports/csv', { headers });
+    const res = await fetch('/api/admin/reports/csv', { headers, credentials: 'include' });
     if (!res.ok) throw new Error('خطا در دریافت فایل گزارش CSV');
     return res.blob();
   },
@@ -282,15 +307,49 @@ export const api = {
 
   getSpatial3DStatus: (propertyId: string) =>
     request<{
-      engine: 'spatial_3d';
+      engine: 'spatial_3d' | 'smart_panorama';
       available: boolean;
       endpointConfigured: boolean;
       status: string;
+      jobId?: string;
       modelUrl?: string;
+      manifestUrl?: string;
       previewImageUrl?: string;
       format?: 'splat' | 'ply' | 'glb';
+      registeredImages?: number;
+      sparsePointsCount?: number;
       note: string;
     }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-status`),
+
+  submitSpatialJob: (
+    propertyId: string,
+    payload: {
+      manifest: Record<string, unknown>;
+      frames: Array<{ fileName: string; dataUrl: string }>;
+      iterations?: number;
+    }
+  ) =>
+    request<{
+      accepted: boolean;
+      jobId?: string;
+      status: string;
+      message: string;
+      missing?: string[];
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-jobs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getSpatialJobStatus: (propertyId: string, jobId: string) =>
+    request<{
+      jobId: string;
+      status: 'queued' | 'processing' | 'ready' | 'error';
+      progress: number;
+      stage?: string;
+      message: string;
+      modelUrl?: string;
+      manifestUrl?: string;
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-jobs/${encodeURIComponent(jobId)}`),
 
   getVirtualTour: (propertyId: string) =>
     request<{

@@ -1,20 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
+  ArrowUpLeft,
   Box,
-  Building2,
   ChevronLeft,
-  Cpu,
-  Home,
-  Layers,
+  Compass,
   MapPin,
   Phone,
   Plus,
   Search,
   SlidersHorizontal,
-  Trees,
-  Warehouse,
 } from 'lucide-react';
 import { PropertyCard } from '../components/PropertyCard';
 import { EmptyState, PropertyCardsSkeleton } from '../components/ToastHost';
@@ -23,17 +18,59 @@ import { useApp } from '../context/AppContext';
 import type { PropertyType } from '../types';
 import { BRAND_ADVISORS_PUBLIC, toPersianDigits } from '../utils/propertyLogic';
 
-const MAP_CARD_BG = '/src/assets/images/prop_villa_golestan_1796828170281.jpg';
+const MAP_CARD_BG = '/src/assets/images/prop_land_safaeieh_1796828169606.jpg';
 const OWNER_KEYS_BANNER = '/src/assets/images/banner_owner_keys_1796828170878.jpg';
 
-type HomeCategoryId = '' | 'house' | 'apartment' | 'villa' | 'land';
+const NEIGHBORHOOD_SHOWCASE = [
+  {
+    name: 'صفائیه',
+    caption: 'آپارتمان‌های مدرن و ویلایی',
+    image: '/src/assets/images/prop_apartment_bahonar_1796828164702.jpg',
+  },
+  {
+    name: 'بلوار جمهوری',
+    caption: 'موقعیت تجاری و مسکونی',
+    image: '/src/assets/images/prop_commercial_modares_1796828166648.jpg',
+  },
+  {
+    name: 'آزادشهر',
+    caption: 'زمین و ساخت‌وساز نوساز',
+    image: '/src/assets/images/prop_villa_golestan_1796828170281.jpg',
+  },
+  {
+    name: 'فهادان',
+    caption: 'بافت تاریخی و سرمایه‌گذاری',
+    image: '/src/assets/images/prop_land_safaeieh_1796828169606.jpg',
+  },
+];
 
-const HOME_CATEGORIES: { id: HomeCategoryId; label: string; icon: typeof Home }[] = [
-  { id: '', label: 'همه املاک', icon: Layers },
-  { id: 'house', label: 'خانه', icon: Home },
-  { id: 'apartment', label: 'آپارتمان', icon: Building2 },
-  { id: 'villa', label: 'ویلا', icon: Warehouse },
-  { id: 'land', label: 'زمین', icon: Trees },
+const VALUE_PILLARS = [
+  {
+    num: '۰۱',
+    title: 'شفافیت کامل سند و قیمت',
+    desc: 'مشخصات فنی، کاربری و وضعیت سند پیش از انتشار بررسی می‌شود تا مقایسه و تصمیم‌گیری بدون ابهام باشد.',
+  },
+  {
+    num: '۰۲',
+    title: 'بازدید مجازی ۳۶۰ درجه',
+    desc: 'مالکان با گوشی معمولی فضای ملک را ثبت می‌کنند تا خریداران پیش از مراجعه حضوری، درون ملک قدم بزنند.',
+  },
+  {
+    num: '۰۳',
+    title: 'همراهی مستقیم مشاوران',
+    desc: 'ارتباط بی‌واسطه با کارشناسان محلی یزد برای کارشناسی قیمت، هماهنگی بازدید و تنظیم قرارداد.',
+  },
+];
+
+type HomeCategoryId = '' | 'house' | 'apartment' | 'villa' | 'land' | 'commercial';
+
+const HOME_CATEGORIES: { id: HomeCategoryId; label: string; shortLabel: string }[] = [
+  { id: '', label: 'همه', shortLabel: 'همه' },
+  { id: 'apartment', label: 'آپارتمان', shortLabel: 'آپارتمان' },
+  { id: 'villa', label: 'ویلایی', shortLabel: 'ویلایی' },
+  { id: 'house', label: 'خانه', shortLabel: 'خانه' },
+  { id: 'land', label: 'زمین', shortLabel: 'زمین' },
+  { id: 'commercial', label: 'تجاری', shortLabel: 'تجاری' },
 ];
 
 export function HomePage() {
@@ -67,11 +104,14 @@ export function HomePage() {
       if (a.featured !== b.featured) return a.featured ? -1 : 1;
       return a.featuredOrder - b.featuredOrder;
     });
-    return prioritized.slice(0, 8);
+    return prioritized.slice(0, 7);
   }, [properties, selectedCategory]);
 
+  const spotlightProperty = featuredProperties[0] || null;
+  const supportingFeatured = featuredProperties.slice(1, 5);
+
   const newestProperties = useMemo(() => {
-    const featuredIds = new Set(featuredProperties.slice(0, 4).map((p) => p.id));
+    const featuredIds = new Set(featuredProperties.slice(0, 5).map((p) => p.id));
     return properties
       .filter((p) => !featuredIds.has(p.id))
       .sort(
@@ -92,8 +132,8 @@ export function HomePage() {
   };
 
   return (
-    <main className="pb-12">
-      {/* 1. Iconic Sunlit Yazd Windcatcher Sunset Hero + Overlapping Floating Pill Search */}
+    <main className="bg-white pb-6">
+      {/* 1. Single Dramatic Architectural Hero + Crisp White Floating Search */}
       <YazdPageHero
         mode="home"
         leftAction="bell"
@@ -101,67 +141,57 @@ export function HomePage() {
         overlapSlot={
           <form
             onSubmit={handleHeroSearch}
-            className="search-pill-shell h-[54px] sm:h-[60px] max-w-2xl mx-auto px-2 flex items-center gap-2"
+            className="search-pill-shell h-[52px] sm:h-[60px] max-w-3xl mx-auto px-2 sm:px-2.5 flex items-center gap-2"
           >
-            {/* Right side (in RTL): Filter Sliders Shortcut */}
             <button
               type="button"
               onClick={() => navigate(selectedCategory ? `/search?type=${selectedCategory}` : '/search')}
               aria-label="باز کردن فیلترهای پیشرفته جستجو"
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#F5EBE0] hover:bg-[#ECDEC9] text-[#7D5726] flex items-center justify-center shrink-0 transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE6] text-[#18181B] flex items-center justify-center shrink-0 transition-colors"
             >
-              <SlidersHorizontal className="w-[18px] h-[18px]" />
+              <SlidersHorizontal className="w-[16px] h-[16px]" strokeWidth={1.85} />
             </button>
 
-            {/* Center: Search Query Input */}
             <input
               type="search"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="جستجو در بین هزاران ملک..."
+              placeholder="محله، پروژه یا نوع ملک در یزد..."
               aria-label="جستجوی ملک در یزد"
-              className="flex-1 min-w-0 bg-transparent text-[#2C2118] placeholder:text-[#9C8977] text-sm sm:text-[15px] font-medium px-2 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-[#18181B] placeholder:text-[#71717A] text-[14px] sm:text-[15px] font-normal px-1.5 focus:outline-none"
             />
 
-            {/* Left side (in RTL): Bright Honey-Gold Circular Search Button (Matching Screenshot 1) */}
+            <button
+              type="button"
+              onClick={() => navigate('/search?view=map')}
+              className="hidden sm:inline-flex h-10 px-4 rounded-xl bg-[#F5F5F3] hover:bg-[#EAEAE6] text-[#18181B] text-[13px] font-medium items-center gap-1.5 shrink-0 transition-colors"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#9A7B3E]" />
+              <span>نقشه</span>
+            </button>
+
             <button
               type="submit"
               aria-label="جستجوی املاک"
-              className="gold-gradient-bright h-10 sm:h-11 px-4 sm:px-6 rounded-full flex items-center justify-center gap-2 shrink-0 font-extrabold text-sm"
+              className="btn-primary w-9 h-9 sm:w-auto sm:h-10 !p-0 sm:!px-5 !rounded-xl text-[13px] shrink-0"
             >
-              <Search className="w-[18px] h-[18px] text-[#2A1D0D]" strokeWidth={2.4} />
-              <span className="hidden sm:inline text-[#2A1D0D]">جستجو</span>
+              <Search className="w-[16px] h-[16px]" strokeWidth={2.1} />
+              <span className="hidden sm:inline">جستجو</span>
             </button>
           </form>
         }
       >
-        {/* Centerpiece Hero Copy (Exact Hierarchy from Screenshot 1) */}
-        <div className="text-center max-w-2xl mx-auto pt-0.5 sm:pt-3 pb-1 sm:pb-2 space-y-2 sm:space-y-4">
-          <div className="flex items-center justify-center gap-3 text-[11px] sm:text-xs font-semibold text-[#FCE9C0]">
-            <span className="w-10 sm:w-14 h-[1px] bg-gradient-to-l from-[#F4C43F] to-transparent" />
-            <span>بزرگترین مرجع املاک یزد</span>
-            <span className="w-10 sm:w-14 h-[1px] bg-gradient-to-r from-[#F4C43F] to-transparent" />
-          </div>
-
-          <h1 className="text-[26px] sm:text-[42px] lg:text-[48px] font-extrabold text-white leading-[1.24] drop-shadow-[0_4px_14px_rgba(24,14,4,0.5)]">
-            خانه ایده‌آل شما
-            <br />
-            در قلب <span className="text-[#F6C84C]">یزد</span>
+        <div className="text-center max-w-2xl mx-auto pt-1 sm:pt-4 pb-2 space-y-2.5 sm:space-y-4">
+          <h1 className="text-[26px] sm:text-[42px] lg:text-[50px] font-bold text-white leading-[1.35] drop-shadow-[0_2px_14px_rgba(0,0,0,0.34)]">
+            خانه ایده‌آل خود را در یزد پیدا کنید
           </h1>
 
-          {/* 3-Item Feature Strip (جستجوی هوشمند | بازدید مجازی | مشاوره تخصصی) */}
-          <div className="pt-1 sm:pt-3 grid grid-cols-3 items-center max-w-md sm:max-w-lg mx-auto divide-x divide-x-reverse divide-[#F4C43F]/40">
-            <button
-              type="button"
-              onClick={openAiConsultant}
-              className="group px-2 py-1 flex flex-col items-center gap-1.5 text-white/95 hover:text-[#F6C84C] transition-colors"
-            >
-              <Cpu className="w-5 h-5 sm:w-6 sm:h-6 text-[#FBE29D] group-hover:scale-110 transition-transform" strokeWidth={1.7} />
-              <span className="text-[11px] sm:text-xs font-semibold whitespace-nowrap drop-shadow-xs">
-                جستجوی هوشمند
-              </span>
-            </button>
+          <p className="text-[13.5px] sm:text-[16px] text-white/90 max-w-2xl mx-auto leading-[1.8] font-normal">
+            مجموعه‌ای گزیده از املاک یزد با شفافیت سند، نقشه دقیق و بازدید مجازی ۳۶۰ درجه.
+          </p>
 
+          {/* Quiet Desktop Quick Links */}
+          <div className="hidden sm:flex pt-2 items-center justify-center gap-6 text-[13px] font-medium text-white/90">
             <button
               type="button"
               onClick={() =>
@@ -171,149 +201,120 @@ export function HomePage() {
                     : '/search'
                 )
               }
-              className="group px-2 py-1 flex flex-col items-center gap-1.5 text-white/95 hover:text-[#F6C84C] transition-colors"
+              className="inline-flex items-center gap-1.5 hover:text-white transition-opacity hover:opacity-80"
             >
-              <span className="inline-flex items-center justify-center text-[#FBE29D] text-[13px] sm:text-[15px] font-extrabold tracking-tight group-hover:scale-110 transition-transform">
-                360°
-              </span>
-              <span className="text-[11px] sm:text-xs font-semibold whitespace-nowrap drop-shadow-xs">
-                بازدید مجازی
-              </span>
+              <Box className="w-4 h-4" strokeWidth={1.75} />
+              <span>تور مجازی ۳۶۰°</span>
             </button>
-
+            <span className="text-white/30" aria-hidden="true">|</span>
+            <button
+              type="button"
+              onClick={openAiConsultant}
+              className="inline-flex items-center gap-1.5 hover:text-white transition-opacity hover:opacity-80"
+            >
+              <Compass className="w-4 h-4" strokeWidth={1.75} />
+              <span>مشاور هوشمند</span>
+            </button>
+            <span className="text-white/30" aria-hidden="true">|</span>
             <button
               type="button"
               onClick={() => openAdvisorModal(advisorList[0])}
-              className="group px-2 py-1 flex flex-col items-center gap-1.5 text-white/95 hover:text-[#F6C84C] transition-colors"
+              className="inline-flex items-center gap-1.5 hover:text-white transition-opacity hover:opacity-80"
             >
-              <Box className="w-5 h-5 sm:w-6 sm:h-6 text-[#FBE29D] group-hover:scale-110 transition-transform" strokeWidth={1.7} />
-              <span className="text-[11px] sm:text-xs font-semibold whitespace-nowrap drop-shadow-xs">
-                مشاوره تخصصی
-              </span>
+              <Phone className="w-4 h-4" strokeWidth={1.75} />
+              <span>تماس مستقیم</span>
             </button>
           </div>
         </div>
       </YazdPageHero>
 
-      {/* Main Content Container */}
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-3.5 sm:pt-7 space-y-4 sm:space-y-11">
-        {/* 2. 5-Tile Category Row (Exact Screenshot 1 layout: همه املاک gold active + خانه + آپارتمان + ویلا + زمین) */}
-        <section aria-label="دسته‌بندی سریع املاک">
-          <div className="grid grid-cols-5 gap-2 sm:gap-3.5 max-w-3xl mx-auto">
-            {HOME_CATEGORIES.map((cat) => {
-              const Icon = cat.icon;
-              const active = selectedCategory === cat.id;
-              return (
-                <button
-                  key={cat.label}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  aria-pressed={active}
-                  className={`rounded-[16px] sm:rounded-[22px] py-2.5 sm:py-4 px-1 sm:px-3 flex flex-col items-center justify-center gap-1 sm:gap-2 transition-all ${
-                    active
-                      ? 'gold-gradient-bright text-[#2A1D0D]'
-                      : 'porcelain-tile text-[#4A392C] hover:border-[#DFB459]'
-                  }`}
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-5 sm:pt-14 space-y-11 sm:space-y-20">
+        {/* Mobile Minimal Quick Actions — Airy Editorial Icon Row (Apple / Airbnb inspired) */}
+        <nav aria-label="دسترسی سریع" className="grid grid-cols-3 gap-2 pb-4 border-b border-[#F0F0EC] sm:hidden">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                firstTourProperty
+                  ? `/property/${firstTourProperty.slug || firstTourProperty.id}`
+                  : '/search'
+              )
+            }
+            className="flex flex-col items-center justify-center gap-1.5 py-1.5 rounded-xl active:bg-[#F7F7F5] transition-colors"
+          >
+            <span className="w-11 h-11 rounded-2xl bg-[#F7F7F5] border border-[#ECECE8] flex items-center justify-center text-[#18181B]">
+              <Box className="w-[18px] h-[18px] text-[#9A7B3E]" strokeWidth={1.85} />
+            </span>
+            <span className="text-[12px] font-medium text-[#27272A]">تور ۳۶۰°</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/search?view=map')}
+            className="flex flex-col items-center justify-center gap-1.5 py-1.5 rounded-xl active:bg-[#F7F7F5] transition-colors"
+          >
+            <span className="w-11 h-11 rounded-2xl bg-[#F7F7F5] border border-[#ECECE8] flex items-center justify-center text-[#18181B]">
+              <MapPin className="w-[18px] h-[18px] text-[#9A7B3E]" strokeWidth={1.85} />
+            </span>
+            <span className="text-[12px] font-medium text-[#27272A]">نقشه املاک</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAiConsultant}
+            className="flex flex-col items-center justify-center gap-1.5 py-1.5 rounded-xl active:opacity-85 transition-opacity"
+          >
+            <span className="w-11 h-11 rounded-2xl gold-gradient-bright flex items-center justify-center text-[#171614]">
+              <Compass className="w-[18px] h-[18px]" strokeWidth={1.9} />
+            </span>
+            <span className="text-[12px] font-semibold text-[#18181B]">مشاور هوشمند</span>
+          </button>
+        </nav>
+
+        {/* 2. Featured Listings — Clean Gallery Header & Unboxed Cards */}
+        <section aria-labelledby="featured-heading" className="space-y-5 sm:space-y-7">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-5 border-b border-[#ECECE9] pb-3.5">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <h2
+                  id="featured-heading"
+                  className="text-[20px] sm:text-[26px] font-bold text-[#18181B] leading-[1.35]"
                 >
-                  <Icon
-                    className={`w-5 h-5 sm:w-7 sm:h-7 ${
-                      active ? 'text-[#2A1D0D]' : 'text-[#A87314]'
-                    }`}
-                    strokeWidth={1.7}
-                  />
-                  <span
-                    className={`text-[10.5px] sm:text-[13px] whitespace-nowrap ${
-                      active ? 'font-extrabold text-[#2A1D0D]' : 'font-bold text-[#3B2D21]'
+                  پیشنهادهای ویژه
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(selectedCategory ? `/search?type=${selectedCategory}` : '/search')
+                }
+                className="sm:hidden inline-flex items-center gap-0.5 text-[12.5px] font-medium text-[#52525B]"
+              >
+                <span>همه</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Clean Segmented Underline Tabs */}
+            <div className="flex items-center gap-1 sm:gap-4 overflow-x-auto no-scrollbar -mx-1 px-1">
+              {HOME_CATEGORIES.map((cat) => {
+                const active = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.label}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.id)}
+                    aria-pressed={active}
+                    className={`relative h-10 sm:h-9 px-2.5 sm:px-1 text-[13px] sm:text-[13.5px] whitespace-nowrap transition-colors shrink-0 ${
+                      active
+                        ? 'text-[#18181B] font-bold after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#C29A45] after:rounded-full'
+                        : 'text-[#71717A] hover:text-[#18181B] font-medium'
                     }`}
                   >
-                    {cat.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 3. Panoramic "جستجو روی نقشه یزد" Discovery Banner Card (Matches Screenshot 1!) */}
-        <section aria-label="جستجو روی نقشه یزد">
-          <div className="relative rounded-[22px] sm:rounded-[24px] overflow-hidden border border-[#EADBC8] bg-[#FAF2E7] shadow-[0_10px_28px_-10px_rgba(130,92,42,0.2)] min-h-[120px] sm:min-h-[176px] flex items-center">
-            {/* Left Side Cityscape Visual */}
-            <div className="absolute inset-y-0 left-0 w-[58%] overflow-hidden">
-              <img
-                src={MAP_CARD_BG}
-                alt="نمای هوایی محله‌های یزد روی نقشه"
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                className="w-full h-full object-cover object-center scale-105"
-              />
-              {/* Warm sunlit golden amber glow over map graphic */}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0"
-                style={{
-                  background:
-                    'linear-gradient(90deg, rgba(160,96,24,0.28) 0%, rgba(214,148,40,0.22) 50%, rgba(250,242,231,0.97) 92%, #FAF2E7 100%)',
-                }}
-              />
-
-              {/* Glowing Golden Map Pin & Concentric Rings (Exact Screenshot 1 Focal Graphic) */}
-              <div
-                aria-hidden="true"
-                className="absolute left-[26%] sm:left-[34%] top-1/2 -translate-y-1/2 flex items-center justify-center"
-              >
-                <span className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full border border-[#F8D14E]/45 bg-[#F8D14E]/12 animate-pulse" />
-                <span className="absolute w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 border-[#F8D14E]/75 bg-[#F8D14E]/20" />
-                <div className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full gold-gradient-bright flex items-center justify-center shadow-[0_0_24px_rgba(248,209,78,0.85)]">
-                  <MapPin className="w-5 h-5 sm:w-6 sm:h-6 text-[#2A1D0D] fill-[#FFF4CC]" strokeWidth={2.2} />
-                </div>
-              </div>
+                    <span className="sm:hidden">{cat.shortLabel}</span>
+                    <span className="hidden sm:inline">{cat.label}</span>
+                  </button>
+                );
+              })}
             </div>
-
-            {/* Right Side Text & Burnished Bronze CTA */}
-            <div className="relative z-10 w-[62%] sm:w-[52%] p-3.5 sm:p-7 space-y-1 sm:space-y-2.5">
-              <h2 className="text-[16px] sm:text-2xl font-extrabold text-[#2C2118] leading-snug">
-                جستجو روی نقشه یزد
-              </h2>
-              <p className="text-[11px] sm:text-sm text-[#6E5C4C] leading-relaxed">
-                مشاهده املاک در محله‌های مختلف
-                <span className="hidden sm:inline"> صفائیه، بلوار جمهوری، آزادشهر و فهادان</span>
-              </p>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => navigate('/search?view=map')}
-                  className="gold-gradient-deep h-8 sm:h-11 px-4 sm:px-6 rounded-full text-[11px] sm:text-sm font-extrabold inline-flex items-center gap-1.5"
-                >
-                  <span>ورود به نقشه</span>
-                  <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. "پیشنهاد ویژه" Section (Matches Screenshot 1 with horizontal swipe on mobile & 4-col grid on desktop) */}
-        <section aria-labelledby="featured-heading" className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-full bg-[#FBEBD0] border border-[#E7C67E] flex items-center justify-center shrink-0">
-                <Award className="w-4.5 h-4.5 text-[#C68914]" />
-              </span>
-              <h2 id="featured-heading" className="text-lg sm:text-2xl font-extrabold text-[#2C2118]">
-                پیشنهاد ویژه
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                navigate(selectedCategory ? `/search?type=${selectedCategory}` : '/search')
-              }
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#6E5C4C] hover:text-[#A87314] transition-colors"
-            >
-              <span>مشاهده همه</span>
-              <ChevronLeft className="w-4 h-4 text-[#C69022]" />
-            </button>
           </div>
 
           {propertiesLoading ? (
@@ -333,42 +334,135 @@ export function HomePage() {
               onAction={() => setSelectedCategory('')}
             />
           ) : (
-            <div className="flex lg:grid lg:grid-cols-4 gap-3.5 sm:gap-5 overflow-x-auto lg:overflow-visible no-scrollbar snap-x snap-mandatory pb-2 lg:pb-0 -mx-4 px-4 lg:mx-0 lg:px-0">
-              {featuredProperties.map((prop) => (
-                <div
-                  key={prop.id}
-                  className="w-[76vw] sm:w-[300px] lg:w-auto shrink-0 snap-start"
+            <div className="space-y-5">
+              {/* Mobile: Spotlight + Clean Horizontal Peek Carousel */}
+              <div className="lg:hidden space-y-5">
+                {spotlightProperty && (
+                  <PropertyCard property={spotlightProperty} variant="spotlight" />
+                )}
+
+                {supportingFeatured.length > 0 && (
+                  <div className="grid grid-cols-1 gap-6">
+                    {supportingFeatured.slice(0, 3).map((prop) => (
+                      <PropertyCard key={prop.id} property={prop} variant="vertical" />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Balanced Asymmetric Gallery */}
+              <div className="hidden lg:grid lg:grid-cols-12 gap-6 items-stretch">
+                {spotlightProperty && (
+                  <div className="lg:col-span-6">
+                    <PropertyCard property={spotlightProperty} variant="spotlight" />
+                  </div>
+                )}
+
+                {supportingFeatured.length > 0 && (
+                  <div className="lg:col-span-6 grid grid-cols-2 gap-x-5 gap-y-6">
+                    {supportingFeatured.map((prop) => (
+                      <PropertyCard key={prop.id} property={prop} variant="vertical" />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="hidden sm:flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(selectedCategory ? `/search?type=${selectedCategory}` : '/search')
+                  }
+                  className="btn-secondary h-10 px-5 text-xs sm:text-sm"
                 >
-                  <PropertyCard property={prop} variant="vertical" />
-                </div>
-              ))}
+                  <span>مشاهده همه فایل‌ها</span>
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
         </section>
 
-        {/* 5. Newest Listings Section */}
+        {/* 3. Yazd Neighborhoods — Pure Photography Cards */}
+        <section aria-labelledby="neighborhoods-heading" className="space-y-5 sm:space-y-7">
+          <div className="flex items-end justify-between gap-3 border-b border-[#ECECE9] pb-3.5">
+            <h2
+              id="neighborhoods-heading"
+              className="text-[20px] sm:text-[26px] font-bold text-[#18181B]"
+            >
+              محله‌های شاخص یزد
+            </h2>
+
+            <button
+              type="button"
+              onClick={() => navigate('/search?view=map')}
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#52525B] hover:text-[#18181B] transition-colors shrink-0"
+            >
+              <span className="sm:hidden">نقشه</span>
+              <span className="hidden sm:inline">مشاهده روی نقشه</span>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+            {NEIGHBORHOOD_SHOWCASE.map((nb, idx) => (
+              <button
+                key={nb.name}
+                type="button"
+                onClick={() => navigate(`/search?q=${encodeURIComponent(nb.name)}`)}
+                className="group relative rounded-xl overflow-hidden aspect-[4/3] sm:aspect-[4/5] bg-[#18181B] text-right flex flex-col justify-end p-3.5 sm:p-5"
+              >
+                <img
+                  src={nb.image}
+                  alt={`املاک محله ${nb.name} یزد`}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/15 to-transparent"
+                />
+                <span className="absolute top-3 right-3.5 text-[10px] font-medium text-white/75 tabular-nums">
+                  {toPersianDigits(`0${idx + 1}`)}
+                </span>
+                <div className="relative z-10 space-y-0.5">
+                  <h3 className="text-[15px] sm:text-lg font-bold text-white flex items-center justify-between gap-1.5">
+                    <span>{nb.name}</span>
+                    <ArrowUpLeft className="w-3.5 h-3.5 opacity-80 shrink-0 transition-transform group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </h3>
+                  <p className="text-[11px] text-white/75 line-clamp-1">{nb.caption}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 4. Newest Listings Gallery */}
         {!propertiesLoading && newestProperties.length > 0 && (
-          <section aria-labelledby="newest-heading" className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 id="newest-heading" className="text-lg sm:text-2xl font-extrabold text-[#2C2118]">
-                  جدیدترین املاک ثبت‌شده در یزد
-                </h2>
-                <p className="text-xs text-[#7D6B59] mt-0.5">
-                  تازه‌ترین فایل‌های مسکونی، ویلایی و زمین با اطلاعات شفاف سند
-                </p>
-              </div>
+          <section aria-labelledby="newest-heading" className="space-y-5 sm:space-y-7">
+            <div className="flex items-end justify-between gap-3 border-b border-[#ECECE9] pb-3.5">
+              <h2
+                id="newest-heading"
+                className="text-[20px] sm:text-[26px] font-bold text-[#18181B]"
+              >
+                جدیدترین آگهی‌ها
+              </h2>
               <button
                 type="button"
                 onClick={() => navigate('/search?sort=newest')}
-                className="btn-secondary h-9 px-3.5 text-xs"
+                className="inline-flex items-center gap-0.5 text-[12.5px] sm:text-sm font-medium text-[#52525B] hover:text-[#18181B] shrink-0"
               >
-                <span>مشاهده بیشتر</span>
-                <ChevronLeft className="w-3.5 h-3.5 text-[#C69022]" />
+                <span>مشاهده همه</span>
+                <ChevronLeft className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-5 ${
+                newestProperties.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+              }`}
+            >
               {newestProperties.map((prop) => (
                 <PropertyCard key={prop.id} property={prop} variant="vertical" />
               ))}
@@ -376,33 +470,38 @@ export function HomePage() {
           </section>
         )}
 
-        {/* 6. Owner Submission Warm Espresso & Gold Banner */}
+        {/* 5. Minimal Architectural Split Feature — Owner + 360° Smart Walk */}
         <section aria-label="ثبت ملک توسط مالک">
-          <div className="relative rounded-[24px] overflow-hidden bg-[#2C2118] border border-[#C69022]/30 shadow-[0_12px_30px_-10px_rgba(44,33,24,0.35)] flex flex-col md:flex-row items-center justify-between">
-            <div className="relative z-10 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 w-full md:w-2/3">
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold text-[#F5C74F]">
-                  ثبت رایگان + بازدید مجازی ۳۶۰ درجه
-                </div>
-                <h2 className="text-lg sm:text-2xl font-extrabold text-white">
-                  مالک هستید؟ ملک خود را در بام یزد ثبت کنید
-                </h2>
-                <p className="text-xs sm:text-sm text-[#DFD0BF] leading-6 max-w-xl">
-                  شماره تماس شما کاملاً محرمانه می‌ماند و می‌توانید با دوربین گوشی، بازدید مجازی
-                  ۳۶۰ درجه اتاق‌های ملک را برای خریداران واقعی بسازید.
-                </p>
+          <div className="rounded-2xl overflow-hidden bg-[#F7F7F5] grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            <div className="lg:col-span-7 p-6 sm:p-12 flex flex-col justify-center space-y-4">
+              <span className="editorial-eyebrow">ثبت رایگان با تور مجازی ۳۶۰ درجه</span>
+              <h2 className="text-[20px] sm:text-[30px] font-bold text-[#18181B] leading-[1.4]">
+                مالک هستید؟ ملک خود را حرفه‌ای معرفی کنید
+              </h2>
+              <p className="text-[13.5px] sm:text-[14.5px] text-[#52525B] leading-[1.85] max-w-lg">
+                شماره تماس شما محرمانه می‌ماند. مشخصات ملک را در چند دقیقه ثبت کنید و در صورت تمایل
+                با دوربین گوشی خود تور مجازی ۳۶۰ درجه بسازید.
+              </p>
+              <div className="pt-1 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigate('/submit')}
+                  className="btn-primary h-11 px-5 text-[13px] flex-1 sm:flex-initial"
+                >
+                  <Plus className="w-4 h-4" strokeWidth={2.2} />
+                  <span>شروع ثبت ملک</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openViewingModal()}
+                  className="btn-secondary h-11 px-5 text-[13px] flex-1 sm:flex-initial"
+                >
+                  درخواست کارشناسی
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/submit')}
-                className="btn-accent shrink-0 h-11 px-6 text-sm"
-              >
-                <Plus className="w-4 h-4" strokeWidth={2.5} />
-                <span>ثبت ملک</span>
-              </button>
             </div>
 
-            <div className="relative w-full md:w-1/3 h-36 md:h-auto md:self-stretch shrink-0 overflow-hidden">
+            <div className="relative lg:col-span-5 min-h-[180px] lg:min-h-[260px] overflow-hidden bg-[#EAEAE6]">
               <img
                 src={OWNER_KEYS_BANNER}
                 alt="کلید خانه روی سنگ تراورتن"
@@ -410,77 +509,113 @@ export function HomePage() {
                 loading="lazy"
                 className="w-full h-full object-cover"
               />
-              <div className="hidden md:block absolute inset-y-0 right-0 w-24 bg-gradient-to-l from-[#2C2118] to-transparent" />
             </div>
           </div>
         </section>
 
-        {/* 7. Clickable Real Brand Advisors */}
-        <section aria-labelledby="advisors-heading" className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 id="advisors-heading" className="text-lg sm:text-2xl font-extrabold text-[#2C2118]">
+        {/* 6. Clean Hairline Value Pillars */}
+        <section aria-label="چرا املاک بام یزد" className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-10">
+          {VALUE_PILLARS.map((item) => (
+            <div key={item.num} className="pt-5 border-t border-[#E5E5E0] space-y-2">
+              <span className="text-xs font-semibold text-[#9A7B3E] tabular-nums">{item.num}</span>
+              <h3 className="text-[16px] font-bold text-[#18181B]">{item.title}</h3>
+              <p className="text-[13px] text-[#52525B] leading-7">{item.desc}</p>
+            </div>
+          ))}
+        </section>
+
+        {/* 7. Clean Map Discovery & Advisors Row */}
+        <section aria-labelledby="advisors-heading" className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start pt-2">
+          {/* Map Callout */}
+          <button
+            type="button"
+            onClick={() => navigate('/search?view=map')}
+            className="group lg:col-span-5 relative rounded-2xl overflow-hidden aspect-[16/9] lg:aspect-[16/10] bg-[#18181B] text-right flex flex-col justify-end p-5"
+          >
+            <img
+              src={MAP_CARD_BG}
+              alt="نمای معماری یزد روی نقشه"
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent"
+            />
+            <div className="relative z-10 flex items-end justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-[11px] text-white/80 font-medium">مکان‌یابی روی نقشه</div>
+                <div className="text-[17px] sm:text-xl font-bold text-white">جستجوی جغرافیایی در یزد</div>
+              </div>
+              <span className="w-9 h-9 rounded-full bg-white text-[#18181B] flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </span>
+            </div>
+          </button>
+
+          {/* Direct Advisors — Minimal Hairline Directory */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex items-end justify-between gap-3 pb-3 border-b border-[#ECECE9]">
+              <h2 id="advisors-heading" className="text-[20px] sm:text-[24px] font-bold text-[#18181B]">
                 مشاوران تخصصی بام یزد
               </h2>
-              <p className="text-xs text-[#7D6B59] mt-0.5">
-                برای مشاهده شماره تماس، کپی سریع یا گفتگو در واتساپ روی نام هر مشاور کلیک کنید
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('/contact')}
-              className="btn-ghost h-9 px-3 text-xs sm:text-sm"
-            >
-              <span>درباره مجموعه</span>
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            {advisorList.map((adv) => (
-              <div
-                key={adv.id}
-                className="card-luxury card-luxury-hover p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              <button
+                type="button"
+                onClick={() => navigate('/contact')}
+                className="text-[12.5px] font-medium text-[#52525B] hover:text-[#18181B] inline-flex items-center gap-0.5"
               >
-                <button
-                  type="button"
-                  onClick={() => openAdvisorModal(adv)}
-                  className="flex items-center gap-3.5 text-right min-w-0 group"
-                >
-                  <div className="w-12 h-12 rounded-2xl gold-gradient-deep flex items-center justify-center text-base font-extrabold shrink-0">
-                    {adv.fullName.slice(0, 1)}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-extrabold text-[#2C2118] group-hover:text-[#A87314] transition-colors flex items-center gap-1.5">
-                      <span>{adv.fullName}</span>
-                      <ArrowLeft className="w-3.5 h-3.5 text-[#C69022] opacity-75 group-hover:-translate-x-0.5 transition-transform" />
-                    </h3>
-                    <p className="text-xs text-[#6E5C4C] mt-0.5 line-clamp-1">{adv.roleTitle}</p>
-                    <div className="text-sm font-bold text-[#8C5C0C] mt-1 tabular-nums" dir="ltr">
-                      {toPersianDigits(adv.phone)}
-                    </div>
-                  </div>
-                </button>
+                <span>درباره ما</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+            <div className="divide-y divide-[#ECECE9]">
+              {advisorList.map((adv) => (
+                <div
+                  key={adv.id}
+                  className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                >
                   <button
                     type="button"
                     onClick={() => openAdvisorModal(adv)}
-                    className="btn-primary flex-1 sm:flex-initial h-10 px-4 text-xs"
+                    className="flex items-center gap-3.5 text-right min-w-0 group"
                   >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>اطلاعات تماس</span>
+                    <div className="w-12 h-12 rounded-full bg-[#F4F4F2] text-[#18181B] flex items-center justify-center text-sm font-semibold shrink-0">
+                      {adv.fullName.slice(0, 1)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[15px] font-semibold text-[#18181B] group-hover:text-[#7D622D] transition-colors flex items-center gap-1">
+                        <span>{adv.fullName}</span>
+                        <ArrowLeft className="w-3.5 h-3.5 opacity-60" />
+                      </div>
+                      <div className="text-[12px] text-[#71717A] line-clamp-1">{adv.roleTitle}</div>
+                      <div className="text-[12.5px] font-semibold text-[#18181B] mt-0.5 tabular-nums" dir="ltr">
+                        {toPersianDigits(adv.phone)}
+                      </div>
+                    </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openViewingModal({ advisorId: adv.id })}
-                    className="btn-secondary flex-1 sm:flex-initial h-10 px-4 text-xs"
-                  >
-                    درخواست مشاوره
-                  </button>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openAdvisorModal(adv)}
+                      className="btn-primary h-10 px-4 text-[13px] flex-1 sm:flex-initial"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>تماس</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openViewingModal({ advisorId: adv.id })}
+                      className="btn-secondary h-10 px-4 text-[13px] flex-1 sm:flex-initial"
+                    >
+                      مشاوره
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </section>
       </div>

@@ -7,66 +7,55 @@ interface BrandLogoProps {
 export function BrandLogo({
   compact = false,
   variant = 'dark',
-  showSubtitle = true,
+  showSubtitle = false,
 }: BrandLogoProps) {
   const isLight = variant === 'light';
-  const strokeMain = isLight ? '#F5C443' : '#C28B1E';
-  const strokeAccent = isLight ? '#FBE18D' : '#D99E26';
-  const strokeBase = isLight ? '#E7B032' : '#8C5C0C';
+  const strokePrimary = isLight ? 'rgba(255,255,255,0.92)' : '#18181B';
+  const strokeAccent = isLight ? '#E0C896' : '#9A7B3E';
 
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 select-none">
-      {/* Golden Skyline Architectural Emblem */}
       <svg
-        width={compact ? 34 : 42}
-        height={compact ? 30 : 36}
-        viewBox="0 0 48 40"
+        width={compact ? 26 : 32}
+        height={compact ? 26 : 32}
+        viewBox="0 0 36 36"
         fill="none"
         aria-hidden="true"
-        className="shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)]"
+        className="shrink-0"
       >
         <path
-          d="M6 34V18L16 11V34"
-          stroke={strokeMain}
-          strokeWidth="2.3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M16 34V6L28 13V34"
-          stroke={strokeAccent}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M28 34V16L40 22V34"
-          stroke={strokeMain}
-          strokeWidth="2.3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M21 13V34M24.5 15V34M11 19V34M33.5 22.5V34"
-          stroke={strokeBase}
+          d="M6 28V16.5L13 12V28"
+          stroke={strokePrimary}
           strokeWidth="1.65"
           strokeLinecap="round"
+          strokeLinejoin="round"
         />
         <path
-          d="M3 34H44"
+          d="M23 28V15.5L30 19V28"
+          stroke={strokePrimary}
+          strokeWidth="1.65"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M13 28V7.5L23 12V28"
           stroke={strokeAccent}
-          strokeWidth="2"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M5 28H31"
+          stroke={strokePrimary}
+          strokeWidth="1.5"
           strokeLinecap="round"
         />
       </svg>
 
-      {/* Bilingual Wordmark matching Mockup Header */}
       <span className="flex flex-col leading-none text-right">
         <span
-          className={`${compact ? 'text-[17px]' : 'text-[21px]'} font-extrabold tracking-tight ${
-            isLight
-              ? 'text-white drop-shadow-[0_2px_6px_rgba(24,14,4,0.45)]'
-              : 'text-[#2C2118]'
+          className={`${compact ? 'text-[18px]' : 'text-[22px]'} font-bold leading-none ${
+            isLight ? 'text-white' : 'text-[#18181B]'
           }`}
         >
           بام یزد
@@ -74,8 +63,8 @@ export function BrandLogo({
         {showSubtitle && (
           <span
             dir="ltr"
-            className={`${compact ? 'text-[9px]' : 'text-[10px]'} font-bold tracking-[0.22em] mt-1 ${
-              isLight ? 'text-[#F5C74F]' : 'text-[#A87314]'
+            className={`text-[8.5px] font-medium tracking-[0.26em] mt-1 uppercase ${
+              isLight ? 'text-white/75' : 'text-[#71717A]'
             }`}
           >
             BAM YAZD

@@ -94,7 +94,6 @@ export function AiConsultantWidget() {
 
   if (pathname.startsWith('/admin')) return null;
 
-  const isPropertyDetail = pathname.startsWith('/property/');
   const primaryAdvisor = advisors[0] || BRAND_ADVISORS_PUBLIC[0];
   const secondaryAdvisor = advisors[1] || BRAND_ADVISORS_PUBLIC[1];
 
@@ -167,23 +166,19 @@ export function AiConsultantWidget() {
 
   return (
     <>
-      {/* Sleek Launcher: Always visible on desktop; hidden on mobile Home/Search/Detail so cards stay spotless */}
+      {/* Sleek Frosted Porcelain Launcher: visible on desktop; hidden on mobile pages with bottom bars/CTAs */}
       {!aiConsultantOpen && (
         <button
           type="button"
           onClick={openAiConsultant}
           aria-label="باز کردن مشاور هوشمند املاک بام یزد"
           data-testid="ai-consultant-trigger"
-          className={`${
-            isPropertyDetail || pathname === '/' || pathname === '/search'
-              ? 'hidden lg:inline-flex'
-              : 'inline-flex'
-          } fixed left-3.5 sm:left-6 bottom-[82px] lg:bottom-6 z-40 h-11 w-11 sm:w-auto sm:h-12 sm:px-4 rounded-full bg-[#2C2118] hover:bg-[#1E1610] text-[#FCF8F3] border border-[#F4C43F]/55 shadow-[0_10px_28px_rgba(44,33,24,0.3)] items-center justify-center sm:justify-start gap-2.5 transition-all hover:-translate-y-0.5`}
+          className="hidden lg:inline-flex fixed left-6 bottom-6 z-40 h-11 px-4 rounded-xl bg-white/95 hover:bg-white backdrop-blur-xl text-[#18181B] border border-[#E5E5E0] hover:border-[#9A7B3E] shadow-[0_12px_28px_-12px_rgba(38,33,28,0.22)] items-center justify-start gap-2.5 transition-all hover:-translate-y-0.5"
         >
-          <span className="w-7 h-7 rounded-full gold-gradient-bright flex items-center justify-center shrink-0">
-            <Sparkles className="w-3.5 h-3.5 text-[#2A1D0D]" />
+          <span className="w-6 h-6 rounded-lg bg-[#F4F4F2] border border-[#D4D4CE] flex items-center justify-center shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-[#7D622D]" />
           </span>
-          <span className="hidden sm:inline text-xs font-extrabold text-[#FCF8F3] whitespace-nowrap">
+          <span className="hidden sm:inline text-xs font-bold text-[#18181B] whitespace-nowrap">
             مشاور هوشمند
           </span>
         </button>
@@ -194,7 +189,7 @@ export function AiConsultantWidget() {
         <div
           aria-hidden="true"
           onClick={closeAiConsultant}
-          className="sm:hidden fixed inset-0 z-40 bg-[#241A12]/48 backdrop-blur-[1px]"
+          className="sm:hidden fixed inset-0 z-40 bg-[#18181B]/48 backdrop-blur-[1px]"
         />
       )}
 
@@ -205,24 +200,24 @@ export function AiConsultantWidget() {
           aria-modal="false"
           aria-label="مشاور هوشمند املاک بام یزد"
           data-testid="ai-consultant-popup"
-          className="fixed z-50 inset-x-0 bottom-0 h-[58vh] min-h-[360px] max-h-[520px] rounded-t-[28px] sm:inset-x-auto sm:left-6 sm:bottom-6 sm:w-[385px] sm:h-[490px] sm:min-h-0 sm:max-h-[70vh] sm:rounded-[24px] bg-[#FCF8F3] border border-[#E5D6C3] shadow-[0_24px_54px_rgba(44,33,24,0.28)] flex flex-col overflow-hidden"
+          className="fixed z-50 inset-x-0 bottom-0 h-[58vh] min-h-[360px] max-h-[520px] rounded-t-[26px] sm:inset-x-auto sm:left-6 sm:bottom-6 sm:w-[388px] sm:h-[495px] sm:min-h-0 sm:max-h-[70vh] sm:rounded-2xl bg-[#F7F7F5] border border-[#E5E5E0] shadow-[0_24px_60px_-20px_rgba(38,33,28,0.28)] flex flex-col overflow-hidden"
         >
           {/* Mobile Sheet Handle */}
-          <div className="sm:hidden pt-2 pb-0.5 flex justify-center bg-[#2C2118] shrink-0">
-            <span className="w-9 h-1 rounded-full bg-white/30" />
+          <div className="sm:hidden pt-2 pb-0.5 flex justify-center bg-white shrink-0">
+            <span className="w-9 h-1 rounded-full bg-[#D4D4CE]" />
           </div>
 
-          {/* Warm Espresso & Gold Header */}
-          <header className="bg-gradient-to-l from-[#2C2118] via-[#3A291B] to-[#241A12] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+          {/* Airy Porcelain & Champagne Header */}
+          <header className="bg-white text-[#18181B] px-4 py-3 flex items-center justify-between gap-2 shrink-0 border-b border-[#ECECE9]">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full gold-gradient-bright flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-[#2A1D0D]" />
+              <div className="w-8 h-8 rounded-lg bg-[#F4F4F2] border border-[#D4D4CE] flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4 text-[#7D622D]" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[13px] font-extrabold text-white truncate">
+                <h2 className="text-[13px] font-extrabold text-[#18181B] truncate">
                   مشاور هوشمند بام یزد
                 </h2>
-                <p className="text-[10px] text-[#F5C74F] truncate">
+                <p className="text-[10px] text-[#7D622D] font-medium truncate">
                   پیشنهاد ملک بر اساس بودجه و محله یزد
                 </p>
               </div>
@@ -234,10 +229,10 @@ export function AiConsultantWidget() {
                 onClick={() => setShowQuickBuilder((v) => !v)}
                 title="نیازسنجی سریع"
                 aria-label="نیازسنجی سریع بودجه و محله"
-                className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors border ${
                   showQuickBuilder
-                    ? 'gold-gradient-bright text-[#2A1D0D]'
-                    : 'bg-white/10 hover:bg-white/18 text-white'
+                    ? 'gold-gradient-bright border-transparent text-[#18181B]'
+                    : 'bg-[#F4F4F2] hover:bg-[#E5E5E0] border-[#E5E5E0] text-[#27272A]'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -248,7 +243,7 @@ export function AiConsultantWidget() {
                 onClick={handleReset}
                 title="شروع گفتگوی جدید"
                 aria-label="شروع گفتگوی جدید"
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/18 text-white flex items-center justify-center transition-colors"
+                className="w-8 h-8 rounded-lg bg-[#F4F4F2] hover:bg-[#E5E5E0] text-[#52525B] flex items-center justify-center transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -256,7 +251,7 @@ export function AiConsultantWidget() {
                 type="button"
                 onClick={closeAiConsultant}
                 aria-label="بستن مشاور هوشمند"
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/18 text-white flex items-center justify-center transition-colors"
+                className="w-8 h-8 rounded-lg bg-[#F4F4F2] hover:bg-[#E5E5E0] text-[#52525B] flex items-center justify-center transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -267,7 +262,7 @@ export function AiConsultantWidget() {
           {showQuickBuilder && (
             <form
               onSubmit={handleQuickSubmit}
-              className="p-3 bg-[#F7EFE6] border-b border-[#EADBC8] space-y-2 shrink-0"
+              className="p-3 bg-[#F7F7F5] border-b border-[#E5E5E0] space-y-2 shrink-0"
             >
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -341,7 +336,7 @@ export function AiConsultantWidget() {
           {/* Conversation Stream */}
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F7EFE6]"
+            className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F7F7F5]"
           >
             {messages.map((msg, index) => {
               const isUser = msg.role === 'user';
@@ -358,10 +353,10 @@ export function AiConsultantWidget() {
                   <div
                     className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-6 whitespace-pre-line ${
                       isUser
-                        ? 'gold-gradient-deep text-white rounded-tr-sm'
+                        ? 'bg-[#F4F4F2] border border-[#E5E5E0] text-[#18181B] font-medium rounded-tr-sm'
                         : msg.isError
                         ? 'bg-[#FFF5F5] border border-[#E5B4B4] text-[#7D2223] rounded-tl-sm'
-                        : 'bg-white border border-[#EADBC8] text-[#2C2118] rounded-tl-sm shadow-xs'
+                        : 'bg-white border border-[#E5E5E0] text-[#18181B] rounded-tl-sm shadow-[0_1px_3px_rgba(38,33,28,0.04)]'
                     }`}
                   >
                     {msg.content}
@@ -380,32 +375,32 @@ export function AiConsultantWidget() {
                               navigate(`/property/${prop.slug || prop.id}`);
                               closeAiConsultant();
                             }}
-                            className="w-full p-2 rounded-2xl bg-white hover:bg-[#FCF8F3] border border-[#EADBC8] hover:border-[#C69022] flex items-center gap-2.5 text-right transition-colors shadow-xs"
+                            className="w-full p-2 rounded-2xl bg-white hover:bg-[#FAFAFA] border border-[#E5E5E0] hover:border-[#9A7B3E] flex items-center gap-2.5 text-right transition-colors shadow-xs"
                           >
                             {prop.images[0] && (
                               <img
                                 src={prop.images[0].url}
                                 alt={prop.title}
                                 referrerPolicy="no-referrer"
-                                className="w-14 h-12 rounded-xl object-cover shrink-0 bg-[#EFE4D6]"
+                                className="w-14 h-12 rounded-xl object-cover shrink-0 bg-[#F4F4F2]"
                               />
                             )}
                             <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="text-xs font-extrabold text-[#2C2118] truncate">
+                              <div className="text-xs font-extrabold text-[#18181B] truncate">
                                 {prop.title}
                               </div>
-                              <div className="text-[11px] text-[#6E5C4C] flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-[#C69022] shrink-0" />
+                              <div className="text-[11px] text-[#71717A] flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-[#9A7B3E] shrink-0" />
                                 <span className="truncate">{prop.neighborhood}</span>
                                 {area && (
                                   <span className="tabular-nums">· {formatNumberFa(area)} متر</span>
                                 )}
                               </div>
-                              <div className="text-xs font-extrabold text-[#8C5C0C] tabular-nums">
+                              <div className="text-xs font-extrabold text-[#7D622D] tabular-nums">
                                 {formatPropertyPrimaryPrice(prop)}
                               </div>
                             </div>
-                            <ArrowUpLeft className="w-4 h-4 text-[#A87314] shrink-0" />
+                            <ArrowUpLeft className="w-4 h-4 text-[#18181B] shrink-0" />
                           </button>
                         );
                       })}
@@ -424,7 +419,7 @@ export function AiConsultantWidget() {
                         }}
                         className="btn-secondary w-full h-9 px-3 text-[11px]"
                       >
-                        <Compass className="w-3.5 h-3.5 text-[#C69022]" />
+                        <Compass className="w-3.5 h-3.5 text-[#9A7B3E]" />
                         <span>مشاهده موارد مشابه روی نقشه</span>
                       </button>
                     </div>
@@ -432,7 +427,7 @@ export function AiConsultantWidget() {
 
                   {/* Advisor & Viewing Handoff */}
                   {msg.suggestViewing && (
-                    <div className="w-[90%] p-2.5 rounded-2xl bg-white border border-[#EADBC8] space-y-2">
+                    <div className="w-[90%] p-2.5 rounded-2xl bg-white border border-[#E5E5E0] space-y-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -450,9 +445,9 @@ export function AiConsultantWidget() {
                             key={adv.id}
                             type="button"
                             onClick={() => openAdvisorModal(adv)}
-                            className="h-8 px-2 rounded-full bg-[#F7EFE6] hover:bg-[#EFE4D6] text-[11px] font-bold text-[#2C2118] flex items-center justify-center gap-1 truncate transition-colors"
+                            className="h-8 px-2 rounded-full bg-[#F7F7F5] hover:bg-[#F4F4F2] text-[11px] font-bold text-[#18181B] flex items-center justify-center gap-1 truncate transition-colors"
                           >
-                            <Phone className="w-3 h-3 text-[#C69022] shrink-0" />
+                            <Phone className="w-3 h-3 text-[#9A7B3E] shrink-0" />
                             <span className="truncate">{adv.fullName}</span>
                           </button>
                         ))}
@@ -468,7 +463,7 @@ export function AiConsultantWidget() {
                           key={qr}
                           type="button"
                           onClick={() => sendMessage(qr)}
-                          className="shrink-0 px-3 py-1.5 rounded-full bg-white hover:bg-[#FFF8EA] border border-[#E5D6C3] hover:border-[#C69022] text-[11px] font-semibold text-[#2C2118] transition-colors whitespace-nowrap"
+                          className="shrink-0 px-3 py-1.5 rounded-full bg-white hover:bg-[#F7F7F5] border border-[#E5E5E0] hover:border-[#9A7B3E] text-[11px] font-semibold text-[#18181B] transition-colors whitespace-nowrap"
                         >
                           {qr}
                         </button>
@@ -481,8 +476,8 @@ export function AiConsultantWidget() {
 
             {loading && (
               <div className="flex justify-end">
-                <div className="px-3.5 py-2 rounded-2xl rounded-tl-sm bg-white border border-[#EADBC8] text-xs text-[#6E5C4C] flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[#DF9E18] animate-pulse" />
+                <div className="px-3.5 py-2 rounded-2xl rounded-tl-sm bg-white border border-[#E5E5E0] text-xs text-[#71717A] flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[#18181B] animate-pulse" />
                   <span>در حال بررسی فایل‌های یزد...</span>
                 </div>
               </div>
@@ -495,7 +490,7 @@ export function AiConsultantWidget() {
               e.preventDefault();
               sendMessage(input);
             }}
-            className="p-2.5 bg-[#FCF8F3] border-t border-[#EADBC8] flex items-center gap-2 shrink-0"
+            className="p-2.5 bg-[#FAFAFA] border-t border-[#E5E5E0] flex items-center gap-2 shrink-0"
           >
             <input
               ref={inputRef}
@@ -511,31 +506,31 @@ export function AiConsultantWidget() {
               type="submit"
               disabled={loading || !input.trim()}
               aria-label="ارسال پیام"
-              className="gold-gradient-bright w-10 h-10 rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
+              className="btn-primary w-10 h-10 !p-0 !rounded-full flex items-center justify-center shrink-0 disabled:opacity-45"
             >
-              <Send className="w-4 h-4 text-[#2A1D0D]" />
+              <Send className="w-4 h-4 text-[#18181B]" />
             </button>
           </form>
 
           {/* Compact Clickable Advisor Bar */}
-          <div className="px-3.5 py-2 bg-[#F7EFE6] border-t border-[#EADBC8] flex items-center justify-between gap-2 text-[11px] text-[#6E5C4C] shrink-0">
+          <div className="px-3.5 py-2 bg-[#F7F7F5] border-t border-[#E5E5E0] flex items-center justify-between gap-2 text-[11px] text-[#71717A] shrink-0">
             <span className="truncate">مشاوره مستقیم:</span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => openAdvisorModal(primaryAdvisor)}
-                className="font-bold text-[#2C2118] hover:text-[#A87314] transition-colors inline-flex items-center gap-1"
+                className="font-bold text-[#18181B] hover:text-[#18181B] transition-colors inline-flex items-center gap-1"
               >
                 <span>{primaryAdvisor.fullName}</span>
-                <span className="text-[#8E7A68] tabular-nums hidden sm:inline" dir="ltr">
+                <span className="text-[#71717A] tabular-nums hidden sm:inline" dir="ltr">
                   ({toPersianDigits(primaryAdvisor.phone)})
                 </span>
               </button>
-              <span className="text-[#D7C3AA]" aria-hidden="true">|</span>
+              <span className="text-[#D4D4D8]" aria-hidden="true">|</span>
               <button
                 type="button"
                 onClick={() => openAdvisorModal(secondaryAdvisor)}
-                className="font-bold text-[#2C2118] hover:text-[#A87314] transition-colors"
+                className="font-bold text-[#18181B] hover:text-[#18181B] transition-colors"
               >
                 {secondaryAdvisor.fullName}
               </button>

@@ -54,7 +54,7 @@ function AppRouter() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7EFE6] text-[#2C2118]">
+    <div className="min-h-screen flex flex-col bg-white text-[#18181B]">
       <Header />
       <div className="flex-1">{content}</div>
       <Footer />

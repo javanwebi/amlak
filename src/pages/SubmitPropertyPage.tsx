@@ -3,12 +3,13 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  Check,
   CheckCircle2,
+  ChevronDown,
   FileLock2,
   Home,
   ImagePlus,
   LandPlot,
+  Lock,
   Phone,
   Save,
   Star,
@@ -18,7 +19,6 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { YazdMap } from '../components/YazdMap';
-import { YazdPageHero } from '../components/YazdPageHero';
 import { useApp } from '../context/AppContext';
 import type { DealType, PropertyType } from '../types';
 import {
@@ -39,11 +39,9 @@ import {
   toPersianDigits,
   validateSubmissionStep,
 } from '../utils/propertyLogic';
-
 import type { VisionStudioSummary } from '../vision360';
 
 const DRAFT_KEY = 'bamyazd_property_submission_draft_v1';
-const KEYS_IMG = '/src/assets/images/banner_owner_keys_1796828170878.jpg';
 
 const BamYazdVisionStudio = lazy(() =>
   import('../vision360/components/BamYazdVisionStudio').then((m) => ({
@@ -52,12 +50,12 @@ const BamYazdVisionStudio = lazy(() =>
 );
 
 const STEPS = [
-  { num: 1, title: 'نوع ملک و معامله', desc: 'انتخاب کاربری و نوع واگذاری' },
-  { num: 2, title: 'موقعیت و مشخصات', desc: 'محله، نوع سند و ابعاد ملک' },
-  { num: 3, title: 'قیمت و ویژگی‌ها', desc: 'ارزش‌گذاری، انشعابات و امکانات' },
-  { num: 4, title: 'بازدید مجازی ۳۶۰° و تصاویر', desc: 'استودیوی BamYazd Vision 360، گالری و مدارک' },
-  { num: 5, title: 'اطلاعات مالک', desc: 'شماره تماس محفوظ برای مشاور' },
-  { num: 6, title: 'بررسی و ثبت نهایی', desc: 'بازبینی نهایی و ارسال به دفتر' },
+  { num: 1, title: 'نوع ملک و معامله' },
+  { num: 2, title: 'مشخصات اصلی' },
+  { num: 3, title: 'قیمت و امکانات' },
+  { num: 4, title: 'تور مجازی و تصاویر' },
+  { num: 5, title: 'اطلاعات مالک' },
+  { num: 6, title: 'تأیید و ثبت' },
 ];
 
 const INITIAL_DRAFT: SubmissionDraft = {
@@ -107,6 +105,12 @@ export function SubmitPropertyPage() {
     message: string;
   } | null>(null);
 
+  // Progressive disclosure toggles so every step stays light and calm
+  const [showStep2Details, setShowStep2Details] = useState(false);
+  const [showStep3More, setShowStep3More] = useState(false);
+  const [showPrivateDocs, setShowPrivateDocs] = useState(false);
+  const [showStep5More, setShowStep5More] = useState(false);
+
   useEffect(() => {
     if (user && !draft.ownerName) {
       setDraft((prev) => ({
@@ -119,6 +123,9 @@ export function SubmitPropertyPage() {
 
   const fieldCfg = getSubmissionFieldConfig(draft.propertyType);
   const advisorContact = advisors[0] || BRAND_ADVISORS_PUBLIC[0];
+  const tourLocked = Boolean(
+    step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady
+  );
 
   const updateDraft = (patch: Partial<SubmissionDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -127,17 +134,30 @@ export function SubmitPropertyPage() {
   const handleSaveDraft = () => {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-      notify('پیش‌نویس ثبت ملک ذخیره شد؛ هر زمان می‌توانید ادامه دهید.', 'success');
+      notify('پیش‌نویس ذخیره شد؛ هر زمان می‌توانید ادامه دهید.', 'success');
     } catch {
       notify('ذخیره محلی پیش‌نویس با محدودیت مرورگر مواجه شد.', 'error');
     }
   };
 
   const handleNext = () => {
+    if (step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady) {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      } catch {
+        // ignore
+      }
+      notify(
+        'برای ادامه با تور مجازی، ابتدا ورودی و فضای اصلی را اسکن و تأیید کنید یا کلید تور مجازی را خاموش نمایید.',
+        'error'
+      );
+      return;
+    }
+
     const stepErrors = validateSubmissionStep(step, draft);
     setErrors(stepErrors);
     if (Object.keys(stepErrors).length > 0) {
-      notify('لطفاً فیلدهای مشخص‌شده را کامل کنید.', 'error');
+      notify('لطفاً فیلدهای ضروری را تکمیل کنید.', 'error');
       return;
     }
     try {
@@ -151,7 +171,11 @@ export function SubmitPropertyPage() {
 
   const handleFileUpload = async (files: FileList | null, isPrivate = false) => {
     if (!files || files.length === 0) return;
-    if(!user){notify('برای بارگذاری تصویر ابتدا وارد حساب کاربری شوید.','error');navigate('/auth');return;}
+    if (!user) {
+      notify('برای بارگذاری تصویر ابتدا وارد حساب کاربری شوید.', 'error');
+      navigate('/auth');
+      return;
+    }
     setUploading(true);
     try {
       for (const file of Array.from(files).slice(0, isPrivate ? 3 : 6)) {
@@ -213,7 +237,11 @@ export function SubmitPropertyPage() {
 
   const handleFinalSubmit = async () => {
     if (submitting) return;
-    if(!user){notify('برای ثبت ملک ابتدا وارد حساب کاربری شوید.','error');navigate('/auth');return;}
+    if (!user) {
+      notify('برای ثبت ملک ابتدا وارد حساب کاربری شوید.', 'error');
+      navigate('/auth');
+      return;
+    }
     const allErrors = {
       ...validateSubmissionStep(1, draft),
       ...validateSubmissionStep(2, draft),
@@ -255,52 +283,38 @@ export function SubmitPropertyPage() {
 
   if (submittedResult) {
     return (
-      <main className="pb-14">
-        <YazdPageHero
-          mode="subpage"
-          leftAction="back"
-          rightAction="profile"
-          backFallback="/"
-          title="ثبت موفق ملک"
-          subtitle="آگهی شما در سامانه املاک بام یزد دریافت شد"
-          breadcrumb={[{ label: 'خانه', href: '/' }, { label: 'ثبت ملک' }]}
-        />
-        <div className="max-w-[720px] mx-auto px-4 sm:px-6 -mt-4 relative z-10">
-          <div className="card-luxury p-8 sm:p-10 text-center space-y-5">
-            <div className="w-16 h-16 mx-auto rounded-full gold-gradient-bright flex items-center justify-center shadow-md">
-              <CheckCircle2 className="w-8 h-8 text-[#2C2118]" />
-            </div>
-            <h1 className="text-2xl font-extrabold text-[#2C2118]">ملک شما با موفقیت ثبت شد</h1>
-            <p className="text-sm sm:text-base text-[#6A5A4D] leading-8 max-w-lg mx-auto">
-              {submittedResult.message}
-            </p>
-            <div className="inline-flex flex-wrap items-center justify-center gap-4 px-5 py-3 rounded-full bg-[#FBF4EB] border border-[#E6D5BE]">
-              <span className="text-xs text-[#7D6C5D]">کد پیگیری:</span>
-              <span className="text-base font-extrabold text-[#2C2118] tabular-nums" dir="ltr">
-                {submittedResult.trackingCode}
-              </span>
-              <span className="text-xs text-[#A87314] font-bold">· در انتظار بررسی دفتر</span>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => navigate(user ? '/dashboard' : '/')}
-                className="btn-primary h-11 px-6 text-sm"
-              >
-                {user ? 'پیگیری در پنل کاربری' : 'بازگشت به صفحه اصلی'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubmittedResult(null);
-                  setDraft(INITIAL_DRAFT);
-                  setStep(1);
-                }}
-                className="btn-secondary h-11 px-6 text-sm"
-              >
-                ثبت ملک جدید
-              </button>
-            </div>
+      <main dir="rtl" className="min-h-[70vh] bg-[#F7F7F5] px-4 py-12">
+        <div className="max-w-lg mx-auto rounded-2xl bg-white border border-[#E5E5E0] p-8 text-center space-y-5 shadow-sm">
+          <div className="w-14 h-14 mx-auto rounded-full bg-[#18181B] flex items-center justify-center">
+            <CheckCircle2 className="w-7 h-7 text-white" />
+          </div>
+          <h1 className="text-xl font-extrabold text-[#18181B]">ملک شما با موفقیت ثبت شد</h1>
+          <p className="text-sm text-[#5B5F69] leading-7">{submittedResult.message}</p>
+          <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] text-xs">
+            <span className="text-[#666B75]">کد پیگیری:</span>
+            <span className="font-extrabold text-[#18181B] tabular-nums" dir="ltr">
+              {submittedResult.trackingCode}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => navigate(user ? '/dashboard' : '/')}
+              className="btn-primary min-h-[46px] px-6 rounded-xl text-sm font-bold"
+            >
+              {user ? 'پیگیری در پنل' : 'بازگشت به خانه'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmittedResult(null);
+                setDraft(INITIAL_DRAFT);
+                setStep(1);
+              }}
+              className="min-h-[46px] px-6 rounded-xl bg-[#F7F7F5] border border-[#E4E4E0] text-[#18181B] text-sm font-bold"
+            >
+              ثبت ملک جدید
+            </button>
           </div>
         </div>
       </main>
@@ -309,94 +323,68 @@ export function SubmitPropertyPage() {
 
   const pricePerSqm = calculatePricePerSqm(draft);
   const progressPercent = Math.round((step / STEPS.length) * 100);
+  const allRelevantAmenities = fieldCfg.amenityGroups
+    .flatMap((g) => g.ids)
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .map((id) => ALL_AMENITIES.find((a) => a.id === id))
+    .filter((x): x is (typeof ALL_AMENITIES)[number] => Boolean(x));
+  const quickAmenities = allRelevantAmenities.slice(0, 6);
+  const extraAmenities = allRelevantAmenities.slice(6);
 
   return (
-    <main className="pb-14">
-      <YazdPageHero
-        mode="subpage"
-        leftAction="back"
-        rightAction="profile"
-        backFallback="/"
-        title="ثبت ملک در بام یزد"
-        subtitle={`گام ${toPersianDigits(step)} از ${toPersianDigits(STEPS.length)} · ${STEPS[step - 1].title}`}
-        breadcrumb={[{ label: 'خانه', href: '/' }, { label: 'ثبت ملک' }]}
-      />
+    <main dir="rtl" className="min-h-screen bg-[#F7F7F5] pb-[calc(env(safe-area-inset-bottom,0px)+32px)]">
+      {/* Slim Single-Row Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E5E5E0]">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => (step > 1 ? setStep((s) => s - 1) : navigate('/'))}
+            className="min-h-[40px] px-2 -mr-2 rounded-lg text-sm font-bold text-[#18181B] hover:bg-[#F7F7F5] inline-flex items-center gap-1"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>{step > 1 ? 'قبلی' : 'بازگشت'}</span>
+          </button>
 
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 -mt-4 relative z-10 space-y-6">
-        {/* Responsive Stepper: Golden progress on mobile, 6-col porcelain rail on desktop */}
-        <div className="card-luxury p-3.5 sm:p-4">
-          <div className="md:hidden space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-extrabold text-[#2C2118]">
-                {toPersianDigits(step)}. {STEPS[step - 1].title}
-              </span>
-              <span className="font-bold text-[#A87314] tabular-nums">
-                {toPersianDigits(progressPercent)}٪
-              </span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-[#EFE4D6] overflow-hidden">
-              <div
-                className="h-full gold-gradient-bright rounded-full transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
+          <span className="text-sm font-extrabold text-[#18181B] truncate">
+            ثبت ملک · گام {toPersianDigits(step)} از {toPersianDigits(STEPS.length)}
+          </span>
 
-          <div className="hidden md:grid md:grid-cols-6 gap-2">
-            {STEPS.map((s) => {
-              const active = s.num === step;
-              const done = s.num < step;
-              return (
-                <button
-                  key={s.num}
-                  type="button"
-                  onClick={() => {
-                    if (s.num < step) setStep(s.num);
-                  }}
-                  disabled={s.num > step}
-                  className={`flex items-center gap-2 px-2.5 py-2.5 rounded-2xl transition-all text-right ${
-                    active
-                      ? 'gold-gradient-deep text-white font-bold'
-                      : done
-                      ? 'bg-[#F7EFE6] border border-[#E5D6C3] text-[#2C2118] hover:border-[#C69022]'
-                      : 'text-[#958271] cursor-default'
-                  }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 tabular-nums ${
-                      active
-                        ? 'gold-gradient-bright text-[#2A1D0D]'
-                        : done
-                        ? 'bg-[#2C2118] text-[#F5C74F]'
-                        : 'bg-[#F2E7DA] border border-[#E5D6C3]'
-                    }`}
-                  >
-                    {done ? <Check className="w-3.5 h-3.5" /> : toPersianDigits(s.num)}
-                  </span>
-                  <span className="text-xs truncate">{s.title}</span>
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            className="min-h-[40px] px-2.5 rounded-lg text-xs font-bold text-[#5B5F69] hover:text-[#18181B] hover:bg-[#F7F7F5] inline-flex items-center gap-1"
+          >
+            <Save className="w-4 h-4 text-[#9A7B3E]" />
+            <span className="hidden sm:inline">ذخیره</span>
+          </button>
         </div>
 
-      {/* Main Form + Sticky Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-8 card-luxury p-5 sm:p-7 space-y-6">
-          <div className="border-b border-[#EAE2D7] pb-4">
-            <h2 className="text-base sm:text-lg font-bold text-[#232428]">
-              گام {toPersianDigits(step)}: {STEPS[step - 1].title}
-            </h2>
-            <p className="text-xs text-[#75716B] mt-0.5">{STEPS[step - 1].desc}</p>
-          </div>
+        {/* Thin Gold Progress Bar */}
+        <div className="h-1 bg-[#ECECE9]">
+          <div
+            className="h-full bg-[#C29A45] transition-all duration-300"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      </header>
 
-          {/* STEP 1 */}
+      {/* Single Calm Centered Form Column */}
+      <div className="max-w-2xl mx-auto px-4 pt-6 space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#18181B]">
+            {STEPS[step - 1].title}
+          </h1>
+          <span className="text-xs font-bold text-[#7D622D] tabular-nums">
+            {toPersianDigits(progressPercent)}٪
+          </span>
+        </div>
+
+        <section className="rounded-2xl bg-white border border-[#E5E5E0] p-4 sm:p-6 space-y-5 shadow-[0_1px_2px_rgba(20,20,22,0.03)]">
+          {/* STEP 1: Property & Deal Type */}
           {step === 1 && (
             <div className="space-y-6">
               <div>
-                <span className="block text-sm font-bold text-[#232428] mb-3">
-                  نوع ملک را انتخاب کنید *
-                </span>
+                <span className="block text-sm font-bold text-[#18181B] mb-3">نوع ملک</span>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {(
                     [
@@ -430,38 +418,43 @@ export function SubmitPropertyPage() {
                                 : '',
                           });
                         }}
-                        className={`min-h-[56px] px-3.5 py-3 rounded-xl border flex items-center gap-2.5 text-right transition-colors ${
+                        className={`min-h-[52px] px-3.5 rounded-xl border flex items-center gap-2.5 text-right text-sm transition-colors ${
+                          item.id === 'other' ? 'col-span-2 sm:col-span-1 justify-center sm:justify-start' : ''
+                        } ${
                           selected
-                            ? 'bg-[#2F3035] border-[#2F3035] text-[#FAF7F1] font-semibold'
-                            : 'bg-white border-[#DDD3C7] text-[#2F3035] hover:border-[#BFB19E]'
+                            ? 'bg-[#F4F4F2] border-[#9A7B3E] text-[#18181B] font-extrabold shadow-[0_2px_8px_-4px_rgba(154,114,32,0.3)]'
+                            : 'bg-white border-[#E4E4E0] text-[#27272A] hover:border-[#9A7B3E]/60'
                         }`}
                       >
                         <Icon
-                          className={`w-4.5 h-4.5 shrink-0 ${
-                            selected ? 'text-[#E7D09B]' : 'text-[#B48F46]'
+                          className={`w-4 h-4 shrink-0 ${
+                            selected ? 'text-[#7D622D]' : 'text-[#71717A]'
                           }`}
                         />
-                        <span className="text-xs sm:text-sm">{item.label}</span>
+                        <span className="truncate">{item.label}</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#EAE2D7]">
-                <span className="block text-sm font-bold text-[#232428] mb-3">نوع معامله *</span>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {(Object.keys(DEAL_TYPE_LABELS) as DealType[]).map((deal) => {
+              <div className="pt-4 border-t border-[#ECECE9]">
+                <span className="block text-sm font-bold text-[#18181B] mb-3">نوع معامله</span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(Object.keys(DEAL_TYPE_LABELS) as DealType[]).map((deal, idx, arr) => {
                     const selected = draft.dealType === deal;
+                    const isOddLast = idx === arr.length - 1 && arr.length % 2 === 1;
                     return (
                       <button
                         key={deal}
                         type="button"
                         onClick={() => updateDraft({ dealType: deal })}
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
+                        className={`min-h-[46px] px-3 rounded-xl border text-sm font-bold transition-colors ${
+                          isOddLast ? 'col-span-2 sm:col-span-1' : ''
+                        } ${
                           selected
-                            ? 'bg-[#C29E56] border-[#B08B43] text-[#1F2024]'
-                            : 'bg-white border-[#DDD3C7] text-[#54524E] hover:border-[#BFB19E]'
+                            ? 'gold-gradient-bright border-[#B58D39]/70 text-[#18181B]'
+                            : 'bg-white border-[#E4E4E0] text-[#4B4F58] hover:border-[#9A7B3E]/60'
                         }`}
                       >
                         {DEAL_TYPE_LABELS[deal]}
@@ -473,12 +466,12 @@ export function SubmitPropertyPage() {
             </div>
           )}
 
-          {/* STEP 2 */}
+          {/* STEP 2: Essentials upfront, optional details collapsed */}
           {step === 2 && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div>
-                <label htmlFor="sub-title" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  عنوان کوتاه و دقیق آگهی *
+                <label htmlFor="sub-title" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                  عنوان کوتاه آگهی *
                 </label>
                 <input
                   id="sub-title"
@@ -486,15 +479,15 @@ export function SubmitPropertyPage() {
                   value={draft.title}
                   onChange={(e) => updateDraft({ title: e.target.value })}
                   placeholder={`مثال: ${PROPERTY_TYPE_LABELS[draft.propertyType]} خوش‌نقشه در صفائیه`}
-                  className="input-luxury h-11 px-3.5"
+                  className="input-luxury !rounded-xl h-12 px-3.5 text-sm"
                 />
                 {errors.title && <p className="text-xs text-[#9E2A2B] mt-1">{errors.title}</p>}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label htmlFor="sub-nb" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    محله / محدوده در یزد *
+                  <label htmlFor="sub-nb" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                    محله در یزد *
                   </label>
                   <select
                     id="sub-nb"
@@ -508,12 +501,12 @@ export function SubmitPropertyPage() {
                         lng: nb?.lng || draft.lng,
                       });
                     }}
-                    className="select-luxury w-full h-11 text-sm"
+                    className="select-luxury !rounded-xl w-full h-12 text-sm"
                   >
                     <option value="">انتخاب محله</option>
                     {neighborhoods.map((nb) => (
                       <option key={nb.id} value={nb.name}>
-                        {nb.name} ({nb.district})
+                        {nb.name}
                       </option>
                     ))}
                   </select>
@@ -522,73 +515,10 @@ export function SubmitPropertyPage() {
                   )}
                 </div>
 
-                <div>
-                  <label htmlFor="sub-deed" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    نوع سند و وضعیت مالکیت
-                  </label>
-                  <select
-                    id="sub-deed"
-                    value={draft.deedType || ''}
-                    onChange={(e) => updateDraft({ deedType: e.target.value })}
-                    className="select-luxury w-full h-11 text-sm"
-                  >
-                    <option value="">انتخاب نوع سند</option>
-                    {fieldCfg.deedOptions.map((deed) => (
-                      <option key={deed} value={deed}>
-                        {deed}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="sub-addr" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  آدرس دقیق ملک (محفوظ برای مشاور)
-                </label>
-                <input
-                  id="sub-addr"
-                  type="text"
-                  value={draft.exactAddress}
-                  onChange={(e) => updateDraft({ exactAddress: e.target.value })}
-                  placeholder="خیابان، کوچه، پلاک..."
-                  className="input-luxury h-11 px-3.5"
-                />
-                <label className="mt-2 inline-flex items-center gap-2 text-xs text-[#625F5B] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={draft.showExactAddress}
-                    onChange={(e) => updateDraft({ showExactAddress: e.target.checked })}
-                    className="accent-[#2F3035]"
-                  />
-                  <span>اجازه نمایش عمومی آدرس دقیق در صفحه آگهی را می‌دهم</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 pt-3 border-t border-[#EAE2D7]">
-                {fieldCfg.showLandArea && (
+                {fieldCfg.showBuildingArea ? (
                   <div>
-                    <label htmlFor="sub-land" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      متراژ زمین (متر) {fieldCfg.requireLandArea ? '*' : ''}
-                    </label>
-                    <input
-                      id="sub-land"
-                      type="number"
-                      min={1}
-                      value={draft.landArea || ''}
-                      onChange={(e) =>
-                        updateDraft({ landArea: e.target.value ? Number(e.target.value) : undefined })
-                      }
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                    {errors.landArea && <p className="text-xs text-[#9E2A2B] mt-1">{errors.landArea}</p>}
-                  </div>
-                )}
-
-                {fieldCfg.showBuildingArea && (
-                  <div>
-                    <label htmlFor="sub-area" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      متراژ بنا (متر) {fieldCfg.requireBuildingArea ? '*' : ''}
+                    <label htmlFor="sub-area" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                      متراژ بنا (متر مربع) {fieldCfg.requireBuildingArea ? '*' : ''}
                     </label>
                     <input
                       id="sub-area"
@@ -600,269 +530,373 @@ export function SubmitPropertyPage() {
                           buildingArea: e.target.value ? Number(e.target.value) : undefined,
                         })
                       }
-                      className="input-luxury h-11 px-3 tabular-nums"
+                      placeholder="مثلاً ۱۲۰"
+                      className="input-luxury !rounded-xl h-12 px-3.5 tabular-nums"
                     />
                     {errors.buildingArea && (
                       <p className="text-xs text-[#9E2A2B] mt-1">{errors.buildingArea}</p>
                     )}
                   </div>
-                )}
-
-                {fieldCfg.showBedrooms && (
+                ) : fieldCfg.showLandArea ? (
                   <div>
-                    <label htmlFor="sub-beds" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      تعداد خواب
+                    <label htmlFor="sub-land" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                      متراژ زمین (متر مربع) {fieldCfg.requireLandArea ? '*' : ''}
                     </label>
                     <input
-                      id="sub-beds"
-                      type="number"
-                      min={0}
-                      max={12}
-                      value={draft.bedrooms ?? ''}
-                      onChange={(e) =>
-                        updateDraft({
-                          bedrooms: e.target.value !== '' ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                  </div>
-                )}
-
-                {fieldCfg.showBathrooms && (
-                  <div>
-                    <label htmlFor="sub-baths" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      تعداد سرویس
-                    </label>
-                    <input
-                      id="sub-baths"
-                      type="number"
-                      min={0}
-                      max={10}
-                      value={draft.bathrooms ?? ''}
-                      onChange={(e) =>
-                        updateDraft({
-                          bathrooms: e.target.value !== '' ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                  </div>
-                )}
-
-                {fieldCfg.showBuildYear && (
-                  <div>
-                    <label htmlFor="sub-year" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      سال ساخت
-                    </label>
-                    <input
-                      id="sub-year"
-                      type="number"
-                      min={1340}
-                      max={1406}
-                      placeholder="1403"
-                      value={draft.buildYear || ''}
-                      onChange={(e) =>
-                        updateDraft({
-                          buildYear: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                  </div>
-                )}
-
-                {fieldCfg.showFloor && (
-                  <>
-                    <div>
-                      <label htmlFor="sub-floor" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                        طبقه
-                      </label>
-                      <input
-                        id="sub-floor"
-                        type="number"
-                        min={0}
-                        max={30}
-                        value={draft.floor ?? ''}
-                        onChange={(e) =>
-                          updateDraft({
-                            floor: e.target.value !== '' ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="input-luxury h-11 px-3 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="sub-tfloors" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                        کل طبقات
-                      </label>
-                      <input
-                        id="sub-tfloors"
-                        type="number"
-                        min={1}
-                        max={40}
-                        value={draft.totalFloors || ''}
-                        onChange={(e) =>
-                          updateDraft({
-                            totalFloors: e.target.value ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="input-luxury h-11 px-3 tabular-nums"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {fieldCfg.showFrontage && (
-                  <div>
-                    <label htmlFor="sub-front" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      عرض بر (متر)
-                    </label>
-                    <input
-                      id="sub-front"
+                      id="sub-land"
                       type="number"
                       min={1}
-                      value={draft.frontage || ''}
+                      value={draft.landArea || ''}
                       onChange={(e) =>
                         updateDraft({
-                          frontage: e.target.value ? Number(e.target.value) : undefined,
+                          landArea: e.target.value ? Number(e.target.value) : undefined,
                         })
                       }
-                      placeholder="مثلاً ۱۰"
-                      className="input-luxury h-11 px-3 tabular-nums"
+                      placeholder="مثلاً ۲۵۰"
+                      className="input-luxury !rounded-xl h-12 px-3.5 tabular-nums"
                     />
+                    {errors.landArea && (
+                      <p className="text-xs text-[#9E2A2B] mt-1">{errors.landArea}</p>
+                    )}
                   </div>
-                )}
-
-                {fieldCfg.showAlleyWidth && (
-                  <div>
-                    <label htmlFor="sub-alley" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      عرض معبر (متر)
-                    </label>
-                    <input
-                      id="sub-alley"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={draft.alleyWidth || ''}
-                      onChange={(e) =>
-                        updateDraft({
-                          alleyWidth: e.target.value ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      placeholder="مثلاً ۱۲"
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                  </div>
-                )}
-
-                {fieldCfg.showLandUse && (
-                  <div>
-                    <label htmlFor="sub-landuse" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      کاربری زمین
-                    </label>
-                    <select
-                      id="sub-landuse"
-                      value={draft.landUse || ''}
-                      onChange={(e) => updateDraft({ landUse: e.target.value })}
-                      className="select-luxury w-full h-11 text-xs sm:text-sm"
-                    >
-                      <option value="">انتخاب کاربری</option>
-                      {LAND_USE_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {fieldCfg.showOrientation && (
-                  <div>
-                    <label htmlFor="sub-orient" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      جهت ملک
-                    </label>
-                    <select
-                      id="sub-orient"
-                      value={draft.orientation || ''}
-                      onChange={(e) => updateDraft({ orientation: e.target.value })}
-                      className="select-luxury w-full h-11 text-xs sm:text-sm"
-                    >
-                      <option value="">انتخاب جهت</option>
-                      {ORIENTATION_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {fieldCfg.showPermitStatus && (
-                  <div>
-                    <label htmlFor="sub-permit" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      وضعیت پروانه
-                    </label>
-                    <select
-                      id="sub-permit"
-                      value={draft.permitStatus || ''}
-                      onChange={(e) => updateDraft({ permitStatus: e.target.value })}
-                      className="select-luxury w-full h-11 text-xs sm:text-sm"
-                    >
-                      <option value="">انتخاب وضعیت</option>
-                      {PERMIT_STATUS_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {fieldCfg.showParking && (
-                  <div>
-                    <label htmlFor="sub-park" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      ظرفیت پارکینگ
-                    </label>
-                    <input
-                      id="sub-park"
-                      type="number"
-                      min={0}
-                      max={10}
-                      value={draft.parking ?? ''}
-                      onChange={(e) =>
-                        updateDraft({
-                          parking: e.target.value !== '' ? Number(e.target.value) : undefined,
-                        })
-                      }
-                      className="input-luxury h-11 px-3 tabular-nums"
-                    />
-                  </div>
-                )}
+                ) : null}
               </div>
 
-              <div className="pt-3 border-t border-[#EAE2D7]">
-                <span className="block text-xs font-semibold text-[#54524E] mb-2">
-                  تعیین موقعیت تقریبی روی نقشه یزد
-                </span>
-                <YazdMap
-                  pickLocation={{
-                    lat: draft.lat,
-                    lng: draft.lng,
-                    onChange: (lat, lng) => updateDraft({ lat, lng }),
-                  }}
-                  heightClass="h-[240px]"
-                />
+              {/* Collapsed Optional Details + Map */}
+              <div className="pt-2 border-t border-[#ECECE9]">
+                <button
+                  type="button"
+                  onClick={() => setShowStep2Details((v) => !v)}
+                  aria-expanded={showStep2Details}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#F7F7F5] hover:bg-[#F4F4F2] text-xs font-bold text-[#4B4F58] flex items-center justify-between"
+                >
+                  <span>جزئیات تکمیلی و نقشه (اختیاری)</span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${showStep2Details ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {showStep2Details && (
+                  <div className="pt-4 space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {fieldCfg.showLandArea && fieldCfg.showBuildingArea && (
+                        <div>
+                          <label htmlFor="sub-land-extra" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            متراژ زمین (متر)
+                          </label>
+                          <input
+                            id="sub-land-extra"
+                            type="number"
+                            min={1}
+                            value={draft.landArea || ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                landArea: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label htmlFor="sub-deed" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                          نوع سند
+                        </label>
+                        <select
+                          id="sub-deed"
+                          value={draft.deedType || ''}
+                          onChange={(e) => updateDraft({ deedType: e.target.value })}
+                          className="select-luxury !rounded-xl w-full h-11 text-xs"
+                        >
+                          <option value="">انتخاب سند</option>
+                          {fieldCfg.deedOptions.map((deed) => (
+                            <option key={deed} value={deed}>
+                              {deed}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {fieldCfg.showBedrooms && (
+                        <div>
+                          <label htmlFor="sub-beds" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            تعداد خواب
+                          </label>
+                          <input
+                            id="sub-beds"
+                            type="number"
+                            min={0}
+                            max={12}
+                            value={draft.bedrooms ?? ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                bedrooms: e.target.value !== '' ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      {fieldCfg.showBathrooms && (
+                        <div>
+                          <label htmlFor="sub-baths" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            تعداد سرویس
+                          </label>
+                          <input
+                            id="sub-baths"
+                            type="number"
+                            min={0}
+                            max={10}
+                            value={draft.bathrooms ?? ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                bathrooms: e.target.value !== '' ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      {fieldCfg.showBuildYear && (
+                        <div>
+                          <label htmlFor="sub-year" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            سال ساخت
+                          </label>
+                          <input
+                            id="sub-year"
+                            type="number"
+                            min={1340}
+                            max={1406}
+                            placeholder="1403"
+                            value={draft.buildYear || ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                buildYear: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      {fieldCfg.showFloor && (
+                        <>
+                          <div>
+                            <label htmlFor="sub-floor" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                              طبقه
+                            </label>
+                            <input
+                              id="sub-floor"
+                              type="number"
+                              min={0}
+                              max={30}
+                              value={draft.floor ?? ''}
+                              onChange={(e) =>
+                                updateDraft({
+                                  floor: e.target.value !== '' ? Number(e.target.value) : undefined,
+                                })
+                              }
+                              className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="sub-tfloors" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                              کل طبقات
+                            </label>
+                            <input
+                              id="sub-tfloors"
+                              type="number"
+                              min={1}
+                              max={40}
+                              value={draft.totalFloors || ''}
+                              onChange={(e) =>
+                                updateDraft({
+                                  totalFloors: e.target.value ? Number(e.target.value) : undefined,
+                                })
+                              }
+                              className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {fieldCfg.showFrontage && (
+                        <div>
+                          <label htmlFor="sub-front" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            عرض بر (متر)
+                          </label>
+                          <input
+                            id="sub-front"
+                            type="number"
+                            min={1}
+                            value={draft.frontage || ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                frontage: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      {fieldCfg.showAlleyWidth && (
+                        <div>
+                          <label htmlFor="sub-alley" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            عرض معبر (متر)
+                          </label>
+                          <input
+                            id="sub-alley"
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={draft.alleyWidth || ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                alleyWidth: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+
+                      {fieldCfg.showLandUse && (
+                        <div>
+                          <label htmlFor="sub-landuse" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            کاربری
+                          </label>
+                          <select
+                            id="sub-landuse"
+                            value={draft.landUse || ''}
+                            onChange={(e) => updateDraft({ landUse: e.target.value })}
+                            className="select-luxury !rounded-xl w-full h-11 text-xs"
+                          >
+                            <option value="">انتخاب کاربری</option>
+                            {LAND_USE_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {fieldCfg.showOrientation && (
+                        <div>
+                          <label htmlFor="sub-orient" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            جهت ملک
+                          </label>
+                          <select
+                            id="sub-orient"
+                            value={draft.orientation || ''}
+                            onChange={(e) => updateDraft({ orientation: e.target.value })}
+                            className="select-luxury !rounded-xl w-full h-11 text-xs"
+                          >
+                            <option value="">انتخاب جهت</option>
+                            {ORIENTATION_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {fieldCfg.showPermitStatus && (
+                        <div>
+                          <label htmlFor="sub-permit" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            وضعیت پروانه
+                          </label>
+                          <select
+                            id="sub-permit"
+                            value={draft.permitStatus || ''}
+                            onChange={(e) => updateDraft({ permitStatus: e.target.value })}
+                            className="select-luxury !rounded-xl w-full h-11 text-xs"
+                          >
+                            <option value="">انتخاب وضعیت</option>
+                            {PERMIT_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {fieldCfg.showParking && (
+                        <div>
+                          <label htmlFor="sub-park" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                            تعداد پارکینگ
+                          </label>
+                          <input
+                            id="sub-park"
+                            type="number"
+                            min={0}
+                            max={10}
+                            value={draft.parking ?? ''}
+                            onChange={(e) =>
+                              updateDraft({
+                                parking: e.target.value !== '' ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="input-luxury !rounded-xl h-11 px-3 tabular-nums"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="sub-addr" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                        آدرس دقیق (محفوظ برای مشاور)
+                      </label>
+                      <input
+                        id="sub-addr"
+                        type="text"
+                        value={draft.exactAddress}
+                        onChange={(e) => updateDraft({ exactAddress: e.target.value })}
+                        placeholder="خیابان، کوچه، پلاک..."
+                        className="input-luxury !rounded-xl h-11 px-3.5 text-sm"
+                      />
+                      <label className="mt-2 inline-flex items-center gap-2 text-xs text-[#5B5F69] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.showExactAddress}
+                          onChange={(e) => updateDraft({ showExactAddress: e.target.checked })}
+                          className="accent-[#18181B]"
+                        />
+                        <span>نمایش عمومی آدرس دقیق در آگهی مجاز است</span>
+                      </label>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-semibold text-[#5B5F69] mb-2">
+                        موقعیت تقریبی روی نقشه
+                      </span>
+                      <YazdMap
+                        pickLocation={{
+                          lat: draft.lat,
+                          lng: draft.lng,
+                          onChange: (lat, lng) => updateDraft({ lat, lng }),
+                        }}
+                        heightClass="h-[220px]"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* STEP 3 */}
+          {/* STEP 3: Price + quick amenities upfront, rest collapsed */}
           {step === 3 && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {(draft.dealType === 'sale' || draft.dealType === 'presale') && (
                 <div>
-                  <label htmlFor="sub-price" className="block text-xs font-semibold text-[#54524E] mb-1.5">
+                  <label htmlFor="sub-price" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
                     قیمت کل ملک (تومان) *
                   </label>
                   <input
@@ -877,15 +911,15 @@ export function SubmitPropertyPage() {
                       })
                     }
                     placeholder="مثلاً 12000000000"
-                    className="input-luxury h-12 px-4 text-base font-bold tabular-nums"
+                    className="input-luxury !rounded-xl h-12 px-4 text-base font-bold tabular-nums"
                   />
                   {draft.priceTotal ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#54524E] tabular-nums">
-                      <span className="font-bold text-[#9A7A3A]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#5B5F69] tabular-nums">
+                      <span className="font-bold text-[#7D622D]">
                         {formatTomanCompact(draft.priceTotal)}
                       </span>
                       {pricePerSqm && (
-                        <span>· هر متر مربع: {formatTomanCompact(pricePerSqm)}</span>
+                        <span>· هر متر: {formatTomanCompact(pricePerSqm)}</span>
                       )}
                     </div>
                   ) : null}
@@ -896,10 +930,10 @@ export function SubmitPropertyPage() {
               )}
 
               {(draft.dealType === 'rent' || draft.dealType === 'full_mortgage') && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label htmlFor="sub-dep" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      مبلغ ودیعه / رهن (تومان) *
+                    <label htmlFor="sub-dep" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                      مبلغ رهن / ودیعه (تومان) *
                     </label>
                     <input
                       id="sub-dep"
@@ -910,10 +944,10 @@ export function SubmitPropertyPage() {
                       onChange={(e) =>
                         updateDraft({ deposit: e.target.value ? Number(e.target.value) : undefined })
                       }
-                      className="input-luxury h-11 px-3.5 tabular-nums"
+                      className="input-luxury !rounded-xl h-12 px-3.5 tabular-nums"
                     />
                     {draft.deposit ? (
-                      <div className="text-xs text-[#9A7A3A] font-semibold mt-1">
+                      <div className="text-xs text-[#7D622D] font-semibold mt-1">
                         {formatTomanCompact(draft.deposit)}
                       </div>
                     ) : null}
@@ -922,7 +956,7 @@ export function SubmitPropertyPage() {
 
                   {draft.dealType === 'rent' && (
                     <div>
-                      <label htmlFor="sub-rent" className="block text-xs font-semibold text-[#54524E] mb-1.5">
+                      <label htmlFor="sub-rent" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
                         اجاره ماهانه (تومان) *
                       </label>
                       <input
@@ -936,10 +970,10 @@ export function SubmitPropertyPage() {
                             monthlyRent: e.target.value !== '' ? Number(e.target.value) : undefined,
                           })
                         }
-                        className="input-luxury h-11 px-3.5 tabular-nums"
+                        className="input-luxury !rounded-xl h-12 px-3.5 tabular-nums"
                       />
                       {draft.monthlyRent ? (
-                        <div className="text-xs text-[#9A7A3A] font-semibold mt-1">
+                        <div className="text-xs text-[#7D622D] font-semibold mt-1">
                           {formatTomanCompact(draft.monthlyRent)}
                         </div>
                       ) : null}
@@ -952,9 +986,9 @@ export function SubmitPropertyPage() {
               )}
 
               {draft.dealType === 'exchange' && (
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div>
-                    <label htmlFor="sub-swap" className="block text-xs font-semibold text-[#54524E] mb-1.5">
+                    <label htmlFor="sub-swap" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
                       شرایط معاوضه *
                     </label>
                     <textarea
@@ -962,16 +996,16 @@ export function SubmitPropertyPage() {
                       rows={3}
                       value={draft.swapConditions || ''}
                       onChange={(e) => updateDraft({ swapConditions: e.target.value })}
-                      placeholder="مثال: معاوضه با آپارتمان کوچک‌تر در صفائیه + مابه‌التفاوت"
-                      className="input-luxury p-3"
+                      placeholder="مثال: معاوضه با آپارتمان کوچک‌تر + مابه‌التفاوت"
+                      className="input-luxury !rounded-xl p-3 text-sm"
                     />
                     {errors.swapConditions && (
                       <p className="text-xs text-[#9E2A2B] mt-1">{errors.swapConditions}</p>
                     )}
                   </div>
                   <div>
-                    <label htmlFor="sub-est" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                      ارزش تقریبی ملک (تومان — اختیاری)
+                    <label htmlFor="sub-est" className="block text-xs font-semibold text-[#5B5F69] mb-1">
+                      ارزش تقریبی (تومان — اختیاری)
                     </label>
                     <input
                       id="sub-est"
@@ -983,43 +1017,70 @@ export function SubmitPropertyPage() {
                           priceTotal: e.target.value ? Number(e.target.value) : undefined,
                         })
                       }
-                      className="input-luxury h-11 px-3.5 tabular-nums"
+                      className="input-luxury !rounded-xl h-11 px-3.5 tabular-nums"
                     />
                   </div>
                 </div>
               )}
 
-              {/* Categorized Amenities separated by hairline dividers (Zero cards-within-cards) */}
-              <div className="space-y-5 pt-4 border-t border-[#EAE2D7]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-[#232428]">
-                    ویژگی‌ها و انشعابات {PROPERTY_TYPE_LABELS[draft.propertyType]}
-                  </span>
-                  {draft.amenities.length > 0 && (
-                    <span className="text-xs font-semibold text-[#9A7A3A] tabular-nums">
-                      {toPersianDigits(draft.amenities.length)} مورد انتخاب‌شده
-                    </span>
-                  )}
+              {/* Quick Top 6 Amenities */}
+              {quickAmenities.length > 0 && (
+                <div className="pt-4 border-t border-[#ECECE9] space-y-2.5">
+                  <span className="block text-xs font-bold text-[#4B4F58]">امکانات مهم</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {quickAmenities.map((am) => {
+                      const active = draft.amenities.includes(am.id);
+                      return (
+                        <button
+                          key={am.id}
+                          type="button"
+                          onClick={() => {
+                            const next = active
+                              ? draft.amenities.filter((x) => x !== am.id)
+                              : [...draft.amenities, am.id];
+                            updateDraft({ amenities: next });
+                          }}
+                          className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold transition-colors text-right ${
+                            active
+                              ? 'bg-[#F4F4F2] border-[#9A7B3E] text-[#18181B]'
+                              : 'bg-white border-[#E4E4E0] text-[#52525B] hover:border-[#9A7B3E]/60'
+                          }`}
+                        >
+                          {am.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+              )}
 
-                {fieldCfg.amenityGroups.map((group) => {
-                  const items = group.ids
-                    .map((id) => ALL_AMENITIES.find((a) => a.id === id))
-                    .filter((x): x is (typeof ALL_AMENITIES)[number] => Boolean(x));
-                  if (items.length === 0) return null;
-                  return (
-                    <div key={group.title} className="space-y-2.5">
-                      <span className="block text-xs font-semibold text-[#625F5B]">{group.title}</span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                        {items.map((am) => {
+              {/* Collapsed Remaining Amenities & Description */}
+              <div className="pt-2 border-t border-[#ECECE9]">
+                <button
+                  type="button"
+                  onClick={() => setShowStep3More((v) => !v)}
+                  aria-expanded={showStep3More}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#F7F7F5] hover:bg-[#F4F4F2] text-xs font-bold text-[#4B4F58] flex items-center justify-between"
+                >
+                  <span>امکانات بیشتر و توضیحات (اختیاری)</span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${showStep3More ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {showStep3More && (
+                  <div className="pt-4 space-y-4">
+                    {extraAmenities.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {extraAmenities.map((am) => {
                           const active = draft.amenities.includes(am.id);
                           return (
                             <label
                               key={am.id}
                               className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
                                 active
-                                  ? 'bg-[#2F3035] border-[#2F3035] text-[#FAF7F1] font-medium'
-                                  : 'bg-white border-[#DDD3C7] text-[#4B4946] hover:border-[#BFB19E]'
+                                  ? 'bg-[#F4F4F2] border-[#9A7B3E] text-[#18181B] font-semibold'
+                                  : 'bg-white border-[#E4E4E0] text-[#4B4F58]'
                               }`}
                             >
                               <input
@@ -1031,75 +1092,66 @@ export function SubmitPropertyPage() {
                                     : [...draft.amenities, am.id];
                                   updateDraft({ amenities: next });
                                 }}
-                                className="accent-[#C29E56] shrink-0"
+                                className="accent-[#18181B] shrink-0"
                               />
                               <span className="leading-snug">{am.label}</span>
                             </label>
                           );
                         })}
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    )}
 
-              <div className="pt-4 border-t border-[#EAE2D7]">
-                <label htmlFor="sub-desc" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  توضیحات تکمیلی ملک
-                </label>
-                <textarea
-                  id="sub-desc"
-                  rows={4}
-                  value={draft.description}
-                  onChange={(e) => updateDraft({ description: e.target.value })}
-                  placeholder="ویژگی‌های معماری، نورگیری، دسترسی محلی، وضعیت سند و شرایط تحویل..."
-                  className="input-luxury p-3.5"
-                />
+                    <div>
+                      <label htmlFor="sub-desc" className="block text-xs font-semibold text-[#5B5F69] mb-1.5">
+                        توضیحات ملک
+                      </label>
+                      <textarea
+                        id="sub-desc"
+                        rows={3}
+                        value={draft.description}
+                        onChange={(e) => updateDraft({ description: e.target.value })}
+                        placeholder="نورگیری، دسترسی محلی، شرایط تحویل..."
+                        className="input-luxury !rounded-xl p-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* STEP 4 */}
+          {/* STEP 4: Streamlined Virtual Tour Toggle + Compact Photo Strip */}
           {step === 4 && (
-            <div className="space-y-6">
-              {/* Standalone BamYazd Vision 360 Studio */}
+            <div className="space-y-5">
               <Suspense
                 fallback={
-                  <div className="rounded-2xl bg-[#141416] text-white p-6 text-center text-xs font-bold">
-                    در حال بارگذاری استودیوی BamYazd Vision 360...
+                  <div className="rounded-2xl border border-[#E5E5E0] bg-[#F7F7F5] p-5 text-center text-xs font-bold text-[#5B5F69]">
+                    در حال بارگذاری بخش تور مجازی...
                   </div>
                 }
               >
                 <BamYazdVisionStudio
                   propertyDraftKey={`draft-${user ? user.id.slice(0, 8) : 'guest'}`}
                   propertyType={draft.propertyType}
-                  propertyTitle={draft.title || 'پیش‌نویس ملک جدید'}
+                  propertyTitle={draft.title || 'ملک جدید'}
                   neighborhood={draft.neighborhood || undefined}
                   isAuthenticated={Boolean(user)}
-                  selectedAmenities={draft.amenities}
-                  onToggleAmenity={(id) => {
-                    const current = normalizeLegacyAmenityIds(draft.amenities);
-                    const next = current.includes(id)
-                      ? current.filter((x) => x !== id)
-                      : [...current, id];
-                    updateDraft({ amenities: next });
-                  }}
                   onStatusChange={setVisionSummary}
                 />
               </Suspense>
 
-              <div className="pt-2 border-t border-[#EAE2D7]">
-                <span className="block text-sm font-bold text-[#232428] mb-2">
-                  تصاویر عمومی آگهی (اختیاری — JPG, PNG, WebP — حداکثر ۵ مگابایت)
-                </span>
-                <label className="flex flex-col items-center justify-center gap-2 p-7 rounded-2xl border-2 border-dashed border-[#CFC3B3] bg-white hover:border-[#C29E56] cursor-pointer transition-colors">
-                  <ImagePlus className="w-7 h-7 text-[#B48F46]" />
-                  <span className="text-sm font-semibold text-[#232428]">
-                    {uploading ? 'در حال بارگذاری تصویر...' : 'انتخاب تصاویر از گالری یا دوربین'}
+              {/* Compact Gallery Upload Strip */}
+              <div className="pt-4 border-t border-[#ECECE9] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#18181B]">تصاویر ملک</span>
+                  <span className="text-[11px] text-[#666B75]">
+                    {toPersianDigits(draft.images.length)} تصویر
                   </span>
-                  <span className="text-xs text-[#75716B]">
-                    می‌توانید چند تصویر انتخاب کرده و تصویر اصلی را مشخص کنید.
-                  </span>
+                </div>
+
+                <label className="flex items-center justify-center gap-2 min-h-[56px] px-4 rounded-xl border border-dashed border-[#D4D4D8] bg-[#F7F7F5] hover:border-[#18181B] cursor-pointer text-sm font-bold text-[#18181B] transition-colors">
+                  <ImagePlus className="w-5 h-5 text-[#7D622D]" />
+                  <span>{uploading ? 'در حال بارگذاری...' : 'افزودن عکس از گالری یا دوربین'}</span>
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
@@ -1111,34 +1163,32 @@ export function SubmitPropertyPage() {
                 </label>
 
                 {draft.images.length > 0 && (
-                  <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-3 gap-2.5">
                     {draft.images.map((img, idx) => (
                       <div
                         key={img.id}
-                        className="relative rounded-xl overflow-hidden border border-[#DDD3C7] bg-white"
+                        className="relative rounded-xl overflow-hidden border border-[#E4E4E0] bg-white"
                       >
-                        <img src={img.url} alt={img.alt} className="w-full h-32 object-cover" />
-                        <div className="p-2 flex items-center justify-between gap-1">
+                        <img src={img.url} alt={img.alt} className="w-full h-24 object-cover" />
+                        <div className="p-1.5 flex items-center justify-between gap-1">
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={() =>
                               updateDraft({
                                 images: draft.images.map((x, i) => ({
                                   ...x,
                                   isPrimary: i === idx,
                                 })),
-                              });
-                            }}
-                            className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
-                              img.isPrimary ? 'text-[#9A7A3A]' : 'text-[#75716B] hover:text-[#232428]'
-                            }`}
+                              })
+                            }
+                            className="text-[10px] font-bold inline-flex items-center gap-0.5 text-[#5B5F69]"
                           >
                             <Star
-                              className={`w-3.5 h-3.5 ${
-                                img.isPrimary ? 'fill-[#C29E56] text-[#C29E56]' : ''
+                              className={`w-3 h-3 ${
+                                img.isPrimary ? 'fill-[#18181B] text-[#18181B]' : ''
                               }`}
                             />
-                            <span>{img.isPrimary ? 'تصویر اصلی' : 'تنظیم اصلی'}</span>
+                            <span>{img.isPrimary ? 'اصلی' : 'انتخاب'}</span>
                           </button>
                           <button
                             type="button"
@@ -1148,9 +1198,9 @@ export function SubmitPropertyPage() {
                                 images: draft.images.filter((x) => x.id !== img.id),
                               })
                             }
-                            className="text-[#9E2A2B] hover:opacity-80"
+                            className="text-[#9E2A2B]"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -1159,66 +1209,80 @@ export function SubmitPropertyPage() {
                 )}
               </div>
 
-              <div className="pt-5 border-t border-[#EAE2D7] space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <FileLock2 className="w-5 h-5 text-[#2F3035] shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="text-sm font-bold text-[#232428]">
-                      مدارک مالکیت (اختیاری و کاملاً محرمانه)
-                    </h3>
-                    <p className="text-xs text-[#625F5B] mt-0.5 leading-6">
-                      مدارک این بخش هرگز در صفحه عمومی نمایش داده نمی‌شوند و صرفاً برای احراز مالکیت نزد دفتر محفوظ می‌مانند.
-                    </p>
-                  </div>
-                </div>
-                <label className="btn-secondary h-10 px-4 text-xs cursor-pointer">
-                  <span>بارگذاری تصویر سند یا مدرک</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading}
-                    onChange={(e) => handleFileUpload(e.target.files, true)}
-                    className="sr-only"
+              {/* Collapsed Confidential Documents Strip */}
+              <div className="pt-2 border-t border-[#ECECE9]">
+                <button
+                  type="button"
+                  onClick={() => setShowPrivateDocs((v) => !v)}
+                  aria-expanded={showPrivateDocs}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F7F5] hover:bg-[#F4F4F2] text-xs font-bold text-[#4B4F58] flex items-center justify-between"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileLock2 className="w-4 h-4 text-[#5B5F69]" />
+                    <span>مدارک مالکیت محرمانه (اختیاری)</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${showPrivateDocs ? 'rotate-180' : ''}`}
                   />
-                </label>
-                {draft.privateDocuments.length > 0 && (
-                  <ul className="space-y-1.5 text-xs text-[#54524E]">
-                    {draft.privateDocuments.map((doc) => (
-                      <li
-                        key={doc.id}
-                        className="flex items-center justify-between bg-white border border-[#E2D9CC] px-3 py-2 rounded-xl"
-                      >
-                        <span>{doc.name} (محرمانه)</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateDraft({
-                              privateDocuments: draft.privateDocuments.filter((d) => d.id !== doc.id),
-                            })
-                          }
-                          className="text-[#9E2A2B] font-medium"
-                        >
-                          حذف
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                </button>
+
+                {showPrivateDocs && (
+                  <div className="pt-3 space-y-2.5">
+                    <p className="text-xs text-[#666B75]">
+                      فقط برای بررسی دفتر استفاده می‌شود و در آگهی عمومی نمایش داده نمی‌شود.
+                    </p>
+                    <label className="inline-flex items-center justify-center min-h-[40px] px-4 rounded-xl bg-white border border-[#E4E4E0] text-xs font-bold text-[#18181B] cursor-pointer">
+                      <span>بارگذاری تصویر مدرک</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={uploading}
+                        onChange={(e) => handleFileUpload(e.target.files, true)}
+                        className="sr-only"
+                      />
+                    </label>
+                    {draft.privateDocuments.length > 0 && (
+                      <ul className="space-y-1.5 text-xs">
+                        {draft.privateDocuments.map((doc) => (
+                          <li
+                            key={doc.id}
+                            className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#F7F7F5] border border-[#E5E5E0]"
+                          >
+                            <span>{doc.name}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDraft({
+                                  privateDocuments: draft.privateDocuments.filter(
+                                    (d) => d.id !== doc.id
+                                  ),
+                                })
+                              }
+                              className="text-[#9E2A2B] font-bold"
+                            >
+                              حذف
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* STEP 5 */}
+          {/* STEP 5: Owner Contact */}
           {step === 5 && (
-            <div className="space-y-5">
-              <p className="text-xs text-[#625F5B] leading-6 pb-3 border-b border-[#EAE2D7]">
-                اطلاعات تماس شما به‌صورت کاملاً محرمانه در پرونده مالکین بام یزد نگهداری می‌شود و در آگهی عمومی منتشر نخواهد شد.
+            <div className="space-y-4">
+              <p className="text-xs text-[#666B75] leading-6">
+                شماره تماس شما محرمانه می‌ماند و فقط در اختیار مشاور بام یزد قرار می‌گیرد.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label htmlFor="sub-oname" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    نام و نام خانوادگی مالک *
+                  <label htmlFor="sub-oname" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                    نام و نام خانوادگی *
                   </label>
                   <input
                     id="sub-oname"
@@ -1226,14 +1290,16 @@ export function SubmitPropertyPage() {
                     value={draft.ownerName}
                     onChange={(e) => updateDraft({ ownerName: e.target.value })}
                     placeholder="مثال: محمدرضا کریمی"
-                    className="input-luxury h-11 px-3.5"
+                    className="input-luxury h-12 px-3.5"
                   />
-                  {errors.ownerName && <p className="text-xs text-[#9E2A2B] mt-1">{errors.ownerName}</p>}
+                  {errors.ownerName && (
+                    <p className="text-xs text-[#9E2A2B] mt-1">{errors.ownerName}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label htmlFor="sub-ophone" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    شماره تماس مالک *
+                  <label htmlFor="sub-ophone" className="block text-xs font-bold text-[#4B4F58] mb-1.5">
+                    شماره تماس *
                   </label>
                   <input
                     id="sub-ophone"
@@ -1242,281 +1308,189 @@ export function SubmitPropertyPage() {
                     value={draft.ownerPhone}
                     onChange={(e) => updateDraft({ ownerPhone: e.target.value })}
                     placeholder="09131234567"
-                    className="input-luxury h-11 px-3.5 text-left tabular-nums"
+                    className="input-luxury h-12 px-3.5 text-left tabular-nums"
                   />
-                  {errors.ownerPhone && <p className="text-xs text-[#9E2A2B] mt-1">{errors.ownerPhone}</p>}
+                  {errors.ownerPhone && (
+                    <p className="text-xs text-[#9E2A2B] mt-1">{errors.ownerPhone}</p>
+                  )}
                 </div>
               </div>
 
-              <div>
-                <span className="block text-xs font-semibold text-[#54524E] mb-2">روش تماس ترجیحی</span>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {[
-                    { id: 'call' as const, label: 'تماس تلفنی' },
-                    { id: 'whatsapp' as const, label: 'واتساپ' },
-                    { id: 'both' as const, label: 'هر دو روش' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateDraft({ ownerPreferredContact: opt.id })}
-                      className={`h-11 rounded-xl border text-xs font-semibold transition-colors ${
-                        draft.ownerPreferredContact === opt.id
-                          ? 'bg-[#2F3035] border-[#2F3035] text-[#FAF7F1]'
-                          : 'bg-white border-[#DDD3C7] text-[#54524E] hover:border-[#BFB19E]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <div className="pt-2 border-t border-[#ECECE9]">
+                <button
+                  type="button"
+                  onClick={() => setShowStep5More((v) => !v)}
+                  aria-expanded={showStep5More}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#F7F7F5] hover:bg-[#F4F4F2] text-xs font-bold text-[#4B4F58] flex items-center justify-between"
+                >
+                  <span>روش تماس و یادداشت خصوصی (اختیاری)</span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${showStep5More ? 'rotate-180' : ''}`}
+                  />
+                </button>
 
-              <div>
-                <label htmlFor="sub-pnotes" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  یادداشت خصوصی برای مشاور (در آگهی نمایش داده نمی‌شود)
-                </label>
-                <textarea
-                  id="sub-pnotes"
-                  rows={3}
-                  value={draft.ownerPrivateNotes}
-                  onChange={(e) => updateDraft({ ownerPrivateNotes: e.target.value })}
-                  placeholder="ساعات مناسب تماس، شرایط مذاکره یا نکات ویژه بازدید..."
-                  className="input-luxury p-3"
-                />
+                {showStep5More && (
+                  <div className="pt-3 space-y-3.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'call' as const, label: 'تلفنی' },
+                        { id: 'whatsapp' as const, label: 'واتساپ' },
+                        { id: 'both' as const, label: 'هر دو' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateDraft({ ownerPreferredContact: opt.id })}
+                          className={`min-h-[42px] rounded-xl border text-xs font-bold transition-colors ${
+                            draft.ownerPreferredContact === opt.id
+                              ? 'bg-[#F4F4F2] border-[#9A7B3E] text-[#18181B]'
+                              : 'bg-white border-[#E4E4E0] text-[#4B4F58]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      id="sub-pnotes"
+                      rows={3}
+                      value={draft.ownerPrivateNotes}
+                      onChange={(e) => updateDraft({ ownerPrivateNotes: e.target.value })}
+                      placeholder="ساعت مناسب تماس یا نکته برای مشاور..."
+                      className="input-luxury p-3 text-sm"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* STEP 6 */}
+          {/* STEP 6: Clean Single Summary Sheet */}
           {step === 6 && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#EAE2D7]">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#ECECE9]">
                 <div>
-                  <div className="text-xs text-[#75716B]">
+                  <div className="text-xs text-[#666B75]">
                     {PROPERTY_TYPE_LABELS[draft.propertyType]} · {DEAL_TYPE_LABELS[draft.dealType]}
                   </div>
-                  <h3 className="text-lg font-bold text-[#232428] mt-1">{draft.title}</h3>
-                  <div className="text-xs text-[#625F5B] mt-0.5">یزد، {draft.neighborhood}</div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#18181B] mt-0.5">
+                    {draft.title}
+                  </h2>
+                  <div className="text-xs text-[#5B5F69] mt-0.5">یزد، {draft.neighborhood}</div>
                 </div>
-                <div className="text-base font-extrabold text-[#232428] tabular-nums">
+                <div className="text-base font-extrabold text-[#18181B] tabular-nums">
                   {formatPropertyPrimaryPrice(draft)}
                 </div>
               </div>
 
-              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-3 text-xs">
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-xs">
                 {draft.buildingArea && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">متراژ بنا</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{formatNumberFa(draft.buildingArea)} متر</dd>
-                  </div>
-                )}
-                {draft.landArea && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">متراژ زمین</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{formatNumberFa(draft.landArea)} متر</dd>
-                  </div>
-                )}
-                {draft.deedType && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">نوع سند</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{draft.deedType}</dd>
-                  </div>
-                )}
-                {draft.landUse && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">کاربری</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{draft.landUse}</dd>
-                  </div>
-                )}
-                {draft.frontage && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">عرض بر</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{toPersianDigits(draft.frontage)} متر</dd>
-                  </div>
-                )}
-                {draft.alleyWidth && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">عرض معبر</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{toPersianDigits(draft.alleyWidth)} متر</dd>
-                  </div>
-                )}
-                {draft.orientation && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">جهت ملک</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{draft.orientation}</dd>
-                  </div>
-                )}
-                {draft.bedrooms !== undefined && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">تعداد خواب</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">{toPersianDigits(draft.bedrooms)}</dd>
-                  </div>
-                )}
-                <div className="pt-2 border-t border-[#EAE2D7]">
-                  <dt className="text-[#75716B]">تصاویر</dt>
-                  <dd className="font-bold text-[#232428] mt-0.5">{toPersianDigits(draft.images.length)} عدد</dd>
-                </div>
-                {visionSummary && (
-                  <div className="pt-2 border-t border-[#EAE2D7]">
-                    <dt className="text-[#75716B]">تور ۳۶۰ درجه</dt>
-                    <dd className="font-bold text-[#232428] mt-0.5">
-                      {visionSummary.status === 'deferred'
-                        ? 'موکول‌شده به بعد'
-                        : visionSummary.readySpaces > 0
-                        ? `${toPersianDigits(visionSummary.readySpaces)} فضا · ${toPersianDigits(
-                            visionSummary.readyNodes || visionSummary.readySpaces
-                          )} نقطه${visionSummary.ownerPublishApproved ? ' (تأییدشده)' : ''}`
-                        : 'پیش‌نویس'}
+                  <div>
+                    <dt className="text-[#666B75]">متراژ بنا</dt>
+                    <dd className="font-bold text-[#18181B] mt-0.5">
+                      {formatNumberFa(draft.buildingArea)} متر
                     </dd>
                   </div>
                 )}
+                {draft.landArea && (
+                  <div>
+                    <dt className="text-[#666B75]">متراژ زمین</dt>
+                    <dd className="font-bold text-[#18181B] mt-0.5">
+                      {formatNumberFa(draft.landArea)} متر
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt className="text-[#666B75]">تصاویر</dt>
+                  <dd className="font-bold text-[#18181B] mt-0.5">
+                    {toPersianDigits(draft.images.length)} عدد
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[#666B75]">تور مجازی</dt>
+                  <dd className="font-bold text-[#18181B] mt-0.5">
+                    {visionSummary?.tourEnabled
+                      ? `${toPersianDigits(visionSummary.readySpaces)} فضا ثبت شده`
+                      : 'ثبت با عکس معمولی'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[#666B75]">مالک</dt>
+                  <dd className="font-bold text-[#18181B] mt-0.5">{draft.ownerName}</dd>
+                </div>
+                <div>
+                  <dt className="text-[#666B75]">تماس</dt>
+                  <dd className="font-bold text-[#18181B] mt-0.5 text-right inline-block" dir="ltr">
+                    {toPersianDigits(draft.ownerPhone)}
+                  </dd>
+                </div>
               </dl>
 
-              {draft.amenities.length > 0 && (
-                <div className="pt-3 border-t border-[#EAE2D7] flex flex-wrap gap-1.5">
-                  {draft.amenities.map((id) => {
-                    const label = ALL_AMENITIES.find((a) => a.id === id)?.label || id;
-                    return (
-                      <span
-                        key={id}
-                        className="px-2.5 py-1 rounded-lg bg-[#EFE8DE] text-[11px] font-medium text-[#2F3035]"
-                      >
-                        {label}
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-
-              {draft.description && (
-                <p className="text-xs text-[#54524E] leading-7 pt-3 border-t border-[#EAE2D7]">
-                  {draft.description}
-                </p>
-              )}
-
-              <div className="pt-3 border-t border-[#EAE2D7] flex flex-wrap items-center justify-between gap-2 text-xs text-[#625F5B]">
-                <span>
-                  مالک: <strong className="text-[#232428]">{draft.ownerName}</strong> ({toPersianDigits(draft.ownerPhone)}) — محفوظ نزد دفتر
-                </span>
+              <div className="pt-3 border-t border-[#ECECE9] flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => openAdvisorModal(advisorContact)}
+                  className="text-[#5B5F69] hover:text-[#18181B] font-bold inline-flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#9A7B3E]" />
+                  <span>راهنمایی با مشاور</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="text-[#8A6D32] font-semibold hover:underline"
+                  className="text-[#7D622D] font-bold hover:underline"
                 >
                   ویرایش اطلاعات
                 </button>
               </div>
             </div>
           )}
-
-          {/* Footer Navigation */}
-          <div className="pt-4 border-t border-[#EAE2D7] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {step > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setStep((s) => Math.max(1, s - 1))}
-                  className="btn-secondary h-11 px-4 text-xs sm:text-sm"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>قبلی</span>
-                </button>
-              )}
-              <button type="button" onClick={handleSaveDraft} className="btn-ghost h-11 px-3.5 text-xs">
-                <Save className="w-4 h-4 text-[#B48F46]" />
-                <span>ذخیره پیش‌نویس</span>
-              </button>
-            </div>
-
-            {step < 6 ? (
-              <button type="button" onClick={handleNext} className="btn-primary h-11 px-6 text-xs sm:text-sm">
-                <span>مرحله بعد: {STEPS[step].title}</span>
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFinalSubmit}
-                disabled={submitting}
-                className="btn-accent h-11 px-7 text-sm"
-              >
-                {submitting ? 'در حال ثبت...' : 'ثبت نهایی و ارسال برای بررسی'}
-              </button>
-            )}
-          </div>
         </section>
 
-        {/* Sticky Sidebar Summary */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
-          <div className="card-luxury overflow-hidden">
-            <img
-              src={KEYS_IMG}
-              alt="ثبت ملک در املاک بام یزد"
-              referrerPolicy="no-referrer"
-              className="w-full h-32 object-cover"
-            />
-            <div className="p-5 space-y-3">
-              <h3 className="text-sm font-bold text-[#232428]">خلاصه فایل شما</h3>
-              <dl className="divide-y divide-[#EFE8DE] text-xs">
-                <div className="py-2 flex justify-between">
-                  <dt className="text-[#75716B]">نوع ملک</dt>
-                  <dd className="font-semibold text-[#232428]">
-                    {PROPERTY_TYPE_LABELS[draft.propertyType]}
-                  </dd>
-                </div>
-                <div className="py-2 flex justify-between">
-                  <dt className="text-[#75716B]">نوع معامله</dt>
-                  <dd className="font-semibold text-[#232428]">
-                    {DEAL_TYPE_LABELS[draft.dealType]}
-                  </dd>
-                </div>
-                <div className="py-2 flex justify-between gap-2">
-                  <dt className="text-[#75716B] shrink-0">محله</dt>
-                  <dd className="font-semibold text-[#232428] text-left">
-                    {draft.neighborhood || 'انتخاب نشده'}
-                  </dd>
-                </div>
-                {draft.deedType && (
-                  <div className="py-2 flex justify-between gap-2">
-                    <dt className="text-[#75716B] shrink-0">نوع سند</dt>
-                    <dd className="font-semibold text-[#232428] text-left">{draft.deedType}</dd>
-                  </div>
-                )}
-                {draft.landUse && (
-                  <div className="py-2 flex justify-between gap-2">
-                    <dt className="text-[#75716B] shrink-0">کاربری</dt>
-                    <dd className="font-semibold text-[#232428] text-left">{draft.landUse}</dd>
-                  </div>
-                )}
-                <div className="py-2 flex justify-between gap-2">
-                  <dt className="text-[#75716B] shrink-0">مبلغ</dt>
-                  <dd className="font-extrabold text-[#232428] tabular-nums text-left">
-                    {formatPropertyPrimaryPrice(draft)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          </div>
-
-          <div className="card-luxury p-5 space-y-3">
-            <h3 className="text-sm font-bold text-[#2C2118]">نیاز به راهنمایی در قیمت‌گذاری دارید؟</h3>
-            <p className="text-xs text-[#6A5A4D] leading-6">
-              مشاوران بام یزد برای کارشناسی قیمت و راهنمایی ثبت آگهی پاسخگوی شما هستند.
-            </p>
+        {/* Clean Thumb-Friendly Navigation Footer */}
+        <div className="flex items-center justify-between gap-3">
+          {step > 1 ? (
             <button
               type="button"
-              onClick={() => openAdvisorModal(advisorContact)}
-              className="btn-secondary w-full h-10 text-xs"
+              onClick={() => setStep((s) => Math.max(1, s - 1))}
+              className="min-h-[48px] px-5 rounded-xl bg-white border border-[#E4E4E0] text-[#18181B] text-sm font-bold inline-flex items-center gap-1.5"
             >
-              <Phone className="w-4 h-4 text-[#C68A18]" />
-              <span>تماس با {advisorContact.fullName}</span>
+              <ArrowRight className="w-4 h-4" />
+              <span>قبلی</span>
             </button>
-          </div>
-        </aside>
+          ) : (
+            <div />
+          )}
+
+          {step < 6 ? (
+            <button
+              type="button"
+              data-testid="submit-next-step"
+              onClick={handleNext}
+              className={`min-h-[48px] px-8 rounded-xl text-sm font-extrabold inline-flex items-center gap-2 transition-colors ${
+                tourLocked
+                  ? 'bg-[#E2DDD4] text-[#71717A]'
+                  : 'btn-primary'
+              }`}
+            >
+              {tourLocked ? <Lock className="w-4 h-4" /> : null}
+              <span>{tourLocked ? 'ابتدا تور را تکمیل کنید' : 'ادامه'}</span>
+              {!tourLocked && <ArrowLeft className="w-4 h-4" />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="submit-final-property"
+              onClick={handleFinalSubmit}
+              disabled={submitting}
+              className="btn-primary min-h-[48px] px-8 rounded-xl disabled:opacity-50 text-sm font-bold"
+            >
+              {submitting ? 'در حال ثبت...' : 'ثبت آگهی ملک'}
+            </button>
+          )}
         </div>
       </div>
     </main>
   );
 }
-

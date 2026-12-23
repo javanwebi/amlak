@@ -5,6 +5,7 @@ import type {
   StitchDiagnostics,
   StitchProgressEvent,
 } from '../types';
+import { tryLoadOpenCvWasm, undistortRgbaWithOpenCv } from '../cv/opencvWasmAdapter';
 import {
   type DecodedStitchFrame,
   type RefinedFramePose,
@@ -30,6 +31,7 @@ export interface StitchWorkerRequest {
   outputHeight: number;
   lensK1?: number;
   lensK2?: number;
+  preferWebP?: boolean;
   frames: StitchWorkerInputFrame[];
 }
 
@@ -69,12 +71,13 @@ async function decodeBlobToRgba(
   }
 }
 
-async function encodeRgbaToJpegBlob(
+async function encodeRgbaToOptimizedBlob(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  quality = 0.9,
-  scaleToWidth?: number
+  quality = 0.88,
+  scaleToWidth?: number,
+  preferWebP = true
 ): Promise<Blob> {
   const srcCanvas = new OffscreenCanvas(width, height);
   const srcCtx = srcCanvas.getContext('2d');
@@ -84,6 +87,7 @@ async function encodeRgbaToJpegBlob(
   const imgData = new ImageData(new Uint8ClampedArray(rgba), width, height);
   srcCtx.putImageData(imgData, 0, 0);
 
+  let targetCanvas = srcCanvas;
   if (scaleToWidth && scaleToWidth < width) {
     const dstW = scaleToWidth;
     const dstH = Math.round((dstW * height) / width);
@@ -91,11 +95,22 @@ async function encodeRgbaToJpegBlob(
     const dstCtx = dstCanvas.getContext('2d');
     if (dstCtx) {
       dstCtx.drawImage(srcCanvas, 0, 0, dstW, dstH);
-      return dstCanvas.convertToBlob({ type: 'image/jpeg', quality });
+      targetCanvas = dstCanvas;
     }
   }
 
-  return srcCanvas.convertToBlob({ type: 'image/jpeg', quality });
+  if (preferWebP) {
+    try {
+      const webpBlob = await targetCanvas.convertToBlob({ type: 'image/webp', quality });
+      if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0) {
+        return webpBlob;
+      }
+    } catch {
+      // Fallback to JPEG cleanly on older Safari / browsers without WebP encoding
+    }
+  }
+
+  return targetCanvas.convertToBlob({ type: 'image/jpeg', quality });
 }
 
 self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
@@ -108,16 +123,19 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
 
     postProgress({
       stage: 'decoding',
-      stageLabelFa: 'رمزگشایی تصاویر دوربین',
+      stageLabelFa: 'آماده‌سازی موتور دوخت و رمزگشایی تصاویر',
       percent: 4,
       detailFa: `${req.frames.length} تصویر`,
     });
 
+    // Hybrid step: attempt real local OpenCV.js WASM runtime for radial undistortion
+    const cv = await tryLoadOpenCvWasm();
+    let wasmUndistortApplied = false;
+
     const decoded: DecodedStitchFrame[] = [];
     for (let i = 0; i < req.frames.length; i++) {
       const f = req.frames[i];
-      const { width, height, rgba } = await decodeBlobToRgba(f.blob, 920);
-      // Guard against portrait/landscape mismatch between recorded metadata and decoded pixels
+      const { width, height, rgba: rawRgba } = await decodeBlobToRgba(f.blob, 920);
       const longFov = Math.max(f.hfovDeg || 64, f.vfovDeg || 48);
       const isPortrait = height > width;
       const effHfov = isPortrait
@@ -126,6 +144,24 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
       const effVfov = isPortrait
         ? longFov
         : (2 * Math.atan(Math.tan((longFov * Math.PI) / 360) * (height / width)) * 180) / Math.PI;
+
+      let rgba = rawRgba;
+      if (cv && (req.lensK1 || req.lensK2)) {
+        const undistorted = undistortRgbaWithOpenCv(
+          cv,
+          rawRgba,
+          width,
+          height,
+          effHfov,
+          req.lensK1 ?? -0.05,
+          req.lensK2 ?? 0.012
+        );
+        if (undistorted) {
+          rgba = undistorted;
+          wasmUndistortApplied = true;
+        }
+      }
+
       decoded.push({
         id: f.id,
         slotId: f.slotId,
@@ -142,24 +178,27 @@ self.onmessage = async (event: MessageEvent<StitchWorkerRequest>) => {
       });
     }
 
+    // If OpenCV WASM already undistorted pixels, pass k1=k2=0 so stitcher doesn't double-undistort
     const stitched = stitchEquirectangularPanorama(decoded, {
       outputWidth: req.outputWidth,
       outputHeight: req.outputHeight,
-      lensK1: req.lensK1,
-      lensK2: req.lensK2,
+      lensK1: wasmUndistortApplied ? 0 : req.lensK1,
+      lensK2: wasmUndistortApplied ? 0 : req.lensK2,
+      wasmAccelerated: wasmUndistortApplied,
       onProgress: postProgress,
     });
 
     postProgress({
       stage: 'encoding',
-      stageLabelFa: 'آماده‌سازی پانورامای اصلی و پیش‌بارگذاری سریع',
+      stageLabelFa: 'ذخیره بهینه پانورامای اصلی و پیش‌نمایش سریع',
       percent: 96,
     });
 
+    const preferWebP = req.preferWebP !== false;
     const [panoramaBlob, lowResPanoramaBlob, thumbnailBlob] = await Promise.all([
-      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.9),
-      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.68, 768),
-      encodeRgbaToJpegBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.82, 512),
+      encodeRgbaToOptimizedBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.88, undefined, preferWebP),
+      encodeRgbaToOptimizedBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.68, 768, preferWebP),
+      encodeRgbaToOptimizedBlob(stitched.equirectRgba, stitched.width, stitched.height, 0.82, 512, preferWebP),
     ]);
 
     const doneMsg: StitchWorkerMessage = {

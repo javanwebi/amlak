@@ -7,7 +7,9 @@ const SESSION_SECRET =
     ? process.env.SESSION_SECRET
     : crypto.randomBytes(32).toString('hex');
 
-const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const TOKEN_TTL_SEC = 60 * 60 * 24 * 365; // 1 year persistent login
+const TOKEN_TTL_MS = TOKEN_TTL_SEC * 1000;
+export const SESSION_COOKIE_NAME = 'bamyazd_session';
 
 const revokedTokenIds = new Set<string>();
 
@@ -121,10 +123,47 @@ export function revokeSessionToken(token: string): void {
   }
 }
 
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!header) return result;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+export function buildPersistentSessionCookie(token: string): string {
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${TOKEN_TTL_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`;
+}
+
+export function buildClearSessionCookie(): string {
+  return `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`;
+}
+
+export function generateTemporaryPassword(length = 10): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
 export function toPublicUser(user: UserRecord): PublicUser {
   return {
     id: user.id,
     fullName: user.fullName,
+    username: user.username || undefined,
     email: user.email,
     phone: user.phone,
     phoneVerified: user.phoneVerified,
@@ -133,4 +172,3 @@ export function toPublicUser(user: UserRecord): PublicUser {
     createdAt: user.createdAt,
   };
 }
-

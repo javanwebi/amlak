@@ -29,10 +29,14 @@ export interface Spatial3DMeta {
   enabled: boolean;
   status: 'unavailable' | 'queued' | 'processing' | 'ready' | 'error';
   endpointConfigured?: boolean;
+  jobId?: string;
   assetUrl?: string;
   modelUrl?: string;
+  manifestUrl?: string;
   previewImageUrl?: string;
   format?: 'glb' | 'splat' | 'ply' | 'points';
+  registeredImages?: number;
+  sparsePointsCount?: number;
   message?: string;
 }
 

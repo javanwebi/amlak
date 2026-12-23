@@ -191,6 +191,10 @@ export interface VisionHotspot {
   description?: string;
   suggestedByCv?: boolean;
   approvedByOwner?: boolean;
+  /** Short forward walking clip recorded when owner moved between these spots */
+  transitionVideoBlobKey?: string;
+  transitionDurationSec?: number;
+  transitionType?: 'video_forward' | 'crossfade';
 }
 
 export interface VisionFrameMetrics {
@@ -256,10 +260,24 @@ export interface CoverageReport {
   coveredLowerPct: number;
   hasZenith: boolean;
   hasNadir: boolean;
+  /** Per-direction coverage across the 6 conceptual standing sectors */
+  sectorCoverage?: Record<
+    CaptureDirection,
+    {
+      covered: boolean;
+      coveragePct: number;
+      issueFa?: string;
+    }
+  >;
 }
 
 export interface StitchDiagnostics {
-  engine: 'vision360_worker_cv_v1' | 'vision360_worker_cv_v2' | 'vision360_worker_cv_v3';
+  engine:
+    | 'vision360_worker_cv_v1'
+    | 'vision360_worker_cv_v2'
+    | 'vision360_worker_cv_v3'
+    | 'vision360_worker_cv_v4'
+    | 'opencv_wasm_hybrid_v1';
   processedAt: string;
   durationMs: number;
   frameCount: number;
@@ -268,6 +286,9 @@ export interface StitchDiagnostics {
   ransacInliers: number;
   meanReprojectionErrorDeg: number;
   exposureAdjusted: boolean;
+  colorLeveled?: boolean;
+  blendBands?: number;
+  wasmAccelerated?: boolean;
   lensDistortionK1: number;
   outputWidth: number;
   outputHeight: number;
@@ -339,6 +360,9 @@ export interface VisionSpace {
   thumbnailBlobKey?: string;
   coverage?: CoverageReport;
   stitchDiagnostics?: StitchDiagnostics;
+  /** Qualitative space-size hint inferred from visual overlap/viewpoint spread (never fabricated meters) */
+  scaleHint?: 'compact' | 'large';
+  suggestedExtraPoints?: number;
   errorMessage?: string;
   updatedAt: string;
 }
@@ -381,7 +405,7 @@ export interface BlobAssetRecord {
   projectId: string;
   spaceId: string;
   nodeId?: string;
-  kind: 'frame' | 'panorama' | 'panorama_preview' | 'thumbnail';
+  kind: 'frame' | 'panorama' | 'panorama_preview' | 'thumbnail' | 'transition_video';
   mimeType: string;
   sizeBytes: number;
   blob: Blob;

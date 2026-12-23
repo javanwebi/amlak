@@ -2,10 +2,37 @@
   "meta": {
     "version": 1,
     "adminClaimed": false,
-    "updatedAt": "2026-12-17T13:44:35.990Z"
+    "updatedAt": "2026-12-21T17:01:55.817Z"
   },
   "tables": {
-    "users": [],
+    "users": [
+      {
+        "id": "usr-f25bda52",
+        "fullName": "رضا کریمی",
+        "username": "test_yazd_72383",
+        "email": "",
+        "phone": "09135550199",
+        "phoneVerified": false,
+        "passwordHash": "e98654b4413cf71902f6ba2d02c74049:7152cf4bda2f30f0f39a606e45b7772cf1a679e21d773c9f2a123ae6a851b5e9557036e9d4c5df10f8ef6db9a63d939770a9c590f11b1c02056e304dd9b61c38",
+        "role": "customer",
+        "active": true,
+        "createdAt": "2026-12-21T16:59:44.655Z",
+        "updatedAt": "2026-12-21T16:59:44.655Z"
+      },
+      {
+        "id": "usr-5de19e99",
+        "fullName": "سارا محمدی",
+        "username": "yazd_ok_72514",
+        "email": "",
+        "phone": "09135550122",
+        "phoneVerified": false,
+        "passwordHash": "72b7362aed0634f24535438d4314e793:66560b3ac7d956b4213a1436d8dcda45261995a6125ca03b6e219143a91e4d37333d9952ef4d6e8f681ed393b8220dd65a1c66c1169d9b332b2c87bfeca4a0f0",
+        "role": "customer",
+        "active": true,
+        "createdAt": "2026-12-21T17:01:55.704Z",
+        "updatedAt": "2026-12-21T17:01:55.704Z"
+      }
+    ],
     "advisors": [
       {
         "id": "adv-arshia",
@@ -647,7 +674,22 @@
         "createdAt": "2026-12-16T14:07:00.517Z"
       }
     ],
-    "user_activities": [],
+    "user_activities": [
+      {
+        "userId": "usr-5de19e99",
+        "title": "ایجاد حساب کاربری",
+        "detail": "حساب کاربری شما با نام کاربری «yazd_ok_72514» ثبت و فعال شد.",
+        "id": "act-1797872515816-p0z5",
+        "createdAt": "2026-12-21T17:01:55.816Z"
+      },
+      {
+        "userId": "usr-f25bda52",
+        "title": "ایجاد حساب کاربری",
+        "detail": "حساب کاربری شما با نام کاربری «test_yazd_72383» ثبت و فعال شد.",
+        "id": "act-1797872384725-ja6o",
+        "createdAt": "2026-12-21T16:59:44.725Z"
+      }
+    ],
     "virtual_tours": [],
     "tour_capture_sessions": [],
     "tour_migration_logs": [

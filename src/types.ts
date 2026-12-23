@@ -41,6 +41,7 @@ export type ViewingStatus =
 export interface UserRecord {
   id: string;
   fullName: string;
+  username?: string;
   email: string;
   phone: string;
   phoneVerified: boolean;
@@ -54,6 +55,7 @@ export interface UserRecord {
 export interface PublicUser {
   id: string;
   fullName: string;
+  username?: string;
   email: string;
   phone: string;
   phoneVerified: boolean;

@@ -254,6 +254,53 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
       const tx = db.transaction(STORE_BLOBS, 'readwrite');
       tx.objectStore(STORE_BLOBS).put(record);
       await waitTx(tx);
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'QuotaExceededError') {
+        throw new Error(
+          'حافظه مرورگر پر شده است. لطفاً از بخش ابزارهای اختیاری خروجی ZIP بگیرید یا تصاویر خام را پاک کنید.'
+        );
+      }
+      throw err;
+    } finally {
+      db.close();
+    }
+  }
+
+  async saveTransitionVideo(params: {
+    projectId: string;
+    spaceId: string;
+    fromNodeId: string;
+    toNodeId: string;
+    blob: Blob;
+  }): Promise<string> {
+    const key = `tr:${params.projectId}:${params.fromNodeId}:${params.toNodeId}`;
+    await this.saveBlobAsset({
+      key,
+      projectId: params.projectId,
+      spaceId: params.spaceId,
+      nodeId: params.fromNodeId,
+      kind: 'transition_video',
+      mimeType: params.blob.type || 'video/webm',
+      sizeBytes: params.blob.size,
+      blob: params.blob,
+      createdAt: new Date().toISOString(),
+    });
+    return key;
+  }
+
+  async deleteRawFramesForNode(projectId: string, spaceId: string, nodeId: string): Promise<number> {
+    const frames = await this.listFramesByNode(projectId, spaceId, nodeId);
+    if (frames.length === 0) return 0;
+    const db = await openVisionDb();
+    try {
+      const tx = db.transaction([STORE_FRAMES, STORE_BLOBS], 'readwrite');
+      for (const f of frames) {
+        tx.objectStore(STORE_FRAMES).delete(f.id);
+        tx.objectStore(STORE_BLOBS).delete(f.imageBlobKey);
+      }
+      await waitTx(tx);
+      return frames.length;
     } finally {
       db.close();
     }

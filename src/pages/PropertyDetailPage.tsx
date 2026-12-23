@@ -33,7 +33,6 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
-  Star,
   Trees,
   Waves,
   X,
@@ -180,6 +179,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       <main className="pb-16">
         <YazdPageHero
           mode="subpage"
+          leftAction="back"
+          rightAction="favorites"
           title="جزئیات ملک"
           breadcrumb={[{ label: 'خانه', href: '/' }, { label: 'املاک', href: '/search' }, { label: 'جزئیات ملک' }]}
           showBack
@@ -187,8 +188,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
         />
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 -mt-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
-            <div className="lg:col-span-8 h-[420px] rounded-[24px] bg-[#EFE4D6]" />
-            <div className="lg:col-span-4 h-[340px] rounded-[24px] bg-[#EFE4D6]" />
+            <div className="lg:col-span-8 h-[420px] rounded-[24px] bg-[#F4F4F2]" />
+            <div className="lg:col-span-4 h-[340px] rounded-[24px] bg-[#F4F4F2]" />
           </div>
         </div>
       </main>
@@ -200,6 +201,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       <main className="pb-16">
         <YazdPageHero
           mode="subpage"
+          leftAction="back"
+          rightAction="favorites"
           title="جزئیات ملک"
           breadcrumb={[{ label: 'خانه', href: '/' }, { label: 'املاک', href: '/search' }]}
           showBack
@@ -292,8 +295,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       {/* 1. Sunlit Yazd Windcatcher Header with Breadcrumb (Matches Screenshot 2) */}
       <YazdPageHero
         mode="subpage"
-        leftAction="bell"
-        rightAction="profile"
+        leftAction="back"
+        rightAction="favorites"
         showBack
         backFallback="/search"
         title="جزئیات ملک"
@@ -304,14 +307,14 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
         ]}
       />
 
-      {/* Main Content Container straddling Hero Feather */}
-      <div className="relative z-10 max-w-[1320px] mx-auto px-4 sm:px-6 -mt-5 sm:-mt-6 space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Main Content Container */}
+      <div className="relative z-10 max-w-[1320px] mx-auto px-4 sm:px-6 pt-5 sm:pt-7 space-y-5 sm:space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* LEFT / MAIN COLUMN (8 cols on desktop) */}
           <div className="lg:col-span-8 space-y-4 sm:space-y-5">
-            {/* 2. Hero Media Gallery & 360° Virtual Walkthrough Trigger (Matches Screenshot 2!) */}
-            <section aria-label="تصاویر و بازدید مجازی ۳۶۰ درجه ملک" className="space-y-3">
-                <div className="relative rounded-[24px] overflow-hidden bg-[#EFE4D6] aspect-[16/10] shadow-[0_14px_34px_-12px_rgba(44,33,24,0.28)] border border-white/60">
+            {/* 2. Hero Media Gallery & 360° Virtual Walkthrough Trigger */}
+            <section aria-label="تصاویر و بازدید مجازی ۳۶۰ درجه ملک" className="space-y-2.5 sm:space-y-3">
+                <div className="relative rounded-2xl sm:rounded-[24px] overflow-hidden bg-[#F4F4F2] aspect-[16/10] shadow-[0_14px_34px_-12px_rgba(44,33,24,0.28)] border border-white/60">
                   {activeImg ? (
                     <img
                       src={activeImg.url}
@@ -320,21 +323,21 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[#6E5C4C]">
-                      <Building2 className="w-12 h-12 text-[#C69022]" />
+                    <div className="w-full h-full flex flex-col items-center justify-center text-[#71717A]">
+                      <Building2 className="w-12 h-12 text-[#9A7B3E]" />
                       <span className="text-sm mt-2">تصویری برای این ملک ثبت نشده است</span>
                     </div>
                   )}
 
-                  {/* Top-Right Amber Gold "ویژه" Crown Badge (Matches Screenshot 2!) */}
-                  <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+                  {/* Top-Right Status Badge */}
+                  <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
                     {property.featured ? (
-                      <span className="gold-gradient-bright inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold text-white drop-shadow-xs">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#18181B]/90 text-white text-xs font-semibold backdrop-blur-sm">
                         <Crown className="w-3.5 h-3.5 text-white" />
-                        <span className="text-white">ویژه</span>
+                        <span>ویژه</span>
                       </span>
                     ) : (
-                      <span className="px-3 py-1 rounded-full bg-[#241A12]/72 backdrop-blur-xs text-[#FCE9C0] text-xs font-bold border border-white/15">
+                      <span className="px-3 py-1 rounded-md bg-[#18181B]/80 backdrop-blur-sm text-white text-xs font-medium">
                         {PROPERTY_TYPE_LABELS[property.propertyType]}
                       </span>
                     )}
@@ -344,7 +347,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                         type="button"
                         onClick={() => setVirtualTourOpen(true)}
                         data-testid="open-virtual-tour-hero-btn"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#ECB122] hover:bg-[#DFA314] text-[#2C2118] border border-[#FFF4D1] text-xs font-extrabold shadow-md transition-colors"
+                        className="btn-accent h-7 px-3 text-xs rounded-md"
                       >
                         <DoorOpen className="w-3.5 h-3.5" />
                         <span>بازدید مجازی ۳۶۰°</span>
@@ -358,15 +361,15 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       type="button"
                       onClick={() => toggleFavorite(property.id)}
                       aria-label={isFav ? 'حذف از علاقه‌مندی‌ها' : 'افزودن به علاقه‌مندی‌ها'}
-                      className="w-9 h-9 rounded-full bg-[#241A12]/52 hover:bg-[#241A12]/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
+                      className="w-9 h-9 rounded-full bg-[#18181B]/52 hover:bg-[#18181B]/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
                     >
-                      <Heart className={`w-4 h-4 ${isFav ? 'fill-[#F5C74F] text-[#F5C74F]' : ''}`} />
+                      <Heart className={`w-4 h-4 ${isFav ? 'fill-white text-white' : ''}`} />
                     </button>
                     <button
                       type="button"
                       onClick={handleShare}
                       aria-label="اشتراک‌گذاری لینک ملک"
-                      className="w-9 h-9 rounded-full bg-[#241A12]/52 hover:bg-[#241A12]/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
+                      className="w-9 h-9 rounded-full bg-[#18181B]/52 hover:bg-[#18181B]/80 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
                     >
                       <Share2 className="w-4 h-4" />
                     </button>
@@ -381,7 +384,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                           setActiveImageIdx((i) => (i - 1 + images.length) % images.length)
                         }
                         aria-label="تصویر قبلی"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#241A12]/42 hover:bg-[#241A12]/72 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#18181B]/42 hover:bg-[#18181B]/72 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
                       >
                         <ChevronRight className="w-5 h-5" />
                       </button>
@@ -389,7 +392,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                         type="button"
                         onClick={() => setActiveImageIdx((i) => (i + 1) % images.length)}
                         aria-label="تصویر بعدی"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#241A12]/42 hover:bg-[#241A12]/72 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#18181B]/42 hover:bg-[#18181B]/72 text-white border border-white/25 flex items-center justify-center backdrop-blur-xs transition-colors"
                       >
                         <ChevronLeft className="w-5 h-5" />
                       </button>
@@ -399,8 +402,8 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                   {/* Bottom Counter Pill (1 / N) + Fullscreen Button */}
                   {activeImg && (
                     <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#241A12]/68 text-white text-xs font-semibold tabular-nums backdrop-blur-xs border border-white/15">
-                        <Images className="w-3.5 h-3.5 text-[#F6CC56]" />
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#18181B]/68 text-white text-xs font-semibold tabular-nums backdrop-blur-xs border border-white/15">
+                        <Images className="w-3.5 h-3.5 text-[#FFFFFF]" />
                         <span>
                           {toPersianDigits(activeImageIdx + 1)} / {toPersianDigits(images.length)}
                         </span>
@@ -409,7 +412,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                         type="button"
                         onClick={() => setLightboxOpen(true)}
                         aria-label="نمایش تمام‌صفحه گالری"
-                        className="w-8 h-8 rounded-full bg-[#241A12]/68 hover:bg-[#241A12] text-white border border-white/15 flex items-center justify-center backdrop-blur-xs"
+                        className="w-8 h-8 rounded-full bg-[#18181B]/68 hover:bg-[#18181B] text-white border border-white/15 flex items-center justify-center backdrop-blur-xs"
                       >
                         <Expand className="w-3.5 h-3.5" />
                       </button>
@@ -426,7 +429,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       onClick={() => setVirtualTourOpen(true)}
                       data-testid="open-virtual-tour-thumb-btn"
                       aria-label="ورود به بازدید مجازی ۳۶۰ درجه از درب ورودی"
-                      className="relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 border-[#ECB122] hover:border-[#C69022] transition-all"
+                      className="relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 border-[#18181B] hover:border-[#9A7B3E] transition-all"
                     >
                       {images[0] ? (
                         <img
@@ -436,13 +439,13 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                           className="w-full h-full object-cover brightness-75"
                         />
                       ) : (
-                        <div className="w-full h-full bg-[#2C2118]" />
+                        <div className="w-full h-full bg-[#18181B]" />
                       )}
-                      <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-[#241A12]/48 text-white">
-                        <span className="w-6 h-6 rounded-full bg-[#ECB122] text-[#2C2118] flex items-center justify-center shadow">
-                          <Play className="w-3 h-3 fill-[#2C2118] text-[#2C2118] mr-0.5" />
+                      <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-[#18181B]/48 text-white">
+                        <span className="w-6 h-6 rounded-full bg-white text-[#18181B] flex items-center justify-center shadow">
+                          <Play className="w-3 h-3 fill-[#18181B] text-[#18181B] mr-0.5" />
                         </span>
-                        <span className="text-[9px] font-extrabold text-[#FCE9C0] leading-none">
+                        <span className="text-[9px] font-bold text-white leading-none">
                           تور ۳۶۰°
                         </span>
                       </span>
@@ -457,7 +460,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       aria-label={`انتخاب تصویر ${toPersianDigits(idx + 1)}`}
                       className={`relative shrink-0 w-[78px] h-[54px] sm:w-[96px] sm:h-[64px] rounded-[14px] overflow-hidden border-2 transition-all ${
                         idx === activeImageIdx
-                          ? 'border-[#DF9E18] ring-2 ring-[#F4C43F]/40'
+                          ? 'border-[#18181B] ring-2 ring-[#9A7B3E]/40'
                           : 'border-transparent opacity-80 hover:opacity-100'
                       }`}
                     >
@@ -476,15 +479,15 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
             {/* 3. Title + Gold House Emblem + Tracking/Highlight Pill (Matches Screenshot 2!) */}
             <section className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-[#FFF3D1] to-[#F3D48B] border border-[#E6BE68] flex items-center justify-center shrink-0 shadow-xs">
-                  <Home className="w-5 h-5 sm:w-6 sm:h-6 text-[#A87314]" strokeWidth={2} />
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#F4F4F2] border border-[#E5E5E0] flex items-center justify-center shrink-0">
+                  <Home className="w-5 h-5 sm:w-6 sm:h-6 text-[#18181B]" strokeWidth={1.75} />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-[18px] sm:text-[24px] font-extrabold text-[#2C2118] leading-snug">
+                  <h2 className="text-[18px] sm:text-[24px] font-extrabold text-[#18181B] leading-snug">
                     {property.title}
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#6E5C4C] flex items-center gap-1 mt-0.5 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-[#C69022] shrink-0" />
+                  <p className="text-xs sm:text-sm text-[#71717A] flex items-center gap-1 mt-0.5 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
                     <span className="truncate">
                       {property.neighborhood}، {property.city}
                       {property.deedType ? ` · ${property.deedType}` : ''}
@@ -493,52 +496,52 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                 </div>
               </div>
 
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full porcelain-tile text-xs font-bold text-[#4A392C] shrink-0 tabular-nums">
-                <Star className="w-3.5 h-3.5 fill-[#F4C43F] text-[#DF9E18]" />
+              <div className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#F4F4F2] text-xs font-semibold text-[#52525B] shrink-0 tabular-nums">
                 <span>کد {property.trackingCode}</span>
               </div>
             </section>
 
-            {/* 4. Sweeping Full-Width Gold Price Ribbon (Signature Element of Screenshot 2!) */}
+            {/* 4. Airy Champagne-Porcelain Price Ribbon */}
             <section
               aria-label="قیمت ملک"
-              className="price-ribbon-gold rounded-full p-1.5 sm:p-2 flex items-center justify-between gap-3"
+              className="price-ribbon-gold rounded-2xl px-5 sm:px-6 py-4 flex items-center justify-between gap-4"
             >
-              <div className="pr-4 sm:pr-5 flex flex-col">
-                <span className="text-xs sm:text-sm font-extrabold text-white drop-shadow-[0_1px_2px_rgba(88,52,8,0.45)]">
-                  {property.dealType === 'rent' ? 'رهن و اجاره' : 'قیمت'}
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-bold text-[#7D622D]">
+                  {property.dealType === 'rent' ? 'شرایط رهن و اجاره' : 'قیمت پیشنهادی'}
                 </span>
                 {pricePerSqm && (
-                  <span className="hidden sm:inline text-[11px] font-semibold text-[#FFF4D2] tabular-nums">
+                  <span className="text-[11px] font-medium text-[#71717A] tabular-nums">
                     متری {formatTomanCompact(pricePerSqm)}
                   </span>
                 )}
               </div>
 
-              <div className="gold-gradient-deep rounded-full px-5 sm:px-7 py-2 sm:py-2.5 text-sm sm:text-lg font-extrabold text-white tabular-nums">
+              <div className="text-[18px] sm:text-[24px] font-bold text-[#18181B] tabular-nums">
                 {formatPropertyPrimaryPrice(property)}
               </div>
             </section>
 
-            {/* 5. 5-Tile Architectural Key Specs Row (Matches Screenshot 2 exact porcelain tiles!) */}
+            {/* 5. Architectural Key Specs Grid (3-col mobile so labels never crush, 5-col desktop) */}
             {topFiveTiles.length > 0 && (
               <section aria-label="مشخصات کلیدی ملک">
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-3">
-                  {topFiveTiles.map((spec) => {
+                <div className="grid grid-cols-6 sm:grid-cols-5 gap-2 sm:gap-3">
+                  {topFiveTiles.map((spec, idx) => {
                     const Icon = spec.icon;
+                    const mobileSpan = idx < 3 ? 'col-span-2' : 'col-span-3';
                     return (
                       <div
                         key={spec.label}
-                        className="porcelain-tile rounded-[16px] sm:rounded-[20px] py-2.5 sm:py-3.5 px-1 sm:px-2 flex flex-col items-center justify-center text-center gap-1"
+                        className={`${mobileSpan} sm:col-span-1 porcelain-tile rounded-2xl py-3 sm:py-3.5 px-2 flex flex-col items-center justify-center text-center gap-1`}
                       >
                         <Icon
-                          className="w-4 h-4 sm:w-5 sm:h-5 text-[#B57D18] shrink-0"
+                          className="w-4 h-4 sm:w-5 sm:h-5 text-[#9A7B3E] shrink-0"
                           strokeWidth={1.8}
                         />
-                        <span className="text-[9.5px] sm:text-[11px] text-[#7D6B59] leading-tight line-clamp-1">
+                        <span className="text-[11px] text-[#71717A] leading-tight line-clamp-1">
                           {spec.label}
                         </span>
-                        <span className="text-[10.5px] sm:text-[13px] font-extrabold text-[#2C2118] tabular-nums leading-tight text-center break-words">
+                        <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-[#18181B] tabular-nums leading-tight text-center">
                           {spec.value.replace('شش‌دانگ تک‌برگ', 'شش‌دانگ')}
                         </span>
                       </div>
@@ -553,10 +556,10 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                       const Icon = spec.icon;
                       return (
                         <div key={spec.label} className="flex items-center gap-2 min-w-0">
-                          <Icon className="w-4 h-4 text-[#C69022] shrink-0" />
+                          <Icon className="w-4 h-4 text-[#9A7B3E] shrink-0" />
                           <div className="min-w-0">
-                            <div className="text-[10px] text-[#8E7A68]">{spec.label}</div>
-                            <div className="text-xs font-bold text-[#2C2118] truncate tabular-nums">
+                            <div className="text-[10px] text-[#71717A]">{spec.label}</div>
+                            <div className="text-xs font-bold text-[#18181B] truncate tabular-nums">
                               {spec.value}
                             </div>
                           </div>
@@ -571,23 +574,23 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
             {/* 6. "ویژگی‌های ملک" Porcelain Card with Rounded Icon Tiles (Matches Screenshot 2!) */}
             <section aria-label="ویژگی‌های ملک" className="card-luxury p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2">
-                <Layers className="w-4.5 h-4.5 text-[#C69022]" />
-                <h2 className="text-sm sm:text-base font-extrabold text-[#2C2118]">ویژگی‌های ملک</h2>
+                <Layers className="w-4 h-4 text-[#9A7B3E]" />
+                <h2 className="text-[15px] sm:text-[16px] font-bold text-[#18181B]">ویژگی‌های ملک</h2>
               </div>
 
               {availableAmenities.length === 0 ? (
-                <p className="text-xs text-[#7D6B59]">ویژگی تکمیلی برای این ملک ثبت نشده است.</p>
+                <p className="text-xs text-[#71717A]">ویژگی تکمیلی برای این ملک ثبت نشده است.</p>
               ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
                   {availableAmenities.map((am) => {
                     const Icon = getAmenityIcon(am.id);
                     return (
                       <div
                         key={am.id}
-                        className="rounded-[16px] bg-[#F7EFE6] border border-[#EDE0D0] py-3 px-2 flex flex-col items-center justify-center text-center gap-1.5"
+                        className="rounded-2xl bg-[#F7F7F5] border border-[#ECECE9] py-3 px-2.5 flex flex-col items-center justify-center text-center gap-1.5"
                       >
-                        <Icon className="w-5 h-5 text-[#B57D18]" strokeWidth={1.75} />
-                        <span className="text-[11px] font-bold text-[#2C2118] leading-snug line-clamp-2">
+                        <Icon className="w-5 h-5 text-[#9A7B3E]" strokeWidth={1.75} />
+                        <span className="text-[12px] font-medium text-[#18181B] leading-snug line-clamp-2">
                           {am.label}
                         </span>
                       </div>
@@ -599,17 +602,17 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
 
             {/* 7. Description & Swap Conditions */}
             <section className="card-luxury p-4 sm:p-5 space-y-3">
-              <h2 className="text-sm sm:text-base font-extrabold text-[#2C2118]">توضیحات کارشناسی ملک</h2>
+              <h2 className="text-[15px] sm:text-[16px] font-bold text-[#18181B]">توضیحات کارشناسی ملک</h2>
               <p
-                className={`text-sm text-[#4A392C] leading-8 whitespace-pre-line ${
+                className={`text-sm text-[#3F3F46] leading-8 whitespace-pre-line ${
                   descExpanded ? '' : 'line-clamp-5'
                 }`}
               >
                 {property.description || 'توضیحات تکمیلی برای این ملک ثبت نشده است.'}
               </p>
               {property.swapConditions && (
-                <div className="pt-3 border-t border-[#EFE2D2] text-xs text-[#5A493A]">
-                  <span className="font-extrabold text-[#2C2118]">شرایط معاوضه: </span>
+                <div className="pt-3 border-t border-[#F4F4F2] text-xs text-[#52525B]">
+                  <span className="font-extrabold text-[#18181B]">شرایط معاوضه: </span>
                   {property.swapConditions}
                 </div>
               )}
@@ -617,7 +620,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                 <button
                   type="button"
                   onClick={() => setDescExpanded((v) => !v)}
-                  className="text-xs font-extrabold text-[#A87314] hover:underline"
+                  className="text-xs font-extrabold text-[#18181B] hover:underline"
                 >
                   {descExpanded ? 'نمایش کمتر' : 'مشاهده کامل توضیحات'}
                 </button>
@@ -627,10 +630,10 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
             {/* 8. Approximate Map */}
             <section className="card-luxury p-4 sm:p-5 space-y-3">
               <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-[#2C2118]">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#18181B]">
                   موقعیت تقریبی ملک در یزد
                 </h2>
-                <p className="text-xs text-[#7D6B59] mt-0.5">
+                <p className="text-xs text-[#71717A] mt-0.5">
                   محدوده {property.neighborhood} · نشانی دقیق هنگام هماهنگی بازدید توسط مشاور ارائه می‌شود.
                 </p>
               </div>
@@ -648,20 +651,20 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
           {/* RIGHT / STICKY SIDEBAR (Desktop 4 cols) */}
           <aside className="lg:col-span-4 lg:sticky lg:top-[116px] space-y-4">
             <div className="card-luxury overflow-hidden">
-              <div className="bg-gradient-to-br from-[#2C2118] via-[#3A291B] to-[#241A12] text-white p-5 space-y-1.5">
-                <div className="text-xs text-[#E7C67E] font-semibold">
+              <div className="bg-[#F7F7F5] text-[#18181B] p-5 sm:p-6 space-y-1.5 border-b border-[#E5E5E0]">
+                <div className="text-xs text-[#7D622D] font-bold">
                   {DEAL_TYPE_LABELS[property.dealType]} · {PROPERTY_TYPE_LABELS[property.propertyType]}
                 </div>
-                <div className="text-2xl font-extrabold text-white tabular-nums leading-snug">
+                <div className="text-[24px] font-bold text-[#18181B] tabular-nums leading-snug">
                   {formatPropertyPrimaryPrice(property)}
                 </div>
                 {pricePerSqm && (
-                  <div className="text-xs text-[#F6CC56] tabular-nums">
+                  <div className="text-xs text-[#52525B] font-medium tabular-nums">
                     هر متر مربع: {formatTomanCompact(pricePerSqm)}
                   </div>
                 )}
                 {property.dealType === 'rent' && property.deposit && property.monthlyRent !== undefined && (
-                  <div className="text-xs text-[#DFD0BF] pt-1 space-y-0.5 tabular-nums">
+                  <div className="text-xs text-[#52525B] pt-1 space-y-0.5 tabular-nums">
                     <div>ودیعه (رهن): {formatTomanCompact(property.deposit)}</div>
                     <div>اجاره ماهانه: {formatTomanCompact(property.monthlyRent)}</div>
                   </div>
@@ -683,7 +686,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                   onClick={() => openViewingModal({ property, advisorId: advisor.id })}
                   className="btn-secondary w-full h-11 text-sm"
                 >
-                  <Calendar className="w-4 h-4 text-[#C69022]" />
+                  <Calendar className="w-4 h-4 text-[#9A7B3E]" />
                   <span>درخواست بازدید</span>
                 </button>
 
@@ -692,7 +695,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                     type="button"
                     onClick={() => setVirtualTourOpen(true)}
                     data-testid="open-virtual-tour-sidebar-btn"
-                    className="w-full h-11 rounded-full bg-[#ECB122] hover:bg-[#DFA314] text-[#2C2118] border border-[#C69022] font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    className="btn-accent w-full h-11 text-xs sm:text-sm"
                   >
                     <DoorOpen className="w-4 h-4" />
                     <span>
@@ -707,20 +710,20 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                 <button
                   type="button"
                   onClick={openAiConsultant}
-                  className="btn-accent w-full h-10 text-xs sm:text-sm"
+                  className="btn-secondary w-full h-10 text-xs sm:text-sm"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4 text-[#9A7B3E]" />
                   <span>پرسش از مشاور هوشمند درباره این ملک</span>
                 </button>
 
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#EFE2D2]">
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F4F4F2]">
                   <button
                     type="button"
                     onClick={() => toggleCompare(property.id)}
-                    className={`h-9 rounded-full border text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+                    className={`h-9 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
                       isCompared
-                        ? 'bg-[#2C2118] text-[#F6CC56] border-[#2C2118]'
-                        : 'bg-white border-[#E5D6C3] text-[#5A493A] hover:border-[#C69022]'
+                        ? 'bg-[#F4F4F2] text-[#18181B] border-[#9A7B3E] font-bold'
+                        : 'bg-white border-[#E4E4E0] text-[#52525B] hover:border-[#9A7B3E]'
                     }`}
                   >
                     <GitCompareArrows className="w-3.5 h-3.5" />
@@ -729,7 +732,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                   <button
                     type="button"
                     onClick={handleShare}
-                    className="h-9 rounded-full border border-[#E5D6C3] bg-white hover:border-[#C69022] text-xs font-semibold text-[#5A493A] flex items-center justify-center gap-1"
+                    className="h-9 rounded-full border border-[#E5E5E0] bg-white hover:border-[#9A7B3E] text-xs font-semibold text-[#52525B] flex items-center justify-center gap-1"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     <span>اشتراک</span>
@@ -737,7 +740,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
                   <button
                     type="button"
                     onClick={() => setReportOpen(true)}
-                    className="h-9 rounded-full border border-[#E5D6C3] bg-white hover:border-[#C69022] text-xs font-semibold text-[#5A493A] flex items-center justify-center gap-1"
+                    className="h-9 rounded-full border border-[#E5E5E0] bg-white hover:border-[#9A7B3E] text-xs font-semibold text-[#52525B] flex items-center justify-center gap-1"
                   >
                     <Flag className="w-3.5 h-3.5" />
                     <span>گزارش</span>
@@ -753,20 +756,20 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
               className="card-luxury card-luxury-hover w-full p-5 text-right space-y-3 group"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#7D6B59]">مشاور مسئول این فایل</span>
-                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#A87314]">
+                <span className="text-xs font-bold text-[#71717A]">مشاور مسئول این فایل</span>
+                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#18181B]">
                   <span>مشاهده شماره</span>
                   <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
                 </span>
               </div>
               <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl gold-gradient-deep flex items-center justify-center text-base font-extrabold shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-[#F4F4F2] border border-[#D4D4CE] text-[#18181B] flex items-center justify-center text-base font-bold shrink-0">
                   {advisor.fullName.slice(0, 1)}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-extrabold text-[#2C2118]">{advisor.fullName}</div>
-                  <div className="text-xs text-[#6E5C4C] mt-0.5 line-clamp-1">{advisor.roleTitle}</div>
-                  <div className="text-xs font-bold text-[#8C5C0C] mt-1 tabular-nums" dir="ltr">
+                  <div className="text-sm font-extrabold text-[#18181B]">{advisor.fullName}</div>
+                  <div className="text-xs text-[#71717A] mt-0.5 line-clamp-1">{advisor.roleTitle}</div>
+                  <div className="text-xs font-bold text-[#7D622D] mt-1 tabular-nums" dir="ltr">
                     {toPersianDigits(advisor.phone)}
                   </div>
                 </div>
@@ -775,15 +778,17 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
           </aside>
         </div>
 
-        {/* Similar Properties */}
+        {/* Similar Properties — Peek Carousel on Mobile, Grid on Desktop */}
         {similarProperties.length > 0 && (
-          <section aria-labelledby="similar-heading" className="space-y-4 pt-3">
-            <h2 id="similar-heading" className="text-lg sm:text-xl font-extrabold text-[#2C2118]">
+          <section aria-labelledby="similar-heading" className="space-y-3.5 sm:space-y-4 pt-2 sm:pt-3">
+            <h2 id="similar-heading" className="text-[17px] sm:text-xl font-extrabold text-[#18181B]">
               املاک مشابه در یزد
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+            <div className="flex lg:grid gap-3 sm:gap-5 overflow-x-auto lg:overflow-visible snap-x snap-mandatory -mx-4 px-4 lg:mx-0 lg:px-0 pb-1 lg:pb-0 no-scrollbar lg:grid-cols-4">
               {similarProperties.map((p) => (
-                <PropertyCard key={p.id} property={p} variant="vertical" />
+                <div key={p.id} className="w-[74vw] max-w-[300px] sm:w-[46vw] lg:w-auto lg:max-w-none shrink-0 snap-start">
+                  <PropertyCard property={p} variant="vertical" />
+                </div>
               ))}
             </div>
           </section>
@@ -791,17 +796,16 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       </div>
 
       {/* =====================================================================
-         MOBILE STICKY BOTTOM ACTION BAR — Matches Screenshot 2 EXACTLY!
-         (Burnished gold "تماس با مشاور" + Glowing Gold Center Chat Circle + Cream "درخواست بازدید")
+         MOBILE FLOATING FROSTED-PORCELAIN ACTION DOCK
          ===================================================================== */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] pt-2.5 bg-[#F7EFE6]/94 backdrop-blur-md border-t border-[#EADBC8] shadow-[0_-8px_24px_-8px_rgba(110,74,28,0.16)]">
-        <div className="max-w-md mx-auto flex items-center gap-2.5">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] pt-2 pointer-events-none">
+        <div className="pointer-events-auto mx-auto max-w-[420px] h-[66px] rounded-2xl bg-white/96 backdrop-blur-xl border border-[#ECECE8] shadow-[0_14px_34px_-12px_rgba(24,24,27,0.18),0_2px_6px_rgba(24,24,27,0.04)] px-2.5 flex items-center gap-2">
           <button
             type="button"
             onClick={() => openAdvisorModal(advisor, { property })}
-            className="gold-gradient-deep flex-1 h-12 rounded-full text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2"
+            className="btn-primary flex-1 h-[46px] rounded-xl text-[13px] flex items-center justify-center gap-1.5"
           >
-            <Phone className="w-4 h-4" />
+            <Phone className="w-4 h-4 shrink-0" />
             <span>تماس با مشاور</span>
           </button>
 
@@ -809,17 +813,17 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
             type="button"
             onClick={openAiConsultant}
             aria-label="گفتگو با مشاور هوشمند درباره این ملک"
-            className="gold-gradient-bright w-12 h-12 rounded-full flex items-center justify-center shrink-0"
+            className="w-[46px] h-[46px] rounded-xl bg-[#F7F7F5] hover:bg-[#ECECE8] border border-[#E5E5E0] text-[#9A7B3E] flex items-center justify-center shrink-0 transition-colors"
           >
-            <MessageSquare className="w-5 h-5 text-[#2A1D0D]" strokeWidth={2.2} />
+            <MessageSquare className="w-4 h-4" strokeWidth={1.9} />
           </button>
 
           <button
             type="button"
             onClick={() => openViewingModal({ property, advisorId: advisor.id })}
-            className="btn-secondary flex-1 h-12 text-xs sm:text-sm font-extrabold"
+            className="btn-secondary flex-1 h-[46px] rounded-xl text-[13px] flex items-center justify-center gap-1.5"
           >
-            <Calendar className="w-4 h-4 text-[#C69022]" />
+            <Calendar className="w-4 h-4 text-[#9A7B3E] shrink-0" />
             <span>درخواست بازدید</span>
           </button>
         </div>
@@ -855,7 +859,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       {/* Report Modal */}
       {reportOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-[#241A12]/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#18181B]/55 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setReportOpen(false)}
@@ -863,16 +867,16 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
           <form
             onSubmit={handleReportSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#FCF8F3] border border-[#E5D6C3] rounded-[24px] p-5 space-y-4 shadow-xl"
+            className="w-full max-w-md bg-[#FAFAFA] border border-[#E5E5E0] rounded-[24px] p-5 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#2C2118]">گزارش آگهی</h3>
+              <h3 className="text-base font-extrabold text-[#18181B]">گزارش آگهی</h3>
               <button type="button" onClick={() => setReportOpen(false)} aria-label="بستن">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label htmlFor="report-reason" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+              <label htmlFor="report-reason" className="block text-xs font-bold text-[#52525B] mb-1.5">
                 دلیل گزارش
               </label>
               <select
@@ -888,7 +892,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
               </select>
             </div>
             <div>
-              <label htmlFor="report-details" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+              <label htmlFor="report-details" className="block text-xs font-bold text-[#52525B] mb-1.5">
                 توضیحات تکمیلی
               </label>
               <textarea
@@ -914,7 +918,7 @@ export function PropertyDetailPage({ idOrSlug }: { idOrSlug: string }) {
       {virtualTourOpen && property && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-[90] bg-[#F7F2E9] flex items-center justify-center text-sm font-extrabold text-[#2C2118]">
+            <div className="fixed inset-0 z-[90] bg-[#F7F2E9] flex items-center justify-center text-sm font-extrabold text-[#18181B]">
               در حال بارگذاری بازدید مجازی ۳۶۰ درجه...
             </div>
           }

@@ -80,6 +80,7 @@ interface AppContextValue {
 
 const LOCAL_FAV_KEY = 'bamyazd_local_favorites_v1';
 const LOCAL_COMPARE_KEY = 'bamyazd_compare_ids_v1';
+export const LAST_USERNAME_KEY = 'bamyazd_last_username_v1';
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -195,14 +196,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshBootstrap();
     refreshProperties();
-    setAuthLoading(false);
+    let active = true;
+    api
+      .me()
+      .then((res) => {
+        if (!active) return;
+        if (res.user) {
+          setUser(res.user);
+          if (res.user.username) {
+            try {
+              localStorage.setItem(LAST_USERNAME_KEY, res.user.username);
+            } catch {
+              // ignore
+            }
+          }
+          api
+            .getMyDashboard()
+            .then((dash) => {
+              if (active) setFavoriteIds(dash.favoriteIds);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [refreshBootstrap, refreshProperties]);
 
   const setSession = useCallback(
     (token: string | null, nextUser: PublicUser | null) => {
       setAuthToken(token);
       setUser(nextUser);
-      if (token && nextUser) {
+      if (nextUser?.username) {
+        try {
+          localStorage.setItem(LAST_USERNAME_KEY, nextUser.username);
+        } catch {
+          // ignore
+        }
+      }
+      if (nextUser) {
         api
           .getMyDashboard()
           .then((dash) => {

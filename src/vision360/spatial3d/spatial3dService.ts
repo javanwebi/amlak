@@ -106,15 +106,19 @@ export async function fetchSpatial3DStatus(
       message: res.note,
       architecture: SPATIAL_3D_PIPELINE_ARCHITECTURE,
       spatial3d:
-        res.modelUrl || res.previewImageUrl
+        res.modelUrl || res.previewImageUrl || res.manifestUrl
           ? {
-              enabled: Boolean(res.available),
+              enabled: Boolean(res.available || res.modelUrl),
               status: validStatus,
               endpointConfigured: Boolean(res.endpointConfigured),
+              jobId: res.jobId,
               modelUrl: res.modelUrl,
+              manifestUrl: res.manifestUrl,
               assetUrl: res.modelUrl,
               previewImageUrl: res.previewImageUrl,
               format: res.format,
+              registeredImages: res.registeredImages,
+              sparsePointsCount: res.sparsePointsCount,
               message: res.note,
             }
           : undefined,
@@ -130,3 +134,16 @@ export async function fetchSpatial3DStatus(
     };
   }
 }
+
+export async function fetchSpatialManifest(manifestUrl: string): Promise<import('./splatParser').SpatialManifest | null> {
+  try {
+    const resp = await fetch(manifestUrl, { credentials: 'include' });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (!data || !Array.isArray(data.nodes)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+

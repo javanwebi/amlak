@@ -6,10 +6,15 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import {
+  SESSION_COOKIE_NAME,
+  buildClearSessionCookie,
+  buildPersistentSessionCookie,
   checkLoginRateLimit,
   clearFailedLogin,
   createSessionToken,
+  generateTemporaryPassword,
   hashPassword,
+  parseCookieHeader,
   recordFailedLogin,
   revokeSessionToken,
   toPublicUser,
@@ -46,6 +51,12 @@ import {
   normalizeDigitsToAscii,
   sanitizePublicProperty,
 } from './src/utils/propertyLogic.ts';
+import {
+  isValidIranMobile,
+  isValidUsername,
+  normalizeIranMobile,
+  normalizeUsername,
+} from './src/utils/authLogic.ts';
 
 dotenv.config();
 
@@ -58,6 +69,7 @@ if(!cloudMode){fs.mkdirSync(PUBLIC_UPLOADS_DIR, { recursive: true });fs.mkdirSyn
 interface AuthedRequest extends Request {
   authUser?: UserRecord;
   authToken?: string;
+  authViaCookie?: boolean;
 }
 
 function getBearerToken(req: Request): string | null {
@@ -67,8 +79,33 @@ function getBearerToken(req: Request): string | null {
   return token.length > 10 ? token : null;
 }
 
-function attachAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
-  const token = getBearerToken(req);
+function getCookieSessionToken(req: Request): string | null {
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const token = cookies[SESSION_COOKIE_NAME];
+  return token && token.length > 10 ? token : null;
+}
+
+function isTrustedCookieMutationOrigin(req: Request): boolean {
+  if (req.headers['x-requested-with']) return true;
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const host = String(req.headers.host || '').toLowerCase();
+    return Boolean(originHost && (originHost === forwardedHost || originHost === host));
+  } catch {
+    return false;
+  }
+}
+
+function attachAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const bearer = getBearerToken(req);
+  const cookieToken = bearer ? null : getCookieSessionToken(req);
+  const token = bearer || cookieToken;
   if (!token) {
     next();
     return;
@@ -78,11 +115,17 @@ function attachAuth(req: AuthedRequest, _res: Response, next: NextFunction): voi
     next();
     return;
   }
+  const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+  if (cookieToken && isMutation && !isTrustedCookieMutationOrigin(req)) {
+    res.status(403).json({ error: 'درخواست نامعتبر است.' });
+    return;
+  }
   const db = loadDb();
   const user = db.tables.users.find((u) => u.id === payload.uid && u.active);
   if (user) {
     req.authUser = user;
     req.authToken = token;
+    req.authViaCookie = Boolean(cookieToken);
   }
   next();
 }
@@ -196,30 +239,50 @@ export async function createApp() {
   });
 
   app.post('/api/auth/register', (req, res) => {
-    const { fullName, email, password, phone } = req.body ?? {};
+    const { fullName, username, email, password, phone } = req.body ?? {};
     const cleanName = typeof fullName === 'string' ? fullName.trim() : '';
+    const cleanPhone = typeof phone === 'string' ? normalizeIranMobile(phone) : '';
+    const rawUsername = typeof username === 'string' ? username : '';
+    const cleanUsername = normalizeUsername(rawUsername);
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const cleanPhone = typeof phone === 'string' ? normalizeDigitsToAscii(phone).replace(/[\s-]/g, '') : '';
 
     if (cleanName.length < 3 || cleanName.length > 80) {
-      res.status(400).json({ error: 'نام و نام خانوادگی باید بین ۳ تا ۸۰ کاراکتر باشد.' });
+      res.status(400).json({ error: 'نام و نام خانوادگی الزامی است (بین ۳ تا ۸۰ کاراکتر).' });
       return;
     }
-    if (!isValidEmail(cleanEmail)) {
-      res.status(400).json({ error: 'نشانی ایمیل معتبر وارد کنید.' });
+    if (!isValidIranMobile(cleanPhone)) {
+      res.status(400).json({ error: 'شماره موبایل معتبر ایران (مانند 09131234567) الزامی است.' });
+      return;
+    }
+    if (!isValidUsername(cleanUsername)) {
+      res.status(400).json({
+        error: 'نام کاربری الزامی است (۳ تا ۳۲ حرف انگلیسی، عدد، نقطه یا زیرخط بدون فاصله).',
+      });
+      return;
+    }
+    if (cleanEmail && !isValidEmail(cleanEmail)) {
+      res.status(400).json({ error: 'نشانی ایمیل واردشده معتبر نیست.' });
       return;
     }
     if (typeof password !== 'string' || password.length < 8) {
-      res.status(400).json({ error: 'رمز عبور باید حداقل ۸ کاراکتر باشد.' });
-      return;
-    }
-    if (cleanPhone && !/^09\d{9}$/.test(cleanPhone)) {
-      res.status(400).json({ error: 'شماره تماس واردشده معتبر نیست.' });
+      res.status(400).json({ error: 'رمز عبور الزامی است و باید حداقل ۸ کاراکتر باشد.' });
       return;
     }
 
     const db = loadDb();
-    if (db.tables.users.some((u) => u.email === cleanEmail)) {
+    if (
+      db.tables.users.some(
+        (u) => (u.username && u.username.toLowerCase() === cleanUsername) || (u.email && u.email === cleanUsername)
+      )
+    ) {
+      res.status(409).json({ error: 'این نام کاربری پیش‌تر ثبت شده است. نام دیگری انتخاب کنید.' });
+      return;
+    }
+    if (db.tables.users.some((u) => u.phone && normalizeIranMobile(u.phone) === cleanPhone)) {
+      res.status(409).json({ error: 'این شماره موبایل پیش‌تر در سامانه ثبت شده است.' });
+      return;
+    }
+    if (cleanEmail && db.tables.users.some((u) => u.email === cleanEmail)) {
       res.status(409).json({ error: 'این نشانی ایمیل پیش‌تر ثبت شده است.' });
       return;
     }
@@ -228,6 +291,7 @@ export async function createApp() {
     const user: UserRecord = {
       id: `usr-${crypto.randomUUID().slice(0, 8)}`,
       fullName: cleanName,
+      username: cleanUsername,
       email: cleanEmail,
       phone: cleanPhone,
       phoneVerified: false,
@@ -242,18 +306,28 @@ export async function createApp() {
     appendUserActivity(db, {
       userId: user.id,
       title: 'ایجاد حساب کاربری',
-      detail: 'حساب کاربری شما در املاک بام یزد ثبت شد.',
+      detail: `حساب کاربری شما با نام کاربری «${cleanUsername}» ثبت و فعال شد.`,
     });
     saveDb(db);
 
     const token = createSessionToken(user);
+    res.setHeader('Set-Cookie', buildPersistentSessionCookie(token));
     res.status(201).json({ token, user: toPublicUser(user) });
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body ?? {};
-    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const ipKey = `${req.ip || 'local'}:${cleanEmail}`;
+    const { username, email, identifier, password } = req.body ?? {};
+    const rawId =
+      typeof identifier === 'string' && identifier.trim()
+        ? identifier
+        : typeof username === 'string' && username.trim()
+        ? username
+        : typeof email === 'string'
+        ? email
+        : '';
+    const cleanId = normalizeUsername(rawId);
+    const cleanPhone = normalizeIranMobile(rawId);
+    const ipKey = `${req.ip || 'local'}:${cleanId}`;
     const rate = checkLoginRateLimit(ipKey);
     if (!rate.allowed) {
       res.status(429).json({
@@ -262,22 +336,76 @@ export async function createApp() {
       return;
     }
 
-    if (!cleanEmail || typeof password !== 'string' || !password) {
-      res.status(400).json({ error: 'ایمیل و رمز عبور الزامی هستند.' });
+    if (!cleanId || typeof password !== 'string' || !password) {
+      res.status(400).json({ error: 'نام کاربری و رمز عبور الزامی هستند.' });
       return;
     }
 
     const db = loadDb();
-    const user = db.tables.users.find((u) => u.email === cleanEmail);
+    const user = db.tables.users.find(
+      (u) =>
+        (u.username && u.username.toLowerCase() === cleanId) ||
+        (u.email && u.email.toLowerCase() === cleanId) ||
+        (isValidIranMobile(cleanPhone) && u.phone && normalizeIranMobile(u.phone) === cleanPhone)
+    );
     if (!user || !user.active || !verifyPassword(password, user.passwordHash)) {
       recordFailedLogin(ipKey);
-      res.status(401).json({ error: 'ایمیل یا رمز عبور نادرست است.' });
+      res.status(401).json({ error: 'نام کاربری یا رمز عبور نادرست است.' });
       return;
     }
 
     clearFailedLogin(ipKey);
     const token = createSessionToken(user);
+    res.setHeader('Set-Cookie', buildPersistentSessionCookie(token));
     res.json({ token, user: toPublicUser(user) });
+  });
+
+  app.post('/api/auth/forgot-password-request', (req, res) => {
+    const { identifier, phone, note } = req.body ?? {};
+    const cleanId = typeof identifier === 'string' ? normalizeUsername(identifier).slice(0, 60) : '';
+    const cleanPhone = typeof phone === 'string' ? normalizeIranMobile(phone) : '';
+    const ipKey = `forgot:${req.ip || 'local'}`;
+    const rate = checkLoginRateLimit(ipKey);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: 'درخواست‌های شما بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید.',
+      });
+      return;
+    }
+    if (!cleanId && !isValidIranMobile(cleanPhone)) {
+      res.status(400).json({ error: 'لطفاً نام کاربری یا شماره موبایل ثبت‌شده را وارد کنید.' });
+      return;
+    }
+    if (cleanPhone && !isValidIranMobile(cleanPhone)) {
+      res.status(400).json({ error: 'شماره موبایل واردشده معتبر نیست.' });
+      return;
+    }
+
+    recordFailedLogin(ipKey);
+    const db = loadDb();
+    const detailLines = [
+      'درخواست ارسال رمز عبور جدید از طریق پیامک.',
+      cleanId ? `نام کاربری اعلام‌شده: ${cleanId}` : '',
+      cleanPhone ? `شماره موبایل: ${cleanPhone}` : '',
+      typeof note === 'string' && note.trim() ? `توضیح کاربر: ${note.trim().slice(0, 300)}` : '',
+    ].filter(Boolean);
+
+    db.tables.contact_messages.unshift({
+      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      fullName: cleanId || 'کاربر متقاضی بازیابی رمز',
+      phone: cleanPhone || 'نامشخص',
+      subject: 'درخواست بازیابی رمز عبور',
+      message: detailLines.join(' | '),
+      status: 'new',
+      createdAt: new Date().toISOString(),
+    });
+    saveDb(db);
+
+    res.status(201).json({
+      ok: true,
+      message:
+        'درخواست بازیابی رمز عبور برای مشاوران بام یزد ثبت شد. همچنین می‌توانید مستقیم با مشاور تماس گرفته یا پیامک ارسال کنید.',
+    });
   });
 
   app.post('/api/auth/admin-setup', (req, res) => {
@@ -298,18 +426,35 @@ export async function createApp() {
       return;
     }
 
-    const { fullName, email, password, phone } = req.body ?? {};
+    const { fullName, username, email, password, phone } = req.body ?? {};
     const cleanName = typeof fullName === 'string' ? fullName.trim() : '';
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const cleanPhone = typeof phone === 'string' ? normalizeDigitsToAscii(phone).replace(/[\s-]/g, '') : '';
+    const derivedUsername =
+      typeof username === 'string' && username.trim()
+        ? normalizeUsername(username)
+        : cleanEmail
+        ? normalizeUsername(cleanEmail.split('@')[0].replace(/[^a-z0-9._-]/g, '') || 'admin')
+        : '';
+    const cleanPhone = typeof phone === 'string' ? normalizeIranMobile(phone) : '';
 
-    if (cleanName.length < 3 || !isValidEmail(cleanEmail) || typeof password !== 'string' || password.length < 8) {
-      res.status(400).json({ error: 'نام کامل، ایمیل معتبر و رمز عبور حداقل ۸ کاراکتری الزامی است.' });
+    if (
+      cleanName.length < 3 ||
+      (!isValidUsername(derivedUsername) && !isValidEmail(cleanEmail)) ||
+      typeof password !== 'string' ||
+      password.length < 8
+    ) {
+      res.status(400).json({ error: 'نام کامل، نام کاربری معتبر و رمز عبور حداقل ۸ کاراکتری الزامی است.' });
       return;
     }
 
-    if (db.tables.users.some((u) => u.email === cleanEmail)) {
-      res.status(409).json({ error: 'این ایمیل قبلاً در سیستم ثبت شده است.' });
+    if (
+      db.tables.users.some(
+        (u) =>
+          (derivedUsername && u.username === derivedUsername) ||
+          (cleanEmail && u.email === cleanEmail)
+      )
+    ) {
+      res.status(409).json({ error: 'این نام کاربری یا ایمیل قبلاً در سیستم ثبت شده است.' });
       return;
     }
 
@@ -317,6 +462,7 @@ export async function createApp() {
     const adminUser: UserRecord = {
       id: `usr-admin-${crypto.randomUUID().slice(0, 6)}`,
       fullName: cleanName,
+      username: isValidUsername(derivedUsername) ? derivedUsername : 'admin',
       email: cleanEmail,
       phone: cleanPhone,
       phoneVerified: false,
@@ -341,6 +487,7 @@ export async function createApp() {
     saveDb(db);
 
     const token = createSessionToken(adminUser);
+    res.setHeader('Set-Cookie', buildPersistentSessionCookie(token));
     res.status(201).json({ token, user: toPublicUser(adminUser) });
   });
 
@@ -376,6 +523,7 @@ export async function createApp() {
       admin = {
         id: 'usr-env-admin',
         fullName: 'مدیر کل بام یزد',
+        username: 'admin',
         email: 'admin@bamyazd.local',
         phone: '',
         phoneVerified: false,
@@ -390,6 +538,7 @@ export async function createApp() {
       saveDb(db);
     }
     const token = createSessionToken(admin);
+    res.setHeader('Set-Cookie', buildPersistentSessionCookie(token));
     res.json({ token, user: toPublicUser(admin) });
   });
 
@@ -397,6 +546,7 @@ export async function createApp() {
     if (req.authToken) {
       revokeSessionToken(req.authToken);
     }
+    res.setHeader('Set-Cookie', buildClearSessionCookie());
     res.json({ ok: true });
   });
 
@@ -1363,11 +1513,41 @@ export async function createApp() {
       action: 'user_role_updated',
       entityType: 'user',
       entityId: target.id,
-      summary: `تغییر نقش کاربر ${target.email} به ${target.role}`,
+      summary: `تغییر نقش کاربر ${target.username || target.email || target.fullName} به ${target.role}`,
     });
     saveDb(db);
     res.json({ user: toPublicUser(target) });
   });
+
+  app.post(
+    '/api/admin/users/:id/reset-password',
+    requireRole(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const target = db.tables.users.find((u) => u.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'کاربر یافت نشد.' });
+        return;
+      }
+      const tempPassword = generateTemporaryPassword(10);
+      target.passwordHash = hashPassword(tempPassword);
+      target.updatedAt = new Date().toISOString();
+      appendAuditLog(db, {
+        actorUserId: req.authUser!.id,
+        actorName: req.authUser!.fullName,
+        actorRole: req.authUser!.role,
+        action: 'user_password_reset',
+        entityType: 'user',
+        entityId: target.id,
+        summary: `بازنشانی رمز عبور برای کاربر ${target.username || target.fullName}`,
+      });
+      saveDb(db);
+      res.json({
+        tempPassword,
+        user: toPublicUser(target),
+      });
+    }
+  );
 
   app.get('/api/admin/reports/csv', requireRole(managerRoles), (_req, res) => {
     const db = loadDb();

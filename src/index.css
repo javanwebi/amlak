@@ -2,25 +2,40 @@
 @import "leaflet/dist/leaflet.css";
 
 :root {
-  --bg-canvas: #F7EFE6;
-  --bg-canvas-deep: #F1E5D6;
-  --surface-card: #FCF8F3;
+  /* BamYazd — Pure Gallery White, Deep Graphite & Muted Bronze System */
+  --bg-canvas: #FFFFFF;
+  --bg-canvas-deep: #F4F4F2;
+  --surface-card: #FFFFFF;
   --surface-elevated: #FFFFFF;
-  --surface-secondary: #EFE4D6;
-  --surface-subtle: #F4EAE0;
-  --espresso-deep: #241A12;
-  --espresso-primary: #2C2118;
-  --espresso-soft: #4A392C;
-  --gold-bright: #F4C43F;
-  --gold-honey: #DF9E18;
-  --gold-bronze: #A87314;
-  --gold-bronze-deep: #8C5C0C;
-  --gold-pale: #F6E5C0;
-  --text-primary: #2C2118;
-  --text-secondary: #6E5C4C;
-  --text-muted: #958271;
-  --border-hairline: #EDE0D0;
-  --border-strong: #DAC7B0;
+  --surface-secondary: #F7F7F5;
+  --surface-subtle: #F3F3F0;
+
+  --obsidian-deep: #111113;
+  --obsidian-primary: #18181B;
+  --obsidian-elevated: #27272A;
+  --espresso-deep: #18181B;
+  --espresso-primary: #27272A;
+  --espresso-soft: #52525B;
+
+  /* Restrained, flat architectural bronze (never shiny yellow) */
+  --brass-bright: #C6A464;
+  --brass-main: #9A7B3E;
+  --brass-deep: #7D622D;
+  --brass-ink: #6B5325;
+  --brass-pale: #FBF8F3;
+
+  --gold-bright: #C6A464;
+  --gold-honey: #9A7B3E;
+  --gold-bronze: #7D622D;
+  --gold-bronze-deep: #6B5325;
+  --gold-pale: #FBF8F3;
+
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
+
+  --border-hairline: #ECECE9;
+  --border-strong: #DCDCD8;
 }
 
 @layer base {
@@ -33,20 +48,28 @@
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01";
   }
 
   body {
-    background: linear-gradient(180deg, #F9F2EA 0%, #F7EFE6 42%, #F3E9DD 100%);
-    background-attachment: fixed;
+    background-color: #FFFFFF;
     color: var(--text-primary);
     overflow-x: clip;
     font-size: 15px;
-    line-height: 1.65;
+    line-height: 1.75;
+    letter-spacing: 0;
   }
 
   h1, h2, h3, h4 {
     text-wrap: balance;
-    letter-spacing: -0.015em;
+    letter-spacing: 0;
+    line-height: 1.38;
+  }
+
+  ::selection {
+    background: rgba(196, 158, 76, 0.22);
+    color: #18181B;
   }
 
   input, select, textarea {
@@ -62,6 +85,11 @@
   button:not(:disabled),
   a[href] {
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -70,141 +98,149 @@
 }
 
 @layer components {
-  /* =====================================================================
-     BAM YAZD SUNLIT IVORY & BURNISHED GOLD DESIGN SYSTEM
-     ===================================================================== */
-
-  /* Bright Honey-Gold Active Surface (Active category tile, + FAB, active filter pill, search icon) */
-  .gold-gradient-bright {
-    background: linear-gradient(135deg, #F8D14E 0%, #E5A51D 52%, #C3810E 100%);
-    color: #2A1D0D;
-    box-shadow: 0 8px 20px -4px rgba(217, 152, 20, 0.42), inset 0 1px 0 rgba(255, 248, 220, 0.65);
-    transition: transform 160ms ease, box-shadow 180ms ease, filter 180ms ease;
+  /* Subtle clean texture helper kept neutral (no noisy graph-paper lines) */
+  .architectural-grid-bg {
+    background: transparent;
   }
 
-  .gold-gradient-bright:hover:not(:disabled) {
-    filter: brightness(1.03);
-    box-shadow: 0 10px 24px -4px rgba(217, 152, 20, 0.52), inset 0 1px 0 rgba(255, 248, 220, 0.75);
+  /* Quiet Editorial Section Eyebrow — clean typographic label, zero line clutter */
+  .editorial-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--brass-deep);
   }
 
-  .gold-gradient-bright:active:not(:disabled) {
-    transform: scale(0.975);
+  .editorial-eyebrow-light {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #E4D6B8;
   }
 
-  /* Burnished Bronze-Gold Surface (Price pills, ورود به نقشه, تماس با مشاور, Primary CTA) */
-  .gold-gradient-deep {
-    background: linear-gradient(90deg, #976610 0%, #C69022 50%, #9E6D13 100%);
-    color: #FFFFFF;
-    border: 1px solid rgba(255, 232, 175, 0.28);
-    box-shadow: 0 6px 16px -4px rgba(150, 102, 16, 0.42), inset 0 1px 0 rgba(255, 238, 190, 0.35);
-    transition: transform 160ms ease, box-shadow 180ms ease, filter 180ms ease;
-  }
-
-  .gold-gradient-deep:hover:not(:disabled) {
-    filter: brightness(1.05);
-    box-shadow: 0 8px 20px -4px rgba(150, 102, 16, 0.5);
-  }
-
-  .gold-gradient-deep:active:not(:disabled) {
-    transform: scale(0.985);
-  }
-
-  /* Sweeping Full-Width Gold Price Ribbon (Property Detail Page) */
-  .price-ribbon-gold {
-    background: linear-gradient(270deg, #B48018 0%, #CFA241 28%, #E6C885 52%, #F6EAD4 78%, #FCF5E8 100%);
-    border: 1px solid rgba(196, 146, 44, 0.35);
-    box-shadow: 0 6px 18px -6px rgba(164, 114, 24, 0.26);
-  }
-
-  /* Primary Burnished Gold CTA */
+  /* Primary Architectural Satin Gold Button — Clean 2026 Luxury (zero bevel glare) */
   .btn-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    background: linear-gradient(90deg, #986710 0%, #C69022 52%, #9F6E14 100%);
-    color: #FFFFFF;
-    border: 1px solid rgba(255, 235, 185, 0.28);
-    border-radius: 9999px;
-    font-weight: 700;
+    gap: 0.45rem;
+    background: linear-gradient(135deg, #D9B86A 0%, #C49B45 100%);
+    color: #171614;
+    border: 1px solid rgba(154, 118, 42, 0.28);
+    border-radius: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
     white-space: nowrap;
-    box-shadow: 0 6px 16px -4px rgba(152, 103, 16, 0.38), inset 0 1px 0 rgba(255, 242, 200, 0.32);
-    transition: filter 180ms ease, transform 140ms ease, box-shadow 180ms ease;
+    box-shadow: 0 4px 14px -6px rgba(168, 128, 44, 0.42);
+    transition: filter 160ms ease, box-shadow 160ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
   }
 
   .btn-primary:hover:not(:disabled) {
-    filter: brightness(1.05);
-    box-shadow: 0 9px 22px -5px rgba(152, 103, 16, 0.46);
+    filter: brightness(1.04);
+    box-shadow: 0 8px 20px -8px rgba(168, 128, 44, 0.5);
   }
 
   .btn-primary:active:not(:disabled) {
     transform: scale(0.985);
+    filter: brightness(0.97);
   }
 
   .btn-primary:focus-visible {
-    outline: 2px solid #DF9E18;
+    outline: 2px solid #9A7B3E;
     outline-offset: 2px;
   }
 
   .btn-primary:disabled {
-    opacity: 0.52;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
-  /* Honey-Gold Accent CTA */
-  .btn-accent {
+  /* Matching Satin Gold Accent & Brand Surfaces */
+  .btn-accent,
+  .gold-gradient-bright,
+  .gold-surface {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    background: linear-gradient(135deg, #F7CE4C 0%, #E2A11A 55%, #C1800D 100%);
-    color: #2A1D0D;
-    border: 1px solid rgba(193, 128, 13, 0.35);
-    border-radius: 9999px;
-    font-weight: 700;
+    gap: 0.45rem;
+    background: linear-gradient(135deg, #D9B86A 0%, #C49B45 100%);
+    color: #171614;
+    border: 1px solid rgba(154, 118, 42, 0.28);
+    border-radius: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
     white-space: nowrap;
-    box-shadow: 0 6px 18px -4px rgba(217, 152, 20, 0.4), inset 0 1px 0 rgba(255, 248, 222, 0.6);
-    transition: filter 180ms ease, transform 140ms ease, box-shadow 180ms ease;
+    box-shadow: 0 4px 14px -6px rgba(168, 128, 44, 0.38);
+    transition: filter 160ms ease, box-shadow 160ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
   }
 
-  .btn-accent:hover:not(:disabled) {
+  .btn-accent:hover:not(:disabled),
+  .gold-gradient-bright:hover:not(:disabled) {
     filter: brightness(1.04);
-    box-shadow: 0 9px 22px -4px rgba(217, 152, 20, 0.48);
+    box-shadow: 0 8px 20px -8px rgba(168, 128, 44, 0.48);
   }
 
-  .btn-accent:active:not(:disabled) {
+  .btn-accent:active:not(:disabled),
+  .gold-gradient-bright:active:not(:disabled) {
     transform: scale(0.985);
+    filter: brightness(0.97);
   }
 
-  .btn-accent:focus-visible {
-    outline: 2px solid #2C2118;
+  .btn-accent:focus-visible,
+  .gold-gradient-bright:focus-visible {
+    outline: 2px solid #9A7B3E;
     outline-offset: 2px;
   }
 
-  .btn-accent:disabled {
-    opacity: 0.52;
+  .btn-accent:disabled,
+  .gold-gradient-bright:disabled {
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
-  /* Porcelain Cream Secondary CTA */
+  /* Deep legacy alias */
+  .gold-gradient-deep {
+    background: linear-gradient(135deg, #A98132 0%, #8C6720 100%);
+    color: #FFFFFF;
+    border: 1px solid rgba(120, 88, 26, 0.35);
+    transition: filter 160ms ease;
+  }
+
+  .gold-gradient-deep:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  /* Subtle Warm Champagne-Alabaster Price Well */
+  .price-ribbon-gold {
+    background: linear-gradient(90deg, #FCF9F2 0%, #F7F7F5 100%);
+    border: 1px solid #ECE3CE;
+  }
+
+  /* Crisp Hairline Secondary Button */
   .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    background-color: #FCF8F3;
-    color: #2C2118;
-    border: 1px solid #E5D6C3;
-    border-radius: 9999px;
-    font-weight: 600;
+    gap: 0.45rem;
+    background-color: #FFFFFF;
+    color: #18181B;
+    border: 1px solid #E5E5E0;
+    border-radius: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
     white-space: nowrap;
-    box-shadow: 0 3px 10px -4px rgba(130, 92, 42, 0.14);
-    transition: background-color 180ms ease, border-color 180ms ease, transform 140ms ease;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 140ms ease;
   }
 
   .btn-secondary:hover:not(:disabled) {
-    background-color: #FFFFFF;
-    border-color: #CEAF7B;
+    background-color: #F7F7F5;
+    border-color: #CECEC8;
   }
 
   .btn-secondary:active:not(:disabled) {
@@ -212,7 +248,7 @@
   }
 
   .btn-secondary:focus-visible {
-    outline: 2px solid #DF9E18;
+    outline: 2px solid #18181B;
     outline-offset: 2px;
   }
 
@@ -222,17 +258,17 @@
     justify-content: center;
     gap: 0.45rem;
     background-color: transparent;
-    color: #6E5C4C;
+    color: #52525B;
     border: 1px solid transparent;
-    border-radius: 9999px;
-    font-weight: 600;
+    border-radius: 10px;
+    font-weight: 500;
     white-space: nowrap;
-    transition: background-color 160ms ease, color 160ms ease;
+    transition: background-color 150ms ease, color 150ms ease;
   }
 
   .btn-ghost:hover:not(:disabled) {
-    background-color: #EFE4D6;
-    color: #2C2118;
+    background-color: #F4F4F2;
+    color: #18181B;
   }
 
   /* Frosted Glass Circular Hero Icon Button */
@@ -241,54 +277,46 @@
     align-items: center;
     justify-content: center;
     border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.22);
-    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: rgba(24, 24, 27, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     color: #FFFFFF;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 4px 14px rgba(24, 16, 8, 0.18);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     transition: background-color 160ms ease, transform 140ms ease;
   }
 
   .hero-glass-btn:hover {
-    background: rgba(255, 255, 255, 0.32);
+    background: rgba(24, 24, 27, 0.65);
   }
 
   .hero-glass-btn:active {
     transform: scale(0.95);
   }
 
-  /* Legacy alias for compatibility */
-  .gold-surface {
-    background: linear-gradient(135deg, #F7CE4C 0%, #E2A11A 55%, #C1800D 100%);
-    color: #2A1D0D;
-    border: 1px solid rgba(193, 128, 13, 0.35);
-  }
-
   /* =====================================================================
-     UNIFIED WARM PORCELAIN FORM CONTROLS & CUSTOM RTL SELECT
+     CLEAN MODERN FORM CONTROLS & RTL SELECT
      ===================================================================== */
   .input-luxury {
     width: 100%;
     background-color: #FFFFFF;
-    color: #2C2118;
-    border: 1px solid #E5D6C3;
-    border-radius: 16px;
-    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    color: #18181B;
+    border: 1px solid #E4E4E0;
+    border-radius: 10px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
   }
 
   .input-luxury::placeholder {
-    color: #9E8B78;
+    color: #9CA3AF;
   }
 
   .input-luxury:hover:not(:disabled) {
-    border-color: #D2B892;
+    border-color: #C7C7C1;
   }
 
   .input-luxury:focus {
     outline: none;
-    border-color: #C69022;
-    box-shadow: 0 0 0 3px rgba(223, 158, 24, 0.2);
+    border-color: #18181B;
+    box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.06);
   }
 
   .select-luxury {
@@ -296,67 +324,84 @@
     -webkit-appearance: none;
     -moz-appearance: none;
     background-color: #FFFFFF;
-    color: #2C2118;
-    border: 1px solid #E5D6C3;
-    border-radius: 16px;
+    color: #18181B;
+    border: 1px solid #E4E4E0;
+    border-radius: 10px;
     padding-right: 0.9rem;
-    padding-left: 2.35rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238C5C0C' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    padding-left: 2.3rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352525B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: left 0.75rem center;
-    background-size: 16px 16px;
-    transition: border-color 160ms ease, box-shadow 160ms ease;
+    background-position: left 0.7rem center;
+    background-size: 15px 15px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
   }
 
   .select-luxury:hover:not(:disabled) {
-    border-color: #D2B892;
+    border-color: #C7C7C1;
   }
 
   .select-luxury:focus {
     outline: none;
-    border-color: #C69022;
-    box-shadow: 0 0 0 3px rgba(223, 158, 24, 0.2);
+    border-color: #18181B;
+    box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.06);
   }
 
   /* =====================================================================
-     WARM PORCELAIN ELEVATED CARDS & TILES
+     MINIMAL SURFACES (Flat Single-Elevation Discipline)
      ===================================================================== */
   .card-luxury {
-    background-color: #FCF8F3;
-    border: 1px solid #EFE2D2;
-    border-radius: 22px;
-    box-shadow: 0 8px 24px -10px rgba(130, 92, 42, 0.14), 0 1px 3px rgba(130, 92, 42, 0.05);
-    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 180ms ease;
+    background-color: #FFFFFF;
+    border: 1px solid #ECECE9;
+    border-radius: 14px;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
   }
 
   .card-luxury-hover:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 14px 30px -10px rgba(130, 92, 42, 0.22);
-    border-color: #DFC79C;
+    border-color: #D4D4CE;
+    box-shadow: 0 12px 28px -18px rgba(24, 24, 27, 0.14);
   }
 
-  /* Floating Pill Search Bar (Matches Home & Search Screenshots) */
+  /* Floating Hero Search Dock */
   .search-pill-shell {
-    background: rgba(255, 252, 248, 0.96);
-    border: 1.5px solid rgba(255, 248, 236, 0.9);
-    border-radius: 9999px;
-    box-shadow: 0 12px 30px -8px rgba(84, 52, 18, 0.28), 0 2px 6px rgba(130, 92, 42, 0.08);
+    background: #FFFFFF;
+    border: 1px solid #ECECE8;
+    border-radius: 16px;
+    box-shadow: 0 20px 48px -22px rgba(24, 24, 27, 0.22), 0 2px 8px rgba(24, 24, 27, 0.04);
   }
 
-  /* Category / Spec Porcelain Tile */
   .porcelain-tile {
-    background: linear-gradient(180deg, #FFFFFF 0%, #FAF3EA 100%);
-    border: 1px solid #EFE1CE;
-    box-shadow: 0 6px 16px -8px rgba(130, 92, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    background-color: #F7F7F5;
+    border: 1px solid #ECECE9;
+  }
+
+  /* Animated Underline Nav Link */
+  .nav-underline {
+    position: relative;
+  }
+
+  .nav-underline::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    left: 0;
+    bottom: -2px;
+    height: 2px;
+    background: #C29A45;
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nav-underline:hover::after,
+  .nav-underline[data-active='true']::after {
+    transform: scaleX(1);
   }
 
   /* =====================================================================
-     BAM YAZD 360° VIRTUAL WALKTHROUGH — WARM CREAM PANNELLUM & HOTSPOTS
+     BAM YAZD 360° VIRTUAL WALKTHROUGH — PANNELLUM & HOTSPOTS
      ===================================================================== */
   .bamyazd-pannellum-container.pnlm-container {
-    background: #F7F2E9 !important;
+    background: #F4F4F2 !important;
     font-family: 'Vazirmatn', system-ui, sans-serif !important;
     direction: ltr;
   }
@@ -391,10 +436,10 @@
   }
 
   .bamyazd-pannellum-container .pnlm-error-msg {
-    background: rgba(247, 242, 233, 0.96) !important;
-    color: #2C2118 !important;
-    border: 1px solid #DFCEB5 !important;
-    border-radius: 18px !important;
+    background: rgba(255, 255, 255, 0.96) !important;
+    color: #18181B !important;
+    border: 1px solid #DCDCD8 !important;
+    border-radius: 12px !important;
     font-family: 'Vazirmatn', system-ui, sans-serif !important;
     direction: rtl;
     padding: 1rem 1.25rem !important;
@@ -438,15 +483,15 @@
     inset: 4px;
     border-radius: 9999px;
     border: 2px solid rgba(255, 255, 255, 0.92);
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.34) 0%, rgba(236, 177, 34, 0.14) 72%, transparent 100%);
-    box-shadow: 0 0 0 4px rgba(236, 177, 34, 0.28), 0 12px 24px rgba(44, 33, 24, 0.32);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.34) 0%, rgba(154, 123, 62, 0.14) 72%, transparent 100%);
+    box-shadow: 0 0 0 4px rgba(154, 123, 62, 0.28), 0 12px 24px rgba(20, 17, 14, 0.32);
     transform: perspective(210px) rotateX(56deg);
     animation: bamyazd-hotspot-pulse-anim 2.4s ease-out infinite;
   }
 
   .bamyazd-hotspot-enter .bamyazd-hotspot-pulse {
     border-color: #FFF4D1;
-    box-shadow: 0 0 0 6px rgba(236, 177, 34, 0.48), 0 14px 28px rgba(152, 103, 16, 0.46);
+    box-shadow: 0 0 0 6px rgba(154, 123, 62, 0.45), 0 14px 28px rgba(154, 123, 62, 0.4);
   }
 
   .bamyazd-hotspot-core {
@@ -455,22 +500,22 @@
     width: 44px;
     height: 44px;
     border-radius: 9999px;
-    background: rgba(255, 252, 246, 0.92);
-    border: 2.5px solid #ECB122;
-    color: #2C2118;
+    background: rgba(255, 255, 255, 0.94);
+    border: 2.5px solid #9A7B3E;
+    color: #18181B;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transform: perspective(210px) rotateX(56deg);
-    box-shadow: 0 8px 18px rgba(44, 33, 24, 0.28);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
   }
 
   .bamyazd-hotspot-enter .bamyazd-hotspot-core {
     width: 48px;
     height: 48px;
-    background: #ECB122;
-    border-color: #FFF7E0;
-    color: #2C2118;
+    background: #18181B;
+    border-color: #FFFFFF;
+    color: #FFFFFF;
   }
 
   .bamyazd-hotspot-ground .bamyazd-hotspot-pulse {
@@ -481,9 +526,9 @@
   .bamyazd-hotspot-ground .bamyazd-hotspot-core {
     width: 46px;
     height: 46px;
-    background: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.9);
     border: 2.5px solid #FFFFFF;
-    color: #141416;
+    color: #18181B;
   }
 
   .bamyazd-hotspot-label {
@@ -494,21 +539,21 @@
     white-space: nowrap;
     padding: 4px 12px;
     border-radius: 9999px;
-    background: rgba(247, 242, 233, 0.96);
-    color: #2C2118;
-    border: 1px solid #DFCEB5;
+    background: rgba(255, 255, 255, 0.96);
+    color: #18181B;
+    border: 1px solid #DCDCD8;
     font-family: 'Vazirmatn', system-ui, sans-serif;
     font-size: 11px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.3;
-    box-shadow: 0 6px 18px rgba(44, 33, 24, 0.24);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
     pointer-events: none;
   }
 
   .bamyazd-hotspot-enter .bamyazd-hotspot-label {
-    background: #ECB122;
-    border-color: #FFF4D1;
-    color: #2C2118;
+    background: #18181B;
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #FFFFFF;
     font-size: 12px;
     padding: 5px 14px;
   }
@@ -519,20 +564,21 @@
     width: 40px;
     height: 40px;
     border-radius: 9999px;
-    border: 2px solid #ECB122;
-    background: rgba(247, 242, 233, 0.96);
-    color: #2C2118;
+    border: 2px solid #9A7B3E;
+    background: rgba(255, 255, 255, 0.96);
+    color: #18181B;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(44, 33, 24, 0.22);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
     transition: transform 160ms ease, background-color 160ms ease;
   }
 
   .bamyazd-hotspot-info:hover {
     transform: translate(-50%, -50%) scale(1.08);
-    background: #ECB122;
+    background: #18181B;
+    color: #FFFFFF;
   }
 
   .bamyazd-hotspot-info-icon {
@@ -569,7 +615,7 @@
 
 .leaflet-container {
   font-family: 'Vazirmatn', system-ui, sans-serif !important;
-  background: #EFE4D6 !important;
+  background: #F4F4F2 !important;
   z-index: 1;
 }
 

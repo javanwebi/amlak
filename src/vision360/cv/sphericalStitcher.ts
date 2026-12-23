@@ -57,6 +57,7 @@ export interface StitchPipelineOptions {
   outputHeight: number;
   lensK1?: number;
   lensK2?: number;
+  wasmAccelerated?: boolean;
   onProgress?: (event: StitchProgressEvent) => void;
 }
 
@@ -236,6 +237,66 @@ export function computeCoverageReport(
     });
   }
 
+  const computeSectorPct = (
+    yawCheck: (yawDeg: number) => boolean,
+    pitchMin: number,
+    pitchMax: number
+  ) => {
+    let total = 0;
+    let covered = 0;
+    for (let r = 0; r < rows; r++) {
+      const p = 90 - ((r + 0.5) / rows) * 180;
+      if (p < pitchMin || p > pitchMax) continue;
+      for (let c = 0; c < cols; c++) {
+        const yaw = ((c + 0.5) / cols) * 360 - 180;
+        if (!yawCheck(yaw)) continue;
+        total++;
+        if (hitGrid[r * cols + c] > 0) covered++;
+      }
+    }
+    return Math.round((covered / Math.max(1, total)) * 100);
+  };
+
+  const frontPct = computeSectorPct((y) => y >= -45 && y <= 45, -35, 35);
+  const rightPct = computeSectorPct((y) => y > 45 && y <= 135, -35, 35);
+  const leftPct = computeSectorPct((y) => y < -45 && y >= -135, -35, 35);
+  const backPct = computeSectorPct((y) => y > 135 || y < -135, -35, 35);
+  const ceilPct = computeSectorPct(() => true, 52, 90);
+  const floorPct = computeSectorPct(() => true, -90, -52);
+
+  const sectorCoverage: CoverageReport['sectorCoverage'] = {
+    front: {
+      covered: frontPct >= 72,
+      coveragePct: frontPct,
+      issueFa: frontPct < 72 ? `پوشش روبه‌رو ناقص است (${frontPct}٪)` : undefined,
+    },
+    right: {
+      covered: rightPct >= 72,
+      coveragePct: rightPct,
+      issueFa: rightPct < 72 ? `پوشش سمت راست ناقص است (${rightPct}٪)` : undefined,
+    },
+    back: {
+      covered: backPct >= 72,
+      coveragePct: backPct,
+      issueFa: backPct < 72 ? `پوشش پشت سر ناقص است (${backPct}٪)` : undefined,
+    },
+    left: {
+      covered: leftPct >= 72,
+      coveragePct: leftPct,
+      issueFa: leftPct < 72 ? `پوشش سمت چپ ناقص است (${leftPct}٪)` : undefined,
+    },
+    ceiling: {
+      covered: ceilPct >= 52 && hasZenith,
+      coveragePct: ceilPct,
+      issueFa: !(ceilPct >= 52 && hasZenith) ? `سقف کامل ثبت نشده (${ceilPct}٪)` : undefined,
+    },
+    floor: {
+      covered: floorPct >= 52 && hasNadir,
+      coveragePct: floorPct,
+      issueFa: !(floorPct >= 52 && hasNadir) ? `کف زمین کامل ثبت نشده (${floorPct}٪)` : undefined,
+    },
+  };
+
   const isComplete360 =
     frameCount >= 6 &&
     coveragePercent >= 85 &&
@@ -257,6 +318,7 @@ export function computeCoverageReport(
     coveredLowerPct,
     hasZenith,
     hasNadir,
+    sectorCoverage,
   };
 }
 
@@ -653,18 +715,21 @@ export function stitchEquirectangularPanorama(
     }
   }
 
-  // Compute effective aligned ratio (counting legitimately featureless zenith/nadir/upper ceiling tiles if calibrated)
+  // Strict pole rescue: only allow featureless zenith/nadir tiles when core horizon loop is tightly aligned
+  const currentMeanErr =
+    totalInliers > 0 ? errorWeightedSum / totalInliers : 999;
   let alignedFramesCount = alignedFramesCountRaw;
   const includedForBlend = normalizedFrames.map((f, i) => {
     if (visited[i] === 1) return true;
-    const isLowTextureTile = features[i].keypoints.length < 55;
+    const isLowTextureTile = features[i].keypoints.length < 50;
     const isPoleOrCeilingFloor =
       f.ring === 'zenith' ||
       f.ring === 'nadir' ||
-      Math.abs(f.sensorPitchDeg) >= 34;
+      Math.abs(f.sensorPitchDeg) >= 36;
     if (
       hasMeaningfulSensors &&
-      alignedFramesCountRaw >= Math.max(6, Math.round(n * 0.7)) &&
+      currentMeanErr <= 2.3 &&
+      alignedFramesCountRaw >= Math.max(6, Math.round(n * 0.75)) &&
       (f.ring === 'zenith' || f.ring === 'nadir' || (isLowTextureTile && isPoleOrCeilingFloor))
     ) {
       alignedFramesCount++;
@@ -682,11 +747,15 @@ export function stitchEquirectangularPanorama(
     percent: 62,
   });
 
-  // Exposure gain estimation via coarse overlap sampling (72x36 grid)
+  // Per-channel RGB exposure + white-balance gain estimation via overlap sampling (72x36 grid)
   const sampleCols = 72;
   const sampleRows = 36;
-  const totalOverlapLuma = new Float64Array(n);
-  const overlapRefLuma = new Float64Array(n);
+  const totalOverlapR = new Float64Array(n);
+  const totalOverlapG = new Float64Array(n);
+  const totalOverlapB = new Float64Array(n);
+  const overlapRefR = new Float64Array(n);
+  const overlapRefG = new Float64Array(n);
+  const overlapRefB = new Float64Array(n);
   const overlapCounts = new Uint32Array(n);
 
   for (let r = 0; r < sampleRows; r++) {
@@ -694,7 +763,7 @@ export function stitchEquirectangularPanorama(
     for (let c = 0; c < sampleCols; c++) {
       const yawDeg = ((c + 0.5) / sampleCols) * 360 - 180;
       const worldRay = sphericalDirection(yawDeg, pitchDeg);
-      const hits: Array<{ idx: number; luma: number }> = [];
+      const hits: Array<{ idx: number; rr: number; gg: number; bb: number }> = [];
 
       for (let i = 0; i < n; i++) {
         if (!includedForBlend[i]) continue;
@@ -702,15 +771,20 @@ export function stitchEquirectangularPanorama(
         const pt = rayToDistortedPixel(camRay, normalizedFrames[i].width, normalizedFrames[i].height, normalizedFrames[i].hfovDeg, k1, k2);
         if (!pt) continue;
         const [rr, gg, bb] = sampleBilinearRgba(normalizedFrames[i].rgba, normalizedFrames[i].width, normalizedFrames[i].height, pt.px, pt.py);
-        const luma = 0.299 * rr + 0.587 * gg + 0.114 * bb;
-        hits.push({ idx: i, luma });
+        hits.push({ idx: i, rr, gg, bb });
       }
 
       if (hits.length >= 2) {
-        const meanLuma = hits.reduce((s, h) => s + h.luma, 0) / hits.length;
+        const meanR = hits.reduce((s, h) => s + h.rr, 0) / hits.length;
+        const meanG = hits.reduce((s, h) => s + h.gg, 0) / hits.length;
+        const meanB = hits.reduce((s, h) => s + h.bb, 0) / hits.length;
         for (const h of hits) {
-          totalOverlapLuma[h.idx] += h.luma;
-          overlapRefLuma[h.idx] += meanLuma;
+          totalOverlapR[h.idx] += h.rr;
+          totalOverlapG[h.idx] += h.gg;
+          totalOverlapB[h.idx] += h.bb;
+          overlapRefR[h.idx] += meanR;
+          overlapRefG[h.idx] += meanG;
+          overlapRefB[h.idx] += meanB;
           overlapCounts[h.idx]++;
         }
       }
@@ -718,24 +792,42 @@ export function stitchEquirectangularPanorama(
   }
 
   let exposureAdjusted = false;
+  let colorLeveled = false;
+  const gainsR = new Float32Array(n).fill(1);
+  const gainsG = new Float32Array(n).fill(1);
+  const gainsB = new Float32Array(n).fill(1);
   const gains = new Float32Array(n).fill(1);
   for (let i = 0; i < n; i++) {
-    if (overlapCounts[i] >= 6 && totalOverlapLuma[i] > 10) {
-      const ratio = clamp(overlapRefLuma[i] / totalOverlapLuma[i], 0.68, 1.45);
-      gains[i] = ratio;
-      if (Math.abs(ratio - 1) > 0.03) exposureAdjusted = true;
+    if (overlapCounts[i] >= 6) {
+      const rOk = totalOverlapR[i] > 12;
+      const gOk = totalOverlapG[i] > 12;
+      const bOk = totalOverlapB[i] > 12;
+      const gr = rOk ? clamp(overlapRefR[i] / totalOverlapR[i], 0.72, 1.38) : 1;
+      const gg = gOk ? clamp(overlapRefG[i] / totalOverlapG[i], 0.72, 1.38) : 1;
+      const gb = bOk ? clamp(overlapRefB[i] / totalOverlapB[i], 0.72, 1.38) : 1;
+      // Blend 70% per-channel + 30% scalar luminance to prevent extreme hue casts on monochromatic walls
+      const avg = (gr + gg + gb) / 3;
+      gainsR[i] = 0.7 * gr + 0.3 * avg;
+      gainsG[i] = 0.7 * gg + 0.3 * avg;
+      gainsB[i] = 0.7 * gb + 0.3 * avg;
+      gains[i] = avg;
+      if (Math.abs(avg - 1) > 0.03) exposureAdjusted = true;
+      if (Math.abs(gainsR[i] - gainsB[i]) > 0.025) colorLeveled = true;
     }
   }
 
   report?.({
     stage: 'blending',
-    stageLabelFa: 'ترکیب دوباندی لبه‌ها و حذف درز تصاویر',
+    stageLabelFa: 'ترکیب سه‌باندی هرمی و یکسان‌سازی نور و رنگ',
     percent: 78,
   });
 
-  // Precompute box-blurred low-pass RGB per included frame for fast 2-band anti-ghost blending
-  const lowBandFrames: Array<Uint8Array | null> = normalizedFrames.map((f, i) =>
-    includedForBlend[i] ? buildBoxBlurredRgb(f.rgba, f.width, f.height, 6) : null
+  // Precompute 2 blurred pyramid levels (coarse 16px illumination + mid 4px structure) for true 3-band anti-ghost blending
+  const coarseBandFrames: Array<Uint8Array | null> = normalizedFrames.map((f, i) =>
+    includedForBlend[i] ? buildBoxBlurredRgb(f.rgba, f.width, f.height, 16) : null
+  );
+  const midBandFrames: Array<Uint8Array | null> = normalizedFrames.map((f, i) =>
+    includedForBlend[i] ? buildBoxBlurredRgb(f.rgba, f.width, f.height, 4) : null
   );
 
   const outRgba = new Uint8ClampedArray(outW * outH * 4);
@@ -753,6 +845,7 @@ export function stitchEquirectangularPanorama(
       const worldRay = sphericalDirection(yawDeg, pitchDeg);
 
       let lowSumR = 0, lowSumG = 0, lowSumB = 0, lowSumW = 0;
+      let midSumR = 0, midSumG = 0, midSumB = 0, midSumW = 0;
       let highSumR = 0, highSumG = 0, highSumB = 0, highSumW = 0;
       let minLuma = 255;
       let maxLuma = 0;
@@ -772,31 +865,46 @@ export function stitchEquirectangularPanorama(
         const edgeX = Math.sin(Math.PI * clamp(nx, 0.001, 0.999));
         const edgeY = Math.sin(Math.PI * clamp(ny, 0.001, 0.999));
         const edgeProd = edgeX * edgeY;
-        const wLow = Math.pow(edgeProd, 1.35) + 1e-4;
-        const wHigh = Math.pow(edgeProd, 6.0) + 1e-6;
+        const wLow = Math.pow(edgeProd, 1.1) + 1e-4;
+        const wMid = Math.pow(edgeProd, 3.2) + 1e-5;
+        const wHigh = Math.pow(edgeProd, 8.0) + 1e-7;
 
         const [rr, gg, bb] = sampleBilinearRgba(normalizedFrames[i].rgba, fw, fh, pt.px, pt.py);
-        const lowBuf = lowBandFrames[i];
-        const [lr, lg, lb] = lowBuf
-          ? sampleBilinearRgb(lowBuf, fw, fh, pt.px, pt.py)
+        const coarseBuf = coarseBandFrames[i];
+        const midBuf = midBandFrames[i];
+        const [cr, cg, cb] = coarseBuf
+          ? sampleBilinearRgb(coarseBuf, fw, fh, pt.px, pt.py)
+          : [rr, gg, bb];
+        const [mr, mg, mb] = midBuf
+          ? sampleBilinearRgb(midBuf, fw, fh, pt.px, pt.py)
           : [rr, gg, bb];
 
-        const gain = gains[i];
-        const rawR = rr * gain;
-        const rawG = gg * gain;
-        const rawB = bb * gain;
-        const lowR = lr * gain;
-        const lowG = lg * gain;
-        const lowB = lb * gain;
+        const gr = gainsR[i];
+        const ggc = gainsG[i];
+        const gb = gainsB[i];
+        const rawR = rr * gr;
+        const rawG = gg * ggc;
+        const rawB = bb * gb;
+        const midR = mr * gr;
+        const midG = mg * ggc;
+        const midB = mb * gb;
+        const coarseR = cr * gr;
+        const coarseG = cg * ggc;
+        const coarseB = cb * gb;
 
-        lowSumR += lowR * wLow;
-        lowSumG += lowG * wLow;
-        lowSumB += lowB * wLow;
+        lowSumR += coarseR * wLow;
+        lowSumG += coarseG * wLow;
+        lowSumB += coarseB * wLow;
         lowSumW += wLow;
 
-        highSumR += (rawR - lowR) * wHigh;
-        highSumG += (rawG - lowG) * wHigh;
-        highSumB += (rawB - lowB) * wHigh;
+        midSumR += (midR - coarseR) * wMid;
+        midSumG += (midG - coarseG) * wMid;
+        midSumB += (midB - coarseB) * wMid;
+        midSumW += wMid;
+
+        highSumR += (rawR - midR) * wHigh;
+        highSumG += (rawG - midG) * wHigh;
+        highSumB += (rawB - midB) * wHigh;
         highSumW += wHigh;
 
         const lum = 0.299 * rawR + 0.587 * rawG + 0.114 * rawB;
@@ -807,9 +915,9 @@ export function stitchEquirectangularPanorama(
 
       const outIdx = (ey * outW + ex) * 4;
       if (lowSumW > 0) {
-        const finalR = lowSumR / lowSumW + highSumR / highSumW;
-        const finalG = lowSumG / lowSumW + highSumG / highSumW;
-        const finalB = lowSumB / lowSumW + highSumB / highSumW;
+        const finalR = lowSumR / lowSumW + midSumR / midSumW + highSumR / highSumW;
+        const finalG = lowSumG / lowSumW + midSumG / midSumW + highSumG / highSumW;
+        const finalB = lowSumB / lowSumW + midSumB / midSumW + highSumB / highSumW;
         outRgba[outIdx] = clamp(Math.round(finalR), 0, 255);
         outRgba[outIdx + 1] = clamp(Math.round(finalG), 0, 255);
         outRgba[outIdx + 2] = clamp(Math.round(finalB), 0, 255);
@@ -903,7 +1011,7 @@ export function stitchEquirectangularPanorama(
     coverage,
     semanticCues,
     diagnostics: {
-      engine: 'vision360_worker_cv_v3',
+      engine: options.wasmAccelerated ? 'opencv_wasm_hybrid_v1' : 'vision360_worker_cv_v4',
       processedAt: new Date().toISOString(),
       durationMs: Math.max(1, Date.now() - startedAt),
       frameCount: n,
@@ -912,6 +1020,9 @@ export function stitchEquirectangularPanorama(
       ransacInliers: totalInliers,
       meanReprojectionErrorDeg: totalInliers > 0 ? meanReprojectionErrorDeg : 0,
       exposureAdjusted,
+      colorLeveled,
+      blendBands: 3,
+      wasmAccelerated: Boolean(options.wasmAccelerated),
       lensDistortionK1: k1,
       outputWidth: outW,
       outputHeight: outH,

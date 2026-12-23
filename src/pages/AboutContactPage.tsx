@@ -1,11 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
   CheckCircle2,
-  FileCheck2,
-  Handshake,
-  KeyRound,
   Phone,
   Send,
 } from 'lucide-react';
@@ -18,24 +14,24 @@ const HERO_IMG = '/src/assets/images/hero_yazd_villa_1796828166951.jpg';
 
 const SERVICES = [
   {
+    num: '۰۱',
     title: 'خرید و فروش تخصصی ملک',
     desc: 'همراهی دقیق از جستجوی هدفمند و بازدید کارشناسی تا تنظیم قرارداد مطمئن در مناطق مختلف شهر یزد.',
-    icon: Building2,
   },
   {
+    num: '۰۲',
     title: 'رهن و اجاره املاک',
     desc: 'معرفی واحدهای مسکونی، ویلایی و تجاری متناسب با بودجه و شرایط سکونت یا کسب‌وکار شما.',
-    icon: KeyRound,
   },
   {
+    num: '۰۳',
     title: 'ثبت و معرفی حرفه‌ای ملک',
-    desc: 'بررسی دقیق مشخصات، حفظ محرمانگی اطلاعات تماس مالک و ارائه شفاف ملک به خریداران واقعی.',
-    icon: FileCheck2,
+    desc: 'بررسی دقیق مشخصات، حفظ محرمانگی اطلاعات تماس مالک و ارائه شفاف ملک همراه با تور مجازی ۳۶۰ درجه.',
   },
   {
+    num: '۰۴',
     title: 'مشاوره معاملات و ارزیابی',
-    desc: 'گفت‌وگوی مستقیم با مشاوران بام یزد برای انتخاب هوشمندانه در بازار مسکن و زمین یزد.',
-    icon: Handshake,
+    desc: 'گفت‌وگوی مستقیم با مشاوران بام یزد برای انتخاب هوشمندانه و قیمت‌گذاری واقع‌بینانه در بازار مسکن یزد.',
   },
 ];
 
@@ -70,7 +66,7 @@ export function AboutContactPage({ defaultFocus = 'about' }: { defaultFocus?: 'a
   };
 
   return (
-    <main className="pb-12">
+    <main className="pb-6">
       <YazdPageHero
         mode="subpage"
         leftAction="back"
@@ -84,32 +80,29 @@ export function AboutContactPage({ defaultFocus = 'about' }: { defaultFocus?: 'a
         ]}
       />
 
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-4 space-y-10">
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-4 sm:pt-10 space-y-9 sm:space-y-20">
         {/* Editorial Intro */}
         <section className="card-luxury overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-6 p-6 sm:p-9 flex flex-col justify-center space-y-4">
-            <div className="flex items-center gap-2.5 text-xs font-extrabold text-[#A87314]">
-              <span className="w-6 h-[2px] bg-[#DF9E18] rounded-full" aria-hidden="true" />
-              <span>املاک بام یزد</span>
-            </div>
-            <h2 className="text-xl sm:text-3xl font-extrabold text-[#2C2118] leading-snug">
+          <div className="lg:col-span-6 p-5 sm:p-11 flex flex-col justify-center space-y-3.5 sm:space-y-5">
+            <span className="editorial-eyebrow">املاک بام یزد</span>
+            <h2 className="text-[20px] sm:text-[34px] font-bold text-[#18181B] leading-[1.32] sm:leading-[1.28]">
               نگاهی دقیق، شفاف و حرفه‌ای به معاملات ملک در شهر یزد
             </h2>
-            <p className="text-sm sm:text-base text-[#6E5C4C] leading-8">
-              مجموعه املاک بام یزد با تمرکز بر ارائه اطلاعات شفاف سند، بازدید سه‌بعدی، حفظ محرمانگی
-              اطلاعات مالکین و همراهی مستقیم مشاوران در تمامی مراحل خرید، فروش، رهن و اجاره، بستری
-              منظم برای تصمیم‌گیری مطمئن در بازار املاک یزد فراهم کرده است.
+            <p className="text-xs sm:text-[15px] text-[#52525B] leading-6 sm:leading-8">
+              مجموعه املاک بام یزد با تمرکز بر ارائه اطلاعات شفاف سند، بازدید مجازی ۳۶۰ درجه، حفظ
+              محرمانگی اطلاعات مالکان و همراهی مستقیم مشاوران در تمامی مراحل خرید، فروش، رهن و
+              اجاره، بستری منظم برای تصمیم‌گیری مطمئن در بازار املاک یزد فراهم کرده است.
             </p>
-            <div className="pt-2 flex flex-wrap gap-3">
-              <button type="button" onClick={() => navigate('/search')} className="btn-primary h-11 px-6 text-sm">
+            <div className="pt-1 sm:pt-2 grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 sm:gap-3">
+              <button type="button" onClick={() => navigate('/search')} className="btn-primary h-11 px-4 sm:px-6 text-xs sm:text-sm">
                 مشاهده آگهی‌ها
               </button>
-              <button type="button" onClick={() => openViewingModal()} className="btn-secondary h-11 px-6 text-sm">
+              <button type="button" onClick={() => openViewingModal()} className="btn-secondary h-11 px-4 sm:px-6 text-xs sm:text-sm">
                 درخواست مشاوره
               </button>
             </div>
           </div>
-          <div className="lg:col-span-6 min-h-[240px] bg-[#EFE4D6]">
+          <div className="lg:col-span-6 min-h-[188px] sm:min-h-[260px] bg-[#F4F4F2]">
             <img
               src={HERO_IMG}
               alt="معماری مدرن یزد — املاک بام یزد"
@@ -120,56 +113,57 @@ export function AboutContactPage({ defaultFocus = 'about' }: { defaultFocus?: 'a
         </section>
 
         {/* Advisors Section */}
-        <section aria-labelledby="about-advisors" className="space-y-5">
-          <div className="space-y-1">
-            <h2 id="about-advisors" className="text-xl sm:text-2xl font-extrabold text-[#2C2118]">
+        <section aria-labelledby="about-advisors" className="space-y-6">
+          <div className="pb-4 border-b border-[#E5E5E0] space-y-1.5">
+            <span className="editorial-eyebrow">ارتباط مستقیم</span>
+            <h2 id="about-advisors" className="text-[22px] sm:text-[30px] font-bold text-[#18181B]">
               مشاوران املاک بام یزد
             </h2>
-            <p className="text-xs sm:text-sm text-[#6E5C4C]">
-              روی نام یا دکمه تماس هر مشاور کلیک کنید تا شماره، کپی سریع و واتساپ نمایش داده شود
+            <p className="text-xs sm:text-sm text-[#52525B]">
+              برای نمایش شماره تماس، کپی سریع یا ارتباط در واتساپ روی نام هر مشاور کلیک کنید.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
             {advisorList.map((adv) => (
-              <div key={adv.id} className="card-luxury card-luxury-hover p-5 sm:p-6 space-y-5">
+              <div key={adv.id} className="card-luxury card-luxury-hover p-4 sm:p-6 space-y-3.5 sm:space-y-5">
                 <button
                   type="button"
                   onClick={() => openAdvisorModal(adv)}
-                  className="flex items-center gap-4 text-right w-full group"
+                  className="flex items-center gap-3.5 sm:gap-4 text-right w-full group"
                 >
-                  <div className="w-14 h-14 rounded-2xl gold-gradient-deep flex items-center justify-center text-xl font-extrabold shrink-0">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#F4F4F2] border border-[#D4D4CE] text-[#18181B] flex items-center justify-center text-lg sm:text-xl font-bold shrink-0">
                     {adv.fullName.slice(0, 1)}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-base sm:text-lg font-extrabold text-[#2C2118] group-hover:text-[#A87314] transition-colors flex items-center gap-1.5">
+                    <h3 className="text-[15px] sm:text-lg font-extrabold text-[#18181B] group-hover:text-[#7D622D] transition-colors flex items-center gap-1.5">
                       <span>{adv.fullName}</span>
-                      <ArrowLeft className="w-4 h-4 text-[#C69022]" />
+                      <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9A7B3E]" />
                     </h3>
-                    <p className="text-xs sm:text-sm text-[#6E5C4C] mt-0.5">{adv.roleTitle}</p>
+                    <p className="text-[11.5px] sm:text-sm text-[#52525B] mt-0.5 line-clamp-1">{adv.roleTitle}</p>
                   </div>
                 </button>
 
                 {'bio' in adv && adv.bio && (
-                  <p className="text-sm text-[#5A493A] leading-7">{adv.bio}</p>
+                  <p className="text-xs sm:text-sm text-[#3F3F46] leading-6 sm:leading-7">{adv.bio}</p>
                 )}
 
-                <div className="pt-4 border-t border-[#EFE2D2] flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-3 sm:pt-4 border-t border-[#ECECE9] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => openAdvisorModal(adv)}
-                    className="inline-flex items-center gap-2 text-base font-extrabold text-[#8C5C0C] hover:text-[#2C2118] tabular-nums"
+                    className="inline-flex items-center gap-2 text-sm sm:text-base font-extrabold text-[#52525B] hover:text-[#18181B] tabular-nums self-start"
                     dir="ltr"
                   >
-                    <Phone className="w-4 h-4 text-[#C69022]" />
+                    <Phone className="w-4 h-4 text-[#9A7B3E]" />
                     <span>{toPersianDigits(adv.phone)}</span>
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => openAdvisorModal(adv)}
-                      className="btn-primary h-10 px-4 text-xs"
+                      className="btn-primary h-11 sm:h-10 px-3 sm:px-4 text-xs"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       <span>اطلاعات تماس</span>
@@ -177,7 +171,7 @@ export function AboutContactPage({ defaultFocus = 'about' }: { defaultFocus?: 'a
                     <button
                       type="button"
                       onClick={() => openViewingModal({ advisorId: adv.id })}
-                      className="btn-secondary h-10 px-4 text-xs"
+                      className="btn-secondary h-11 sm:h-10 px-3 sm:px-4 text-xs"
                     >
                       رزرو مشاوره
                     </button>
@@ -188,147 +182,157 @@ export function AboutContactPage({ defaultFocus = 'about' }: { defaultFocus?: 'a
           </div>
         </section>
 
-      {/* Services */}
-      <section aria-labelledby="services-heading" className="space-y-5">
-        <h2 id="services-heading" className="text-xl sm:text-2xl font-bold text-[#232428]">
-          خدمات املاک بام یزد
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {SERVICES.map((srv) => {
-            const Icon = srv.icon;
-            return (
-              <div key={srv.title} className="card-luxury p-5 space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#EFE8DE] flex items-center justify-center">
-                  <Icon className="w-5 h-5 text-[#B48F46]" />
-                </div>
-                <h3 className="text-sm sm:text-base font-bold text-[#232428]">{srv.title}</h3>
-                <p className="text-xs text-[#625F5B] leading-6">{srv.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+        {/* Numbered Editorial Services Grid */}
+        <section aria-labelledby="services-heading" className="space-y-4 sm:space-y-6">
+          <div className="pb-3 sm:pb-4 border-b border-[#E5E5E0] space-y-1">
+            <span className="editorial-eyebrow">حوزه‌های فعالیت</span>
+            <h2 id="services-heading" className="text-[20px] sm:text-[30px] font-bold text-[#18181B]">
+              خدمات املاک بام یزد
+            </h2>
+          </div>
 
-      {/* Contact Form */}
-      <section
-        id="contact-form-section"
-        aria-labelledby="contact-heading"
-        className="card-luxury p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8"
-      >
-        <div className="lg:col-span-5 space-y-4">
-          <h2 id="contact-heading" className="text-xl sm:text-2xl font-bold text-[#232428]">
-            فرم درخواست تماس و مشاوره
-          </h2>
-          <p className="text-sm text-[#625F5B] leading-7">
-            پیام و شماره تماس خود را ثبت کنید تا مشاوران املاک بام یزد در کوتاه‌ترین زمان با شما تماس بگیرند.
-          </p>
-          <div className="divide-y divide-[#EAE2D7] border border-[#E2D9CC] rounded-xl overflow-hidden bg-white">
-            {advisorList.map((adv) => (
-              <button
-                key={adv.id}
-                type="button"
-                onClick={() => openAdvisorModal(adv)}
-                className="w-full flex items-center justify-between p-3.5 hover:bg-[#FAF7F1] transition-colors text-right"
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-7">
+            {SERVICES.map((srv) => (
+              <div
+                key={srv.num}
+                className="pt-4 sm:pt-5 border-t border-[#DCDCD8] flex items-start gap-3.5 sm:block sm:space-y-2.5"
               >
-                <span className="text-sm font-semibold text-[#232428]">{adv.fullName}</span>
-                <span className="text-sm font-bold text-[#2F3035] tabular-nums" dir="ltr">
-                  {toPersianDigits(adv.phone)}
+                <span className="text-xs font-bold tracking-[0.08em] text-[#7D622D] tabular-nums pt-0.5 sm:pt-0 shrink-0">
+                  {srv.num}
                 </span>
-              </button>
+                <div className="space-y-1 sm:space-y-2.5">
+                  <h3 className="text-[15px] sm:text-base font-extrabold text-[#18181B]">{srv.title}</h3>
+                  <p className="text-xs sm:text-[13px] text-[#52525B] leading-6 sm:leading-7">{srv.desc}</p>
+                </div>
+              </div>
             ))}
           </div>
-        </div>
+        </section>
 
-        <div className="lg:col-span-7">
-          {sent ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-[#F1EBE3] space-y-3">
-              <CheckCircle2 className="w-10 h-10 text-[#9A7A3A]" />
-              <h3 className="text-lg font-bold text-[#232428]">پیام شما ثبت شد</h3>
-              <p className="text-sm text-[#625F5B] max-w-sm">
-                درخواست تماس شما در سامانه ثبت شد و مشاوران بام یزد پس از بررسی با شما ارتباط می‌گیرند.
+        {/* Contact Form */}
+        <section
+          id="contact-form-section"
+          aria-labelledby="contact-heading"
+          className="card-luxury overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+        >
+          <div className="lg:col-span-5 bg-[#F4F4F2] text-[#18181B] p-5 sm:p-10 space-y-4 sm:space-y-6 relative overflow-hidden border-b lg:border-b-0 lg:border-l border-[#E5E5E0]">
+            <div className="relative z-10 space-y-2 sm:space-y-3">
+              <span className="editorial-eyebrow">ارسال پیام</span>
+              <h2 id="contact-heading" className="text-[20px] sm:text-[28px] font-bold text-[#18181B]">
+                فرم درخواست تماس و مشاوره
+              </h2>
+              <p className="text-xs sm:text-sm text-[#52525B] leading-6 sm:leading-7">
+                پیام و شماره تماس خود را ثبت کنید تا مشاوران املاک بام یزد در کوتاه‌ترین زمان با شما تماس بگیرند.
               </p>
-              <button type="button" onClick={() => setSent(false)} className="btn-primary h-10 px-5 text-xs">
-                ارسال پیام جدید
-              </button>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+            <div className="relative z-10 space-y-2 sm:space-y-2.5 pt-1 sm:pt-2">
+              {advisorList.map((adv) => (
+                <button
+                  key={adv.id}
+                  type="button"
+                  onClick={() => openAdvisorModal(adv)}
+                  className="w-full flex items-center justify-between p-3.5 sm:p-4 rounded-xl bg-white hover:bg-[#FFFDFA] border border-[#E5E5E0] hover:border-[#9A7B3E] transition-colors text-right shadow-[0_2px_10px_-6px_rgba(38,33,28,0.08)]"
+                >
+                  <span className="text-xs sm:text-sm font-bold text-[#18181B]">{adv.fullName}</span>
+                  <span className="text-xs sm:text-sm font-bold text-[#18181B] tabular-nums" dir="ltr">
+                    {toPersianDigits(adv.phone)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 p-5 sm:p-10">
+            {sent ? (
+              <div className="h-full flex flex-col items-center justify-center text-center p-6 rounded-xl bg-[#F4F4F2] border border-[#E5E5E0] space-y-3">
+                <CheckCircle2 className="w-10 h-10 text-[#7D622D]" />
+                <h3 className="text-lg font-extrabold text-[#18181B]">پیام شما ثبت شد</h3>
+                <p className="text-sm text-[#52525B] max-w-sm leading-7">
+                  درخواست تماس شما در سامانه ثبت شد و مشاوران بام یزد پس از بررسی با شما ارتباط می‌گیرند.
+                </p>
+                <button type="button" onClick={() => setSent(false)} className="btn-primary h-10 px-5 text-xs">
+                  ارسال پیام جدید
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="c-name" className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                      نام و نام خانوادگی *
+                    </label>
+                    <input
+                      id="c-name"
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="input-luxury h-11 px-3.5"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="c-phone" className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                      شماره تماس *
+                    </label>
+                    <input
+                      id="c-phone"
+                      type="tel"
+                      dir="ltr"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="09131234567"
+                      className="input-luxury h-11 px-3.5 text-left tabular-nums"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label htmlFor="c-name" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    نام و نام خانوادگی *
+                  <label htmlFor="c-subject" className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                    موضوع
                   </label>
                   <input
-                    id="c-name"
+                    id="c-subject"
                     type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
                     className="input-luxury h-11 px-3.5"
                   />
                 </div>
+
                 <div>
-                  <label htmlFor="c-phone" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                    شماره تماس *
+                  <label htmlFor="c-msg" className="block text-xs font-bold text-[#3F3F46] mb-1.5">
+                    پیام شما *
                   </label>
-                  <input
-                    id="c-phone"
-                    type="tel"
-                    dir="ltr"
+                  <textarea
+                    id="c-msg"
+                    rows={4}
                     required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="09131234567"
-                    className="input-luxury h-11 px-3.5 text-left tabular-nums"
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="توضیحات یا سوال خود را بنویسید..."
+                    className="input-luxury p-3.5"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label htmlFor="c-subject" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  موضوع
-                </label>
-                <input
-                  id="c-subject"
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  className="input-luxury h-11 px-3.5"
-                />
-              </div>
+                {error && (
+                  <div
+                    role="alert"
+                    className="text-xs text-[#9E2A2B] bg-[#FCEAEA] border border-[#F5C2C2] rounded-xl px-3.5 py-2.5"
+                  >
+                    {error}
+                  </div>
+                )}
 
-              <div>
-                <label htmlFor="c-msg" className="block text-xs font-semibold text-[#54524E] mb-1.5">
-                  پیام شما *
-                </label>
-                <textarea
-                  id="c-msg"
-                  rows={4}
-                  required
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="توضیحات یا سوال خود را بنویسید..."
-                  className="input-luxury p-3.5"
-                />
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="text-xs text-[#9E2A2B] bg-[#FCEAEA] border border-[#F5C2C2] rounded-xl px-3.5 py-2.5"
-                >
-                  {error}
-                </div>
-              )}
-
-              <button type="submit" disabled={submitting} className="btn-primary h-11 px-7 text-sm">
-                <Send className="w-4 h-4" />
-                <span>{submitting ? 'در حال ارسال...' : 'ارسال درخواست تماس'}</span>
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
+                <button type="submit" disabled={submitting} className="btn-primary h-12 sm:h-11 px-7 text-sm w-full sm:w-auto">
+                  <Send className="w-4 h-4" />
+                  <span>{submitting ? 'در حال ارسال...' : 'ارسال درخواست تماس'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
       </div>
     </main>
   );

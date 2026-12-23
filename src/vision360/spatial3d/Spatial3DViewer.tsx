@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Box, Info, Loader2, RotateCcw } from 'lucide-react';
-import { fetchSpatial3DStatus, type Spatial3DStatusResponse } from './spatial3dService';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Terminal, Upload } from 'lucide-react';
+import {
+  SPATIAL_3D_PIPELINE_ARCHITECTURE,
+  fetchSpatial3DStatus,
+  type Spatial3DStatusResponse,
+} from './spatial3dService';
+import { GaussianSplatViewer } from './GaussianSplatViewer';
+import type { SpatialManifest } from './splatParser';
 
 export interface Spatial3DViewerProps {
   propertyId?: string;
@@ -26,10 +32,19 @@ export function Spatial3DViewer({
   onFallbackPanorama,
 }: Spatial3DViewerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const splatInputRef = useRef<HTMLInputElement | null>(null);
+  const manifestInputRef = useRef<HTMLInputElement | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<Spatial3DStatusResponse | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+
+  // Local inspection support for GPU-generated .splat / .ply + spatial_manifest.json outputs
+  const [localModelBuffer, setLocalModelBuffer] = useState<ArrayBuffer | null>(null);
+  const [localModelFormat, setLocalModelFormat] = useState<'splat' | 'ply'>('splat');
+  const [localManifest, setLocalManifest] = useState<SpatialManifest | null>(null);
+  const [localFileName, setLocalFileName] = useState<string>('');
 
   useEffect(() => {
     let cancelled = false;
@@ -47,11 +62,29 @@ export function Spatial3DViewer({
     };
   }, [propertyId]);
 
-  // Mount Three.js WebGL scene ONLY when an external Spatial 3D reconstruction artifact is genuinely available
+  const remoteFormat = status?.spatial3d?.format;
+  const hasRemoteGaussian = Boolean(
+    status?.available &&
+      status.spatial3d?.status === 'ready' &&
+      status.spatial3d?.modelUrl &&
+      (remoteFormat === 'splat' ||
+        remoteFormat === 'ply' ||
+        status.spatial3d.modelUrl.endsWith('.splat') ||
+        status.spatial3d.modelUrl.endsWith('.ply'))
+  );
+  const hasRemoteGltf = Boolean(
+    status?.available &&
+      status.spatial3d?.status === 'ready' &&
+      status.spatial3d?.modelUrl &&
+      remoteFormat === 'glb'
+  );
+
+  // Legacy GLB fallback path ONLY when remote format is explicitly 'glb'
   useEffect(() => {
+    if (!hasRemoteGltf || localModelBuffer) return;
     const modelUrl = status?.spatial3d?.modelUrl;
     const host = hostRef.current;
-    if (!status?.available || !modelUrl || !host) return;
+    if (!modelUrl || !host) return;
 
     let disposed = false;
     let rafId = 0;
@@ -92,12 +125,11 @@ export function Spatial3DViewer({
         camera.position.set(3.2, 2.2, 3.6);
 
         const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
+        controls.enableDamping = !isSoftwareGl;
         controls.dampingFactor = 0.08;
         controls.target.set(0, 0.8, 0);
 
-        const hemi = new THREE.HemisphereLight(0xfff5e4, 0x1b1b1f, 1.3);
-        scene.add(hemi);
+        scene.add(new THREE.HemisphereLight(0xfff5e4, 0x1b1b1f, 1.3));
         const dir = new THREE.DirectionalLight(0xffffff, 1.6);
         dir.position.set(5, 8, 5);
         scene.add(dir);
@@ -164,27 +196,18 @@ export function Spatial3DViewer({
           scene.traverse((obj) => {
             const mesh = obj as {
               geometry?: { dispose?: () => void };
-              material?:
-                | { dispose?: () => void }
-                | Array<{ dispose?: () => void }>;
+              material?: { dispose?: () => void } | Array<{ dispose?: () => void }>;
             };
             mesh.geometry?.dispose?.();
-            if (Array.isArray(mesh.material)) {
-              mesh.material.forEach((m) => m?.dispose?.());
-            } else {
-              mesh.material?.dispose?.();
-            }
+            if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m?.dispose?.());
+            else mesh.material?.dispose?.();
           });
           renderer.dispose();
-          if (renderer.domElement.parentNode === host) {
-            host.removeChild(renderer.domElement);
-          }
+          if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
           resetViewRef.current = null;
         };
       } catch {
-        if (!disposed) {
-          setModelError('خطا در راه‌اندازی نمایشگر WebGL سه‌بعدی.');
-        }
+        if (!disposed) setModelError('خطا در راه‌اندازی نمایشگر WebGL سه‌بعدی.');
       }
     };
 
@@ -193,55 +216,157 @@ export function Spatial3DViewer({
       disposed = true;
       cleanupThree?.();
     };
-  }, [status]);
+  }, [hasRemoteGltf, localModelBuffer, status]);
+
+  const handleLocalSplatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const fmt: 'splat' | 'ply' = file.name.toLowerCase().endsWith('.ply') ? 'ply' : 'splat';
+      setLocalModelFormat(fmt);
+      setLocalFileName(file.name);
+      setLocalModelBuffer(buf);
+      setModelError(null);
+    } catch {
+      setModelError('خواندن فایل سه‌بعدی انتخاب‌شده ناموفق بود.');
+    }
+  };
+
+  const handleLocalManifestUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as SpatialManifest;
+      if (!Array.isArray(parsed.nodes)) throw new Error('Invalid spatial_manifest.json');
+      setLocalManifest(parsed);
+    } catch {
+      setModelError('فایل spatial_manifest.json معتبر نیست.');
+    }
+  };
+
+  if (localModelBuffer) {
+    return (
+      <div className="relative w-full h-full min-h-[380px]">
+        <GaussianSplatViewer
+          localModelBuffer={localModelBuffer}
+          localModelFormat={localModelFormat}
+          localManifest={localManifest}
+          propertyTitle={localFileName || propertyTitle}
+          onFallbackPanorama={onFallbackPanorama}
+        />
+        <input
+          ref={manifestInputRef}
+          type="file"
+          accept=".json"
+          data-testid="spatial-local-manifest-input"
+          className="hidden"
+          onChange={handleLocalManifestUpload}
+        />
+        <button
+          type="button"
+          onClick={() => manifestInputRef.current?.click()}
+          className="absolute bottom-14 left-3 sm:bottom-auto sm:top-20 sm:left-3 z-20 min-h-[36px] px-2.5 rounded-lg bg-[#1B1B1F]/92 border border-white/15 text-[11px] font-bold text-[#D4D4DF]"
+        >
+          {localManifest ? 'مسیر اتاق‌ها متصل است ✓' : '+ بارگذاری spatial_manifest.json'}
+        </button>
+      </div>
+    );
+  }
+
+  if (hasRemoteGaussian && status?.spatial3d?.modelUrl) {
+    return (
+      <GaussianSplatViewer
+        modelUrl={status.spatial3d.modelUrl}
+        manifestUrl={status.spatial3d.manifestUrl}
+        propertyTitle={propertyTitle}
+        onFallbackPanorama={onFallbackPanorama}
+      />
+    );
+  }
 
   if (loading) {
     return (
       <div
         dir="rtl"
-        className="w-full h-full min-h-[320px] bg-[#141416] text-white flex flex-col items-center justify-center gap-3 p-6 text-center"
+        className="w-full h-full min-h-[340px] bg-[#141416] text-white flex flex-col items-center justify-center gap-3 p-6 text-center"
       >
         <Loader2 className="w-7 h-7 text-[#ECB122] animate-spin" />
         <p className="text-xs sm:text-sm font-bold text-[#D4D4DF]">
-          در حال بررسی وضعیت موتور بازسازی سه‌بعدی (Spatial 3D)...
+          در حال بررسی وضعیت پردازشگر COLMAP + 3D Gaussian Splatting...
         </p>
       </div>
     );
   }
 
-  if (!status?.available || !status.spatial3d?.modelUrl || modelError) {
+  if (!hasRemoteGltf || modelError) {
     return (
       <div
         dir="rtl"
         data-testid="spatial3d-unavailable"
-        className="w-full h-full min-h-[320px] bg-[#141416] text-white flex flex-col items-center justify-center gap-4 p-6 text-center"
+        className="w-full h-full min-h-[360px] bg-[#141416] text-white flex flex-col items-center justify-center gap-4 p-5 text-center overflow-y-auto"
       >
-        <div className="w-14 h-14 rounded-2xl bg-[#1B1B1F] border border-[#ECB122]/35 flex items-center justify-center">
+        <div className="w-14 h-14 rounded-2xl bg-[#1B1B1F] border border-[#ECB122]/40 flex items-center justify-center shrink-0">
           <Box className="w-7 h-7 text-[#ECB122]" />
         </div>
-        <div className="max-w-md space-y-2">
+        <div className="max-w-lg space-y-2.5">
           <h3 className="text-sm sm:text-base font-extrabold text-white">
-            مدل سه‌بعدی واقعی (Spatial 3D) برای {propertyTitle || 'این ملک'} آماده نیست
+            مدل سه‌بعدی واقعی برای «{propertyTitle || 'این ملک'}» هنوز روی سرور GPU تولید نشده است
           </h3>
-          <p className="text-xs text-[#B8B8C2] leading-6">
+          <p className="text-xs text-[#C4C4CE] leading-6">
             {modelError || status?.message}
           </p>
-          <div className="rounded-xl bg-[#1B1B1F] border border-white/10 p-3 text-[11px] text-[#D4D4DF] inline-flex items-start gap-2 text-right">
-            <Info className="w-4 h-4 text-[#ECB122] shrink-0 mt-0.5" />
-            <span>
-              برای حفظ دقت مهندسی، از تصاویر دو‌بعدی مدل سه‌بعدی نمایشی جعلی ساخته نمی‌شود؛ تور هوشمند کروی (Smart Panorama) بدون افت کیفیت قابل مشاهده است.
-            </span>
+
+          <div className="rounded-xl bg-[#1B1B1F] border border-[#ECB122]/30 p-3 text-[11px] text-[#D4D4DF] text-right space-y-1.5">
+            <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>مانع سخت‌افزاری سرور فعلی و روش اجرای موتور مستقل</span>
+            </div>
+            <p className="leading-5 text-[#B8B8C2]">
+              {SPATIAL_3D_PIPELINE_ARCHITECTURE.limitations.vercelServerlessFa}
+            </p>
+            <div className="rounded-lg bg-[#141416] border border-white/10 p-2 font-mono text-[10px] text-[#ECB122] overflow-x-auto text-left dir-ltr">
+              <div className="flex items-center gap-1.5 text-[#9A9AA6] mb-1">
+                <Terminal className="w-3 h-3" />
+                <span>GPU Worker (spatial-processor/):</span>
+              </div>
+              <code>docker build -f Dockerfile.cuda -t bamyazd-spatial . && docker run --gpus all -p 8787:8787 bamyazd-spatial</code>
+            </div>
           </div>
         </div>
-        {onFallbackPanorama && (
+
+        <input
+          ref={splatInputRef}
+          type="file"
+          accept=".splat,.ply"
+          data-testid="spatial-local-file-input"
+          className="hidden"
+          onChange={handleLocalSplatUpload}
+        />
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
-            onClick={onFallbackPanorama}
-            className="min-h-[44px] px-5 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs font-extrabold"
+            onClick={() => splatInputRef.current?.click()}
+            className="min-h-[44px] px-4 rounded-xl bg-[#24242B] hover:bg-[#32323B] border border-white/15 text-white text-xs font-bold inline-flex items-center gap-2"
           >
-            بازگشت به تور کروی ۳۶۰°
+            <Upload className="w-4 h-4 text-[#ECB122]" />
+            <span>باز کردن خروجی .splat / .ply از پردازشگر</span>
           </button>
-        )}
+
+          {onFallbackPanorama && (
+            <button
+              type="button"
+              onClick={onFallbackPanorama}
+              className="min-h-[44px] px-5 rounded-xl bg-[#ECB122] hover:bg-[#DFA314] text-[#141416] text-xs font-extrabold inline-flex items-center gap-2"
+            >
+              <Eye className="w-4 h-4" />
+              <span>مشاهده حالت جایگزین (پانوراما ۳۶۰°)</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -251,7 +376,7 @@ export function Spatial3DViewer({
       <div ref={hostRef} className="w-full h-full" />
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
         <span className="px-3 py-1.5 rounded-xl bg-[#1B1B1F]/90 border border-[#ECB122]/40 text-xs font-bold text-white">
-          Spatial 3D ({(status.spatial3d.format || 'glb').toUpperCase()})
+          Spatial 3D ({(status?.spatial3d?.format || 'glb').toUpperCase()})
         </span>
         <button
           type="button"

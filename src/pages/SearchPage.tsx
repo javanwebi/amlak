@@ -57,7 +57,9 @@ export function SearchPage() {
     [search]
   );
 
-  const [cardLayout, setCardLayout] = useState<'list' | 'grid'>('list');
+  const [cardLayout, setCardLayout] = useState<'list' | 'grid'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'grid' : 'list'
+  );
   const [showMap, setShowMap] = useState<boolean>(initialMapMode);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -204,7 +206,7 @@ export function SearchPage() {
               e.preventDefault();
               updateFilters({ q: searchText.trim() || undefined });
             }}
-            className="search-pill-shell h-[52px] sm:h-[58px] max-w-2xl mx-auto px-2 flex items-center gap-2"
+            className="h-[48px] sm:h-[52px] max-w-2xl rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] px-1.5 sm:px-2 flex items-center gap-1.5 sm:gap-2 focus-within:border-[#18181B] focus-within:bg-white transition-colors"
           >
             <button
               type="button"
@@ -213,9 +215,9 @@ export function SearchPage() {
                 setDrawerOpen(true);
               }}
               aria-label="فیلترهای پیشرفته"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#F5EBE0] hover:bg-[#ECDEC9] text-[#7D5726] flex items-center justify-center shrink-0 transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#F4F4F2] hover:bg-[#E5E5E0] text-[#52525B] flex items-center justify-center shrink-0 transition-colors"
             >
-              <SlidersHorizontal className="w-[17px] h-[17px]" />
+              <SlidersHorizontal className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" />
             </button>
 
             <input
@@ -227,53 +229,53 @@ export function SearchPage() {
               }}
               placeholder="جستجو در بین املاک یزد..."
               aria-label="جستجوی عنوان یا محله"
-              className="flex-1 min-w-0 bg-transparent text-[#2C2118] placeholder:text-[#9C8977] text-sm font-medium px-2 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-[#18181B] placeholder:text-[#71717A] text-[13.5px] sm:text-sm font-medium px-1.5 focus:outline-none"
             />
 
             <button
               type="submit"
               aria-label="اعمال جستجو"
-              className="gold-gradient-bright h-9 sm:h-10 px-4 sm:px-5 rounded-full flex items-center justify-center gap-1.5 shrink-0 font-extrabold text-sm"
+              className="btn-accent h-9 sm:h-10 px-3.5 sm:px-5 flex items-center justify-center gap-1.5 shrink-0 text-xs sm:text-sm"
             >
-              <Search className="w-[17px] h-[17px] text-[#2A1D0D]" strokeWidth={2.4} />
-              <span className="hidden sm:inline text-[#2A1D0D]">جستجو</span>
+              <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
+              <span className="hidden sm:inline">جستجو</span>
             </button>
           </form>
         }
       >
-        <div className="text-center pb-2 space-y-1">
-          <h1 className="text-[24px] sm:text-[32px] font-extrabold text-white drop-shadow-[0_2px_10px_rgba(24,14,4,0.48)]">
-            نتایج جستجو
+        <div className="space-y-1">
+          <h1 className="text-[22px] sm:text-[28px] font-bold text-[#18181B] leading-[1.4]">
+            جستجو و کشف املاک یزد
           </h1>
-          <p className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums drop-shadow-xs">
-            <span className="text-[#F6C84C] font-extrabold ml-1">
+          <p className="text-xs sm:text-sm text-[#71717A] tabular-nums">
+            <span className="text-[#18181B] font-bold ml-1">
               {toPersianDigits(results.length)}
             </span>
-            ملک در یزد
+            ملک فعال
             {filters.neighborhood ? ` · محدوده ${filters.neighborhood}` : ''}
           </p>
         </div>
       </YazdPageHero>
 
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-4 sm:space-y-5">
-        {/* 2. Horizontal Filter Chips Row (Matches Screenshot 3: فیلترها gold active, قیمت ▾, محدوده ▾, نوع ملک ▾, نقشه) */}
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-3.5 sm:pt-6 space-y-3.5 sm:space-y-5">
+        {/* 2. Horizontal Filter Chips Row — bleed to viewport edges on mobile so chips never clip */}
         <section
           aria-label="فیلترهای سریع جستجو"
-          className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5"
+          className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5"
         >
-          {/* Solid Honey-Gold Filters Pill */}
+          {/* Satin-Gold Filters Button */}
           <button
             type="button"
             onClick={() => {
               setDraftAdv(filters);
               setDrawerOpen(true);
             }}
-            className="gold-gradient-bright shrink-0 h-8 sm:h-10 px-2.5 sm:px-4 rounded-full text-[11px] sm:text-sm font-extrabold inline-flex items-center gap-1 sm:gap-1.5"
+            className="btn-primary shrink-0 h-10 px-3.5 sm:px-4 text-xs inline-flex items-center gap-1.5"
           >
-            <Filter className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#2A1D0D]" />
+            <Filter className="w-3.5 h-3.5 text-[#171614]" />
             <span>فیلترها</span>
             {activeChips.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-[#2A1D0D]/15 text-[10px] tabular-nums">
+              <span className="px-1.5 py-0.2 rounded-md bg-[#171614]/12 text-[#171614] text-[10px] tabular-nums">
                 {toPersianDigits(activeChips.length)}
               </span>
             )}
@@ -287,7 +289,7 @@ export function SearchPage() {
               const found = PRICE_RANGES.find((r) => r.id === e.target.value);
               updateFilters({ minPrice: found?.min, maxPrice: found?.max });
             }}
-            className="select-luxury shrink-0 h-8 sm:h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-full bg-[#FCF8F3] border-[#E7D8C5] text-[11px] sm:text-xs font-bold text-[#2C2118] shadow-[0_4px_12px_-6px_rgba(130,92,42,0.18)]"
+            className="select-luxury shrink-0 h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-xl bg-white border-[#E4E4E7] text-xs font-semibold text-[#18181B]"
           >
             {PRICE_RANGES.map((r) => (
               <option key={r.id} value={r.id}>
@@ -301,7 +303,7 @@ export function SearchPage() {
             aria-label="انتخاب محله"
             value={filters.neighborhood || ''}
             onChange={(e) => updateFilters({ neighborhood: e.target.value || undefined })}
-            className="select-luxury shrink-0 h-8 sm:h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-full bg-[#FCF8F3] border-[#E7D8C5] text-[11px] sm:text-xs font-bold text-[#2C2118] shadow-[0_4px_12px_-6px_rgba(130,92,42,0.18)]"
+            className="select-luxury shrink-0 h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-xl bg-white border-[#E4E4E7] text-xs font-semibold text-[#18181B]"
           >
             <option value="">محدوده</option>
             {neighborhoods.map((nb) => (
@@ -316,7 +318,7 @@ export function SearchPage() {
             aria-label="نوع ملک"
             value={filters.propertyType || ''}
             onChange={(e) => updateFilters({ propertyType: e.target.value as PropertyType | '' })}
-            className="select-luxury shrink-0 h-8 sm:h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-full bg-[#FCF8F3] border-[#E7D8C5] text-[11px] sm:text-xs font-bold text-[#2C2118] shadow-[0_4px_12px_-6px_rgba(130,92,42,0.18)]"
+            className="select-luxury shrink-0 h-10 !pl-6 !pr-2.5 sm:!pl-8 sm:!pr-3.5 rounded-xl bg-white border-[#E4E4E7] text-xs font-semibold text-[#18181B]"
           >
             <option value="">نوع ملک</option>
             {(Object.keys(PROPERTY_TYPE_LABELS) as PropertyType[]).map((k) => (
@@ -331,7 +333,7 @@ export function SearchPage() {
             aria-label="نوع معامله"
             value={filters.dealType || ''}
             onChange={(e) => updateFilters({ dealType: e.target.value as DealType | '' })}
-            className="hidden sm:block select-luxury shrink-0 h-10 rounded-full bg-[#FCF8F3] border-[#E7D8C5] text-xs font-bold text-[#2C2118] shadow-[0_4px_12px_-6px_rgba(130,92,42,0.18)]"
+            className="hidden sm:block select-luxury shrink-0 h-10 rounded-xl bg-white border-[#E4E4E7] text-xs font-semibold text-[#18181B]"
           >
             <option value="">همه معاملات</option>
             {(Object.keys(DEAL_TYPE_LABELS) as DealType[]).map((k) => (
@@ -341,18 +343,18 @@ export function SearchPage() {
             ))}
           </select>
 
-          {/* Gold-Bordered Map Toggle Pill (نقشه — Matches Screenshot 3!) */}
+          {/* Map Toggle */}
           <button
             type="button"
             onClick={() => setShowMap((v) => !v)}
             aria-pressed={showMap}
-            className={`shrink-0 h-8 sm:h-10 px-2.5 sm:px-4 rounded-full text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 sm:gap-1.5 transition-all ${
+            className={`shrink-0 h-10 px-3.5 sm:px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all border ${
               showMap
-                ? 'gold-gradient-deep text-white'
-                : 'bg-[#FCF8F3] border-[1.5px] border-[#DFA322] text-[#A87314] hover:bg-[#FFF8EA]'
+                ? 'bg-[#FCF6E8] text-[#6B5325] border-[#D9B86A]'
+                : 'bg-white border-[#E4E4E7] text-[#52525B] hover:border-[#9A7B3E] hover:text-[#18181B]'
             }`}
           >
-            <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            <MapPin className="w-3.5 h-3.5" />
             <span>نقشه</span>
           </button>
 
@@ -361,9 +363,9 @@ export function SearchPage() {
               type="button"
               onClick={resetAllFilters}
               aria-label="پاک کردن همه فیلترها"
-              className="shrink-0 h-8 sm:h-10 px-2.5 sm:px-3 rounded-full bg-[#EFE4D6] hover:bg-[#E4D3BE] text-[#5A493A] text-[11px] sm:text-xs font-bold inline-flex items-center gap-1"
+              className="shrink-0 h-10 px-3 rounded-xl bg-[#ECECE9] hover:bg-[#E5E5E0] text-[#3F3F46] text-xs font-bold inline-flex items-center gap-1"
             >
-              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">حذف فیلترها</span>
             </button>
           )}
@@ -377,20 +379,19 @@ export function SearchPage() {
                 key={chip.key}
                 type="button"
                 onClick={chip.onRemove}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCF8F3] border border-[#E5D6C3] hover:border-[#C69022] text-[11px] font-semibold text-[#4A392C] transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#E5E5E0] hover:border-[#9A7B3E] text-[11px] font-semibold text-[#27272A] transition-colors"
               >
                 <span>{chip.label}</span>
-                <X className="w-3 h-3 text-[#A87314]" />
+                <X className="w-3 h-3 text-[#7D622D]" />
               </button>
             ))}
           </div>
         )}
 
-        {/* 3. Results Count + List/Grid Switcher (Active Gold!) + Sort Pill (Matches Screenshot 3!) */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5">
-            {/* List / Grid View Switcher */}
-            <div className="inline-flex items-center p-1 rounded-2xl bg-[#FCF8F3] border border-[#EADBC8] shadow-xs">
+        {/* 3. Results Count + List/Grid Switcher + Sort */}
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E5E5E0]">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="inline-flex items-center p-0.5 sm:p-1 rounded-xl bg-white border border-[#E5E5E0] shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -399,10 +400,10 @@ export function SearchPage() {
                 }}
                 aria-label="نمایش شبکه‌ای"
                 aria-pressed={cardLayout === 'grid'}
-                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
                   cardLayout === 'grid'
-                    ? 'gold-gradient-bright text-[#2A1D0D]'
-                    : 'text-[#6E5C4C] hover:text-[#2C2118]'
+                    ? 'bg-[#F4F4F2] text-[#18181B]'
+                    : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
                 <LayoutGrid className="w-4 h-4" />
@@ -412,33 +413,33 @@ export function SearchPage() {
                 onClick={() => setCardLayout('list')}
                 aria-label="نمایش فهرستی"
                 aria-pressed={cardLayout === 'list'}
-                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
                   cardLayout === 'list'
-                    ? 'gold-gradient-bright text-[#2A1D0D]'
-                    : 'text-[#6E5C4C] hover:text-[#2C2118]'
+                    ? 'bg-[#F4F4F2] text-[#18181B]'
+                    : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
                 <LayoutList className="w-4 h-4" />
               </button>
             </div>
 
-            <span className="text-xs sm:text-sm font-bold text-[#4A392C] tabular-nums">
-              نمایش: {toPersianDigits(results.length)} ملک
+            <span className="text-xs sm:text-sm font-bold text-[#3F3F46] tabular-nums truncate">
+              {toPersianDigits(results.length)} نتیجه
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleSaveSearch}
               className="hidden sm:inline-flex btn-secondary h-9 px-3.5 text-xs"
             >
-              <Bookmark className="w-3.5 h-3.5 text-[#C69022]" />
+              <Bookmark className="w-3.5 h-3.5 text-[#7D622D]" />
               <span>ذخیره جستجو</span>
             </button>
 
             <div className="relative flex items-center">
-              <ArrowUpDown className="w-3.5 h-3.5 text-[#C69022] absolute right-3 pointer-events-none" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#7D622D] absolute right-2.5 sm:right-3 pointer-events-none" />
               <select
                 id="sort-select"
                 aria-label="مرتب‌سازی نتایج"
@@ -446,7 +447,7 @@ export function SearchPage() {
                 onChange={(e) =>
                   updateFilters({ sort: e.target.value as PropertyFilters['sort'] })
                 }
-                className="select-luxury h-9 pr-8 rounded-full bg-[#FCF8F3] border-[#E7D8C5] text-xs font-bold text-[#2C2118]"
+                className="select-luxury h-9 !pr-7 sm:!pr-8 !pl-7 rounded-xl bg-white border-[#E4E4E7] text-[11.5px] sm:text-xs font-semibold text-[#18181B]"
               >
                 <option value="newest">جدیدترین</option>
                 <option value="price_asc">ارزان‌ترین</option>
@@ -461,7 +462,7 @@ export function SearchPage() {
         {propertiesLoading ? (
           <div className="space-y-3.5">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="card-luxury h-36 animate-pulse bg-[#EFE4D6]/70" />
+              <div key={n} className="card-luxury h-36 animate-pulse bg-[#F4F4F2]/70" />
             ))}
           </div>
         ) : propertiesError ? (
@@ -535,20 +536,21 @@ export function SearchPage() {
           </div>
         )}
 
-        {/* Consultation Banner */}
-        <div className="rounded-[24px] bg-[#2C2118] text-white p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-[#C69022]/30">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold">
+        {/* Clean Minimal Consultation Banner */}
+        <div className="rounded-2xl bg-[#F7F7F5] text-[#18181B] p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-[#ECECE8]">
+          <div className="space-y-1.5 max-w-lg">
+            <span className="editorial-eyebrow">مشاوره اختصاصی</span>
+            <h2 className="text-[18px] sm:text-[21px] font-bold text-[#18181B] leading-[1.4]">
               فایل دقیق مدنظرتان را پیدا نکردید؟
             </h2>
-            <p className="text-xs sm:text-sm text-[#DFD0BF] mt-1">
+            <p className="text-[13px] sm:text-[14px] text-[#52525B] leading-7">
               بودجه و محله دلخواه را ثبت کنید تا مشاوران بام یزد فایل‌های اختصاصی را معرفی کنند.
             </p>
           </div>
           <button
             type="button"
             onClick={() => openViewingModal()}
-            className="btn-accent h-11 px-6 text-sm shrink-0"
+            className="btn-accent w-full sm:w-auto h-11 px-6 text-[13px] shrink-0"
           >
             درخواست مشاوره اختصاصی
           </button>
@@ -558,38 +560,38 @@ export function SearchPage() {
       {/* Advanced Filters Warm Porcelain Bottom Sheet / Modal */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-[#241A12]/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[60] bg-[#18181B]/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="adv-filters-title"
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="w-full sm:max-w-xl bg-[#FCF8F3] border border-[#E5D6C3] rounded-t-[28px] sm:rounded-[24px] max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+            className="w-full sm:max-w-xl bg-[#FAFAFA] border border-[#E5E5E0] rounded-t-[28px] sm:rounded-[24px] max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
-              <span className="w-10 h-1 rounded-full bg-[#D7C3AA]" />
+              <span className="w-10 h-1 rounded-full bg-[#D4D4D8]" />
             </div>
 
-            <div className="px-5 py-3.5 border-b border-[#EFE2D2] flex items-center justify-between">
-              <h2 id="adv-filters-title" className="text-base font-extrabold text-[#2C2118]">
+            <div className="px-5 py-3.5 border-b border-[#F4F4F2] flex items-center justify-between">
+              <h2 id="adv-filters-title" className="text-base font-extrabold text-[#18181B]">
                 فیلترهای پیشرفته املاک یزد
               </h2>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="بستن فیلترهای پیشرفته"
-                className="w-9 h-9 rounded-full bg-[#F2E7DA] hover:bg-[#E7D6C2] flex items-center justify-center"
+                className="w-9 h-9 rounded-full bg-[#F4F4F2] hover:bg-[#E5E5E0] flex items-center justify-center"
               >
-                <X className="w-4 h-4 text-[#2C2118]" />
+                <X className="w-4 h-4 text-[#18181B]" />
               </button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5 flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="min-price" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="min-price" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداقل قیمت / رهن (تومان)
                   </label>
                   <input
@@ -609,7 +611,7 @@ export function SearchPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="max-price" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="max-price" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداکثر قیمت / رهن (تومان)
                   </label>
                   <input
@@ -632,7 +634,7 @@ export function SearchPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="min-area" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="min-area" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداقل متراژ (متر)
                   </label>
                   <input
@@ -650,7 +652,7 @@ export function SearchPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="max-area" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="max-area" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداکثر متراژ (متر)
                   </label>
                   <input
@@ -671,7 +673,7 @@ export function SearchPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="min-beds" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="min-beds" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداقل تعداد خواب
                   </label>
                   <select
@@ -693,7 +695,7 @@ export function SearchPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="year-min" className="block text-xs font-bold text-[#5A493A] mb-1.5">
+                  <label htmlFor="year-min" className="block text-xs font-bold text-[#52525B] mb-1.5">
                     حداقل سال ساخت
                   </label>
                   <input
@@ -715,7 +717,7 @@ export function SearchPage() {
               </div>
 
               <div>
-                <span className="block text-xs font-bold text-[#5A493A] mb-2">
+                <span className="block text-xs font-bold text-[#52525B] mb-2">
                   امکانات ساختمان و ویژگی‌های زمین
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -743,10 +745,10 @@ export function SearchPage() {
                       return (
                         <label
                           key={am.id}
-                          className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-xs cursor-pointer transition-colors ${
+                          className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
                             checked
-                              ? 'gold-gradient-deep border-transparent text-white font-bold'
-                              : 'bg-white border-[#E5D6C3] text-[#4A392C] hover:border-[#C69022]'
+                              ? 'bg-[#F4F4F2] border-[#9A7B3E] text-[#18181B] font-bold'
+                              : 'bg-white border-[#E4E4E0] text-[#52525B] hover:border-[#9A7B3E]/60'
                           }`}
                         >
                           <input
@@ -759,7 +761,7 @@ export function SearchPage() {
                                 : [...curr, am.id];
                               setDraftAdv((prev) => ({ ...prev, amenities: next }));
                             }}
-                            className="accent-[#F4C43F] shrink-0"
+                            className="accent-[#9A7B3E] shrink-0"
                           />
                           <span className="leading-snug">{am.label}</span>
                         </label>
@@ -769,7 +771,7 @@ export function SearchPage() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-[#EFE2D2] bg-[#FCF8F3] flex items-center justify-between gap-3">
+            <div className="p-4 border-t border-[#F4F4F2] bg-[#FAFAFA] flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => {

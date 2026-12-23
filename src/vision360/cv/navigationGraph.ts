@@ -595,3 +595,137 @@ export function findNearestDirectionForPose(yawDeg: number, pitchDeg: number): C
   return best;
 }
 
+export interface SpaceViewpointSuggestion {
+  scaleHint: 'compact' | 'large';
+  suggestedExtraPoints: number;
+  reasonFa: string;
+}
+
+/**
+ * Qualitatively infers whether a space likely benefits from extra interior viewpoints
+ * (e.g. behind furniture or long hallways) using doorway cues & preset — NEVER fabricating metric dimensions.
+ */
+export function suggestExtraViewpointsForSpace(space: VisionSpace): SpaceViewpointSuggestion {
+  const readyNodes = space.nodes.filter((n) => Boolean(n.panoramaBlobKey));
+  const doorwayCount = readyNodes.reduce(
+    (max, n) => Math.max(max, n.stitchDiagnostics?.doorwayCandidatesYaw?.length ?? 0),
+    0
+  );
+  const isTypicallyLarge =
+    space.preset === 'living_room' ||
+    space.preset === 'hallway' ||
+    space.preset === 'lobby' ||
+    space.preset === 'shop_floor' ||
+    space.preset === 'courtyard' ||
+    space.preset === 'site_overview';
+
+  if ((isTypicallyLarge || doorwayCount >= 3) && readyNodes.length < 2) {
+    return {
+      scaleHint: 'large',
+      suggestedExtraPoints: 1,
+      reasonFa:
+        'برای پوشش بهتر گوشه‌ها و پشت مبلمان در این فضا، پیشنهاد می‌شود یک نقطه دیگر هم اضافه کنید.',
+    };
+  }
+  return {
+    scaleHint: isTypicallyLarge ? 'large' : 'compact',
+    suggestedExtraPoints: 0,
+    reasonFa: isTypicallyLarge
+      ? 'پوشش چندنقطه‌ای این فضا ثبت شده است.'
+      : 'برای این فضا یک نقطه مرکزی معمولاً کافی است.',
+  };
+}
+
+/**
+ * Links two viewpoints bidirectionally:
+ * - Forward (A -> B): attaches recorded real walking transition video when available.
+ * - Return (B -> A): uses directional panorama crossfade (saves quota & avoids reverse video artifacts).
+ */
+export function attachBidirectionalWalkEdge(params: {
+  project: VisionProject;
+  sourceSpaceId: string;
+  sourceNodeId: string;
+  targetSpaceId: string;
+  targetNodeId: string;
+  targetLabelFa: string;
+  sourceLabelFa: string;
+  forwardYawDeg: number;
+  transitionVideoBlobKey?: string;
+  transitionDurationSec?: number;
+}): VisionProject {
+  const {
+    project,
+    sourceSpaceId,
+    sourceNodeId,
+    targetSpaceId,
+    targetNodeId,
+    targetLabelFa,
+    sourceLabelFa,
+    forwardYawDeg,
+    transitionVideoBlobKey,
+    transitionDurationSec,
+  } = params;
+
+  const isSameSpace = sourceSpaceId === targetSpaceId;
+  const kind = isSameSpace ? 'ground_step' : 'room_entry';
+  const targetSpace = project.spaces.find((s) => s.id === targetSpaceId);
+  const sourceSpace = project.spaces.find((s) => s.id === sourceSpaceId);
+
+  const filtered = project.hotspots.filter(
+    (h) =>
+      !(
+        (h.sourceNodeId === sourceNodeId && h.targetNodeId === targetNodeId) ||
+        (h.sourceNodeId === targetNodeId && h.targetNodeId === sourceNodeId)
+      )
+  );
+
+  const forwardEdge: VisionHotspot = {
+    id: `walk_${sourceNodeId}_to_${targetNodeId}`,
+    projectId: project.id,
+    sourceSceneId: sourceSpaceId,
+    targetSceneId: targetSpaceId,
+    sourceNodeId,
+    targetNodeId,
+    yaw: wrapDeg180(forwardYawDeg),
+    pitch: isSameSpace ? -18 : -4,
+    targetYaw: wrapDeg180(forwardYawDeg),
+    targetPitch: 0,
+    preserveHeading: isSameSpace,
+    roomPreset: targetSpace?.preset,
+    kind,
+    label: isSameSpace ? `ادامه در ${targetLabelFa}` : targetLabelFa,
+    suggestedByCv: false,
+    approvedByOwner: true,
+    transitionVideoBlobKey,
+    transitionDurationSec,
+    transitionType: transitionVideoBlobKey ? 'video_forward' : 'crossfade',
+  };
+
+  const returnEdge: VisionHotspot = {
+    id: `walk_${targetNodeId}_to_${sourceNodeId}`,
+    projectId: project.id,
+    sourceSceneId: targetSpaceId,
+    targetSceneId: sourceSpaceId,
+    sourceNodeId: targetNodeId,
+    targetNodeId: sourceNodeId,
+    yaw: wrapDeg180(forwardYawDeg + 180),
+    pitch: isSameSpace ? -18 : -4,
+    targetYaw: wrapDeg180(forwardYawDeg + 180),
+    targetPitch: 0,
+    preserveHeading: isSameSpace,
+    roomPreset: sourceSpace?.preset,
+    kind,
+    label: isSameSpace ? `بازگشت` : `بازگشت به ${sourceLabelFa}`,
+    suggestedByCv: false,
+    approvedByOwner: true,
+    transitionType: 'crossfade',
+  };
+
+  return {
+    ...project,
+    hotspots: [...filtered, forwardEdge, returnEdge],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+

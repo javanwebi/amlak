@@ -154,7 +154,12 @@ export function VirtualTourViewerModal({
         if (!cancelled) setLoadingTourData(false);
       });
     fetchSpatial3DStatus(propertyId).then((st) => {
-      if (!cancelled) setSpatialStatus(st);
+      if (!cancelled) {
+        setSpatialStatus(st);
+        if (st.available && st.spatial3d?.status === 'ready' && st.spatial3d?.modelUrl) {
+          setViewEngine('spatial3d');
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -675,7 +680,7 @@ export function VirtualTourViewerModal({
                 onClick={() => setViewEngine((v) => (v === 'panorama' ? 'spatial3d' : 'panorama'))}
                 className="min-h-[44px] px-3 rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#ECB122] text-[#2C2118] border border-[#E2D4BF] shadow-sm backdrop-blur-md text-xs font-extrabold"
               >
-                {viewEngine === 'panorama' ? 'مدل سه‌بعدی' : 'تور ۳۶۰°'}
+                {viewEngine === 'panorama' ? 'نمای سه‌بعدی (3DGS)' : 'پانوراما (جایگزین)'}
               </button>
             )}
             <button

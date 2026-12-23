@@ -35,6 +35,7 @@ export function runPanoramaStitchJob(params: {
   outputHeight: number;
   lensK1?: number;
   lensK2?: number;
+  preferWebP?: boolean;
   onProgress?: (event: StitchProgressEvent) => void;
 }): RunningStitchJob {
   const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -100,6 +101,7 @@ export function runPanoramaStitchJob(params: {
       outputHeight: params.outputHeight,
       lensK1: params.lensK1,
       lensK2: params.lensK2,
+      preferWebP: params.preferWebP ?? true,
       frames: inputFrames,
     };
     worker.postMessage(request);
