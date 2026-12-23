@@ -656,11 +656,9 @@ export function SmartWalkCameraStudio({
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       const luma = new Uint8Array(canvas.width * canvas.height);
-      let total = 0;
       for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
         const value = Math.round(pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114);
         luma[p] = value;
-        total += value;
       }
       const previous = walkPreviousLumaRef.current;
       walkPreviousLumaRef.current = luma;
@@ -672,10 +670,10 @@ export function SmartWalkCameraStudio({
       if (diff >= 5.2) {
         walkMotionSeenRef.current = true;
         walkStillSinceRef.current = null;
-        setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
+        if (!walkMotionSeenRef.current) setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
       } else if (walkMotionSeenRef.current && diff <= 2.8) {
         if (walkStillSinceRef.current === null) walkStillSinceRef.current = now;
-        if (now - walkStillSinceRef.current >= 1900) handleStopWalkClip();
+        if (now - walkStillSinceRef.current >= 1900 && recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
       } else if (walkMotionSeenRef.current) {
         walkStillSinceRef.current = null;
       }
