@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SphericalCanvas, type SphericalCanvasHandle } from './SphericalCanvas';
 import {
   ArrowRight,
   Compass,
@@ -99,9 +100,8 @@ export function VirtualTourViewerModal({
   const [viewEngine, setViewEngine] = useState<'panorama' | 'spatial3d'>('panorama');
 
   // Non-WebGL panoramic drag offset state (used ONLY if device lacks WebGL)
-  const [fallbackOffsetPct, setFallbackOffsetPct] = useState(50);
+  const fallbackCanvasRef = useRef<SphericalCanvasHandle>(null);
   const [failedPanorama, setFailedPanorama] = useState<{ sceneId: string; url: string; exhausted: boolean } | null>(null);
-  const dragStartRef = useRef<{ x: number; startPct: number } | null>(null);
 
   // Lock body scroll while full-screen viewer is active
   useEffect(() => {
@@ -492,7 +492,7 @@ export function VirtualTourViewerModal({
 
   const handleZoom = (delta: number) => {
     const v = viewerRef.current;
-    if (!v) return;
+    if (!webglSupported || !v) { fallbackCanvasRef.current?.zoomBy(delta); return; }
     const next = Math.max(52, Math.min(118, v.getHfov() + delta));
     v.setHfov(next, 220);
   };
@@ -615,41 +615,25 @@ export function VirtualTourViewerModal({
           /* Graceful Non-WebGL Fallback Panoramic Drag Viewer */
           <div
             data-testid="non-webgl-fallback"
-            className="relative w-full h-full overflow-hidden bg-[#F7F2E9] cursor-grab active:cursor-grabbing"
-            onPointerDown={(e) => {
-              dragStartRef.current = { x: e.clientX, startPct: fallbackOffsetPct };
-            }}
-            onPointerMove={(e) => {
-              if (!dragStartRef.current) return;
-              const dx = e.clientX - dragStartRef.current.x;
-              const next = (dragStartRef.current.startPct - dx * 0.12 + 100) % 100;
-              setFallbackOffsetPct(next);
-            }}
-            onPointerUp={() => {
-              dragStartRef.current = null;
-            }}
+            className="relative w-full h-full overflow-hidden bg-[#F7F2E9]"
           >
             {currentScene && !missingPanorama ? (
               <>
-                <img
-                  key={`${currentScene.id}:${fallbackImageUrl}`}
+                <SphericalCanvas
+                  ref={fallbackCanvasRef}
+                  key={currentScene.id}
                   src={fallbackImageUrl}
-                  alt={currentScene.title}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
+                  label={currentScene.title}
+                  yaw={currentScene.initialYaw}
+                  pitch={currentScene.initialPitch}
+                  hfov={currentScene.initialHfov}
                   onError={() => {
-                    setFailedPanorama({
-                      sceneId: currentScene.id,
-                      url: primaryPanoramaUrl,
-                      exhausted: fallbackImageUrl === alternativePanoramaUrl || !alternativePanoramaUrl,
-                    });
+                    setFailedPanorama({sceneId:currentScene.id,url:primaryPanoramaUrl,exhausted:fallbackImageUrl===alternativePanoramaUrl||!alternativePanoramaUrl});
                     setSceneLoading(false);
                   }}
-                  className="w-full h-full object-cover transition-opacity duration-300"
-                  style={{ objectPosition: `${fallbackOffsetPct}% 50%` }}
                 />
                 <div className="absolute top-20 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#F7F2E9]/95 border border-[#ECB122]/60 text-[11px] font-bold text-[#55534E] shadow-sm">
-                  حالت سازگار — برای حرکت تصویر را بکشید
+                  برای نگاه به بالا، پایین و اطراف تصویر را بکشید
                 </div>
               </>
             ) : (
