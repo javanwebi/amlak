@@ -11,7 +11,7 @@ function fail(status,error){
 }
 export async function onRequest({request}){
   const u = new URL(request.url);
-  const allowed = u.hostname === "bamyzd.ir" || u.hostname === "bam-yazd-preview.pages.dev" || u.hostname.endsWith(".bam-yazd-preview.pages.dev");
+  const allowed = u.hostname === "bamyzd.ir" || u.hostname === "test.bamyzd.ir" || u.hostname === "bam-yazd-preview.pages.dev" || u.hostname.endsWith(".bam-yazd-preview.pages.dev");
   if (!allowed || u.protocol !== "https:" || !u.pathname.startsWith("/api/")) return fail(403,"درخواست نامعتبر است.");
   const method=request.method.toUpperCase();
   if (!ALLOWED_METHODS.has(method)) return fail(405,"روش درخواست مجاز نیست.");
