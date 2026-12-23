@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Camera, CircleCheck, Eye, Loader2, Play, RotateCw, ShieldCheck } from 'lucide-react';
+import { Camera, CircleCheck, Eye, Loader2, Play, ShieldCheck } from 'lucide-react';
 import { VirtualTourViewerModal } from '../tour360/VirtualTourViewerModal';
 import type { TourScene, VirtualTourRecord } from '../tour360/types';
 import { makeDemoFrames, makeDemoPanorama, type DemoRoom } from '../vision360/demoFixture';
@@ -77,7 +77,7 @@ export function TourDemoPage(){
         stored=Boolean(restored?.blob && restored.blob.size===output.panoramaBlob.size);
       }catch{stored=false;}
       if(!alive.current)return;
-      const url=URL.createObjectURL(output.panoramaBlob);urls.current.push(url);setResult({url,coverage:output.coverage.coveragePercent,verified:output.coverage.isComplete360,frames:frames.length,issues:output.diagnostics.qualityIssuesFa,size:output.panoramaBlob.size,stored,milliseconds:output.diagnostics.durationMs});
+      const url=URL.createObjectURL(output.panoramaBlob);urls.current.push(url);setResult({url,coverage:output.coverage.coveragePercent,verified:output.coverage.isComplete360,frames:frames.length,issues:output.diagnostics.qualityIssuesFa??[],size:output.panoramaBlob.size,stored,milliseconds:output.diagnostics.durationMs});
       if(stored)setSavedUrl(url);
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:'پردازش آزمایشی ناموفق بود.');}
     finally{jobRef.current=null;if(alive.current)setRunning(false);}
