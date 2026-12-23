@@ -85,7 +85,7 @@ function renderPixel(dir: number[], objects: Box[], seed: number): RGB {
   else if(mat===3){texture+=Math.sin(u*4+v*5)*17;if(frac(u*2)<0.04||frac(v*2)<0.035)texture-=42;}
   else if(mat===4){const a=Math.floor(u*12),b=Math.floor(v*12);texture+=(hash(a,b,seed+7)-0.5)*58;if(frac(u*6)<0.035||frac(v*8)<0.035)texture-=20;}
   else if(mat===0){texture+=(hash(Math.floor(u*2),Math.floor(v*2),seed)-0.5)*15; if(y<0.12||y>3.02)texture-=26; if(frac(u*1.6)<0.025&&y>0.14&&y<0.24)texture-=28;}
-  else {texture+=(hash(Math.floor(u*5),Math.floor(v*5),seed)-0.5)*10;}
+  else {texture+=(hash(Math.floor(u*5),Math.floor(v*5),seed)-0.5)*28; if(frac(u*1.7)<0.035 || frac(v*1.7)<0.035)texture-=20;}
   shade*=0.96-0.045*Math.min(4,Math.hypot(x,z))+(y*0.025);
   return [clampColor(col[0]*shade+texture),clampColor(col[1]*shade+texture),clampColor(col[2]*shade+texture)];
 }
@@ -111,9 +111,9 @@ export async function makeDemoPanorama(room:DemoRoom) {
 export async function makeDemoFrames(source:ImageData) {
   const poses:{yaw:number,pitch:number,ring:CaptureRing}[]=[];
   for(let yaw=0;yaw<360;yaw+=45)poses.push({yaw,pitch:0,ring:'horizon'});
-  for(let yaw=0;yaw<360;yaw+=60){poses.push({yaw,pitch:48,ring:'upper'},{yaw,pitch:-48,ring:'lower'});}
-  poses.push({yaw:0,pitch:90,ring:'zenith'},{yaw:0,pitch:-90,ring:'nadir'});
-  const width=320,height=320,hfov=100;
+  // Overlapping oblique captures reach both poles without relying on feature-poor straight-up/straight-down views.
+  for(let yaw=0;yaw<360;yaw+=45){poses.push({yaw:yaw+22.5,pitch:43,ring:'upper'},{yaw:yaw+22.5,pitch:-43,ring:'lower'});}
+  const width=384,height=384,hfov=108;
   const frames:Array<{record:VisionFrameRecord;blob:Blob}>=[];
   for(const [idx,p] of poses.entries()){
     const {canvas,ctx}=canvasFor(width,height),image=ctx.createImageData(width,height);
