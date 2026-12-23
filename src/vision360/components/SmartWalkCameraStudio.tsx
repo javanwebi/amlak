@@ -519,7 +519,7 @@ export function SmartWalkCameraStudio({
     const id = window.setInterval(() => {
       const sec = Math.floor((performance.now() - walkStartMsRef.current) / 1000);
       setWalkElapsedSec(sec);
-      if (sec >= Math.max(18, perfProfile.maxTransitionDurationSec)) {
+      if (sec >= Math.max(guidedWholeHome ? 45 : 18, perfProfile.maxTransitionDurationSec)) {
         recorderRef.current?.stop();
       }
     }, 250);
@@ -668,9 +668,10 @@ export function SmartWalkCameraStudio({
       diff /= Math.ceil(luma.length / 3);
       const now = performance.now();
       if (diff >= 5.2) {
+        const firstMotion = !walkMotionSeenRef.current;
         walkMotionSeenRef.current = true;
         walkStillSinceRef.current = null;
-        if (!walkMotionSeenRef.current) setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
+        if (firstMotion) setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
       } else if (walkMotionSeenRef.current && diff <= 2.8) {
         if (walkStillSinceRef.current === null) walkStillSinceRef.current = now;
         if (now - walkStillSinceRef.current >= 1900 && recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
