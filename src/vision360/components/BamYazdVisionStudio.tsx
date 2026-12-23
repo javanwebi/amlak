@@ -172,6 +172,9 @@ export function BamYazdVisionStudio({
   const [stitchingNodeId, setStitchingNodeId] = useState<string | null>(null);
   const [stitchProgress, setStitchProgress] = useState<StitchProgressEvent | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const authenticatedRef=useRef(isAuthenticated);
+  authenticatedRef.current=isAuthenticated;
   const [exportingZip, setExportingZip] = useState(false);
   const [cloudMeta, setCloudMeta] = useState<{
     tourId?: string;
@@ -209,7 +212,7 @@ export function BamYazdVisionStudio({
         proj.spaces.find((s) => s.existsInProperty);
       const entranceReady = Boolean(entranceSpace?.nodes.some((n) => Boolean(n.panoramaBlobKey)));
       const mandatoryReady = Boolean(
-        !enabled || (entranceReady && r.entranceReady && r.allExistingConfirmed)
+        !enabled || (entranceReady && r.entranceReady && r.allExistingConfirmed && Boolean(proj.ownerPublishApproved) && (!authenticatedRef.current || Boolean(meta.published)))
       );
 
       onStatusChangeRef.current?.({
@@ -416,14 +419,11 @@ export function BamYazdVisionStudio({
   const nextActionTarget = useMemo(() => {
     if (!project) return null;
     const entrance = existingSpaces.find((s) => s.isMandatoryStart) || existingSpaces[0];
-    if (entrance && !entrance.nodes.some((n) => Boolean(n.panoramaBlobKey))) {
-      return { space: entrance, node: entrance.nodes[0], isEntrance: true };
-    }
-    const nextUnscanned = existingSpaces.find(
-      (s) => !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
-    );
-    if (nextUnscanned) {
-      return { space: nextUnscanned, node: nextUnscanned.nodes[0], isEntrance: false };
+    const entryIncomplete=entrance?.nodes.find(n=>!isNodeCompleteAndVerified(n));
+    if (entrance && entryIncomplete) return {space:entrance,node:entryIncomplete,isEntrance:true};
+    for(const space of existingSpaces){
+      const node=space.nodes.find(n=>!isNodeCompleteAndVerified(n));
+      if(node)return {space,node,isEntrance:Boolean(space.isMandatoryStart)};
     }
     return null;
   }, [project, existingSpaces]);
@@ -624,6 +624,7 @@ export function BamYazdVisionStudio({
       // Update node calibration & directions
       const nextProj: VisionProject = {
         ...project,
+        ownerPublishApproved:false,
         calibrationProfile: params.calibration,
         spaces: project.spaces.map((sp) =>
           sp.id !== spaceId
@@ -648,14 +649,21 @@ export function BamYazdVisionStudio({
       pendingWalkEdgeRef.current = null;
 
       await runStitchForNode(savedProj, spaceId, nodeId, pendingEdge || undefined);
+      const verifiedProject=await visionDb.getProject(savedProj.id) || savedProj;
+      const verifiedNode=verifiedProject.spaces.find(s=>s.id===spaceId)?.nodes.find(n=>n.id===nodeId);
+      if(!isNodeCompleteAndVerified(verifiedNode)){
+        setNotice({type:'error',text:'این فضا هنوز کیفیت کامل ندارد؛ با دکمه ادامه اسکن، جهت‌های ناقص را تکمیل کنید.'});
+        return;
+      }
 
-      // If user chose Walk-to-Next-Spot, prepare transition clip and open next camera immediately
+      // Walk to the next existing unverified space only after the current scan passes.
       if (params.mode === 'stitch_and_walk_next' && sourceSpace) {
-        const nextSpace = existingSpaces.find(
-          (s) => s.id !== spaceId && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
+        const nextSpace = verifiedProject.spaces.filter(s=>s.existsInProperty).find(
+          s => s.id !== spaceId && s.nodes.some(n=>!isNodeCompleteAndVerified(n))
         );
+        if(!nextSpace)return;
         const targetSpaceId = nextSpace?.id || spaceId;
-        let targetNodeId = nextSpace?.nodes[0]?.id;
+        let targetNodeId = nextSpace.nodes.find(n=>!isNodeCompleteAndVerified(n))?.id;
 
         let workingProj = await visionDb.getProject(savedProj.id);
         if (!workingProj) workingProj = savedProj;
@@ -710,11 +718,38 @@ export function BamYazdVisionStudio({
         setCameraTarget({
           spaceId: targetSpaceId,
           nodeId: targetNodeId,
+          nextDestinationLabel:workingProj.spaces.find(s=>s.existsInProperty&&s.id!==targetSpaceId&&s.nodes.some(n=>!isNodeCompleteAndVerified(n)))?.name,
         });
       }
     },
     [cameraTarget, existingSpaces, persistProject, project, runStitchForNode]
   );
+
+  const handleFinishTour = async () => {
+    if(!project || finalizing || stitchingNodeId || syncingCloud)return;
+    const spaces=project.spaces.filter(s=>s.existsInProperty);
+    if(!evaluateWorkflowReadiness(project).canUnlockAmenities || spaces.some(s=>s.nodes.some(n=>!isNodeCompleteAndVerified(n)))){
+      setNotice({type:'error',text:'ابتدا همه فضاهای موجود را کامل تصویربرداری کنید.'});return;
+    }
+    setFinalizing(true);
+    try{
+      let complete=await persistProject({...project,hotspots:confirmVerifiedSpaceLinks(project),ownerPublishApproved:true});
+      if(isAuthenticated){
+        const res=await syncVisionProjectToCloud({project:complete,targetPropertyId:complete.propertyDraftKey,publishIfValid:true,onProgress:text=>setNotice({type:'info',text})});
+        if(!res.publishedOnServer){await persistProject({...complete,ownerPublishApproved:false});throw Error('تور در سرور ذخیره شد اما هنوز شرایط انتشار کامل را ندارد.');}
+        const meta={tourId:res.tour.propertyId,syncedAt:new Date().toISOString(),published:true};
+        cloudMetaRef.current=meta;setCloudMeta(meta);
+        complete=await persistProject({...complete,cloudSyncedTourId:meta.tourId,cloudLastSyncedAt:meta.syncedAt});
+        emitSummary(complete,true,meta);
+      }
+      setNotice({type:'success',text:'تور کامل آماده است؛ برای مشاهده خانه روی نمایش تور بزنید.'});
+    }catch(err){
+      // Do not indicate final approval after interrupted cloud sync.
+      const latest=await visionDb.getProject(project.id).catch(()=>null);
+      if(latest)await persistProject({...latest,ownerPublishApproved:false}).catch(()=>{});
+      setNotice({type:'error',text:err instanceof Error?err.message:'تکمیل تور ناموفق بود، دوباره تلاش کنید.'});
+    }finally{setFinalizing(false);}
+  };
 
   const handleOpenCamera = (
     space: VisionSpace,
@@ -722,7 +757,7 @@ export function BamYazdVisionStudio({
     focusDirections?: CaptureDirection[]
   ) => {
     const nextUnscanned = existingSpaces.find(
-      (s) => s.id !== space.id && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
+      (s) => s.id !== space.id && s.nodes.some(n=>!isNodeCompleteAndVerified(n))
     );
     setCameraTarget({
       spaceId: space.id,
@@ -1093,15 +1128,17 @@ export function BamYazdVisionStudio({
               <button
                 type="button"
                 data-testid="smart-walk-preview-cta"
+                disabled={finalizing || Boolean(stitchingNodeId)}
                 onClick={() => {
+                  if(!project.ownerPublishApproved || (isAuthenticated && !cloudMeta.published)){void handleFinishTour();return;}
                   setViewerEditable(false);
                   setViewerInitialNodeId(readyNodes[0]?.node.id);
                   setViewerOpen(true);
                 }}
-                className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] disabled:opacity-50 text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <Eye className="w-5 h-5" />
-                <span>پیش‌نمایش تور مجازی</span>
+                {finalizing ? <Loader2 className="w-5 h-5 animate-spin"/> : <Eye className="w-5 h-5" />}
+                <span>{finalizing?'در حال تکمیل خودکار تور...':project.ownerPublishApproved && (!isAuthenticated || cloudMeta.published)?'نمایش کامل تور خانه':'تأیید نهایی و ساخت تور خانه'}</span>
               </button>
             )}
 
@@ -1192,6 +1229,7 @@ export function BamYazdVisionStudio({
                           </span>
                         </button>
                       )}
+                      {!sp.isMandatoryWorkflow && readySpNodes.length===0 && <button type="button" disabled={Boolean(stitchingNodeId)||finalizing} onClick={()=>void persistProject({...project,ownerPublishApproved:false,spaces:project.spaces.map(item=>item.id===sp.id?{...item,existsInProperty:false}:item)})} className="min-h-[40px] px-2 rounded-lg text-xs text-[#D4D4DF]">ندارد</button>}
                       {primaryNode && (
                         <button
                           type="button"
@@ -1427,6 +1465,7 @@ export function BamYazdVisionStudio({
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
         <SmartWalkCameraStudio
+          key={activeCameraNode.id}
           projectId={project.id}
           space={activeCameraSpace}
           node={activeCameraNode}
