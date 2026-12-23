@@ -963,7 +963,7 @@ export function SmartWalkCameraStudio({
                 آرام حرکت کنید؛ پس از مکث در فضای بعدی، ثبت خودکار ادامه پیدا می‌کند.
               </div>
             )}
-            {automaticWholeHome && (
+            {guidedWholeHome && (
               <button type="button" onClick={handleFinishWholeHomeTour} className="min-h-[52px] px-3 rounded-xl bg-[#ECB122] text-[#141416] text-xs font-extrabold">
                 پایان تور
               </button>
