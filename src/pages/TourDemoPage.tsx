@@ -100,7 +100,7 @@ export function TourDemoPage(){
       </section>
       <section className="rounded-2xl bg-white border border-[#e5ded2] p-5 space-y-4">
         <h2 className="text-xl font-black">آزمون دوخت با موتور اصلی</h2>
-        <p className="text-sm leading-7 text-[#6a6356]">۲۲ فریم شبیه‌سازی‌شده با زوایای متفاوت به همان Web Worker سایت ارسال می‌شود. نتیجه واقعی کنترل کیفیت، پوشش کروی و ذخیره و بازیابی در IndexedDB نمایش داده می‌شود. هیچ GPU سروری استفاده نمی‌شود.</p>
+        <p className="text-sm leading-7 text-[#6a6356]">۲۴ فریم شبیه‌سازی‌شده با زوایای متفاوت به همان Web Worker سایت ارسال می‌شود. نتیجه واقعی کنترل کیفیت، پوشش کروی و ذخیره و بازیابی در IndexedDB نمایش داده می‌شود. هیچ GPU سروری استفاده نمی‌شود.</p>
         <button type="button" disabled={running||opening} onClick={test} className={btn+' bg-[#292724] text-white'}>{running?<Loader2 className="animate-spin" size={18}/>:<Play size={18}/>} {running?'در حال پردازش':'اجرای تست پردازش'}</button>
         {progress && running && <div role="status" className="space-y-2"><p className="text-sm font-bold">{progress.stageLabelFa} — {progress.percent}٪</p><div className="h-2 overflow-hidden rounded-full bg-[#eee8dc]"><div className="h-2 bg-[#d49e26]" style={{width:progress.percent+'%'}}/></div></div>}
         {result&&<div className="space-y-3" data-testid="demo-stitch-result">
