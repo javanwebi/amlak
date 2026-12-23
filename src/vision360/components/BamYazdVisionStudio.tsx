@@ -119,6 +119,7 @@ export function BamYazdVisionStudio({
   const perfProfile = useMemo(() => getMobileRuntimeProfile(), []);
   const thumbRegistryRef = useRef<ObjectUrlRegistry>(new ObjectUrlRegistry());
   const stitchJobRef = useRef<RunningStitchJob | null>(null);
+  const cloudSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const pendingWalkEdgeRef = useRef<{
     sourceSpaceId: string;
     sourceNodeId: string;
@@ -584,14 +585,57 @@ export function BamYazdVisionStudio({
           ...updated,
           hotspots: confirmVerifiedSpaceLinks(updated),
         };
-        await persistProject(updated);
+        const savedProject = await persistProject(updated);
 
         setNotice({
           type: result.coverage.isComplete360 ? 'success' : 'info',
           text: result.coverage.isComplete360
-            ? `نمای ۳۶۰° «${space.name}» با موفقیت ساخته شد.`
+            ? `نمای ۳۶۰° «${space.name}» ساخته شد؛ در حال ذخیره امن تور...`
             : `نمای «${space.name}» ساخته شد (${toPersianDigits(result.coverage.coveragePercent)}٪). بخش‌های ناقص را از کارت فضا تکمیل کنید.`,
         });
+
+        // Keep every completed room recoverable in the cloud without blocking the guided walk.
+        // Uploads are serialized and always sync the newest local snapshot to avoid stale overwrites.
+        if (result.coverage.isComplete360 && isAuthenticated) {
+          cloudSyncQueueRef.current = cloudSyncQueueRef.current
+            .catch(() => undefined)
+            .then(async () => {
+              setSyncingCloud(true);
+              try {
+                const latestProject = (await visionDb.getProject(savedProject.id)) || savedProject;
+                const cloudResult = await syncVisionProjectToCloud({
+                  project: latestProject,
+                  targetPropertyId: latestProject.propertyDraftKey || `draft-${latestProject.id}`,
+                  publishIfValid: false,
+                });
+                const nextMeta = {
+                  tourId: cloudResult.tour.propertyId,
+                  syncedAt: new Date().toISOString(),
+                  published: cloudResult.publishedOnServer,
+                };
+                const cloudSavedProject = await persistProject({
+                  ...latestProject,
+                  cloudSyncedTourId: nextMeta.tourId,
+                  cloudLastSyncedAt: nextMeta.syncedAt,
+                });
+                setCloudMeta(nextMeta);
+                emitSummary(cloudSavedProject, tourEnabled, nextMeta);
+                setNotice({
+                  type: 'success',
+                  text: `«${space.name}» ذخیره شد و نسخه پشتیبان تور در سرور به‌روزرسانی شد.`,
+                });
+              } catch (cloudError) {
+                setNotice({
+                  type: 'info',
+                  text: cloudError instanceof Error
+                    ? `تصاویر روی همین دستگاه امن ذخیره شدند؛ همگام‌سازی ابری بعداً قابل تکرار است: ${cloudError.message}`
+                    : 'تصاویر روی همین دستگاه ذخیره شدند؛ همگام‌سازی ابری بعداً قابل تکرار است.',
+                });
+              } finally {
+                setSyncingCloud(false);
+              }
+            });
+        }
       } catch (err) {
         setNotice({
           type: 'error',
@@ -602,7 +646,7 @@ export function BamYazdVisionStudio({
         setStitchProgress(null);
       }
     },
-    [perfProfile, persistProject]
+    [emitSummary, isAuthenticated, perfProfile, persistProject, tourEnabled]
   );
 
   const handleCompleteSpot = useCallback(
