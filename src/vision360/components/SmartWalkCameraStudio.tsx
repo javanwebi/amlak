@@ -157,6 +157,9 @@ export function SmartWalkCameraStudio({
   const existingHashesRef = useRef<string[]>([]);
   const framesRef = useRef<VisionFrameRecord[]>([]);
   const lastCaptureAtRef = useRef<number>(0);
+  const captureBusyRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(()=>{mountedRef.current=true;return()=>{mountedRef.current=false;};},[]);
   const forwardYawRef = useRef<number>(0);
 
   useEffect(() => {
@@ -335,6 +338,9 @@ export function SmartWalkCameraStudio({
     (m) => sectorCounts[m.direction] >= requiredPerSector[m.direction]
   ).length;
   const allSectorsCovered = completedSectorsCount === 6;
+  const nextDirection = CAPTURE_DIRECTIONS_META.find(m=>sectorCounts[m.direction]<requiredPerSector[m.direction]);
+  const nextDirectionHint = !nextDirection ? 'تمام جهت‌ها ثبت شد' : nextDirection.direction==='ceiling' ? 'گوشی را به‌آرامی بالا بگیرید؛ سقف را ثبت کنید' : nextDirection.direction==='floor' ? 'گوشی را به‌آرامی رو به کف بگیرید' : `آرام به سمت ${nextDirection.labelFa} بچرخید و در جای خود بمانید`;
+  useEffect(()=>{if(allSectorsCovered)setScanning(false);},[allSectorsCovered]);
 
   // Capture a single validated frame into IndexedDB
   const captureValidatedFrame = useCallback(
@@ -485,11 +491,13 @@ export function SmartWalkCameraStudio({
       };
 
       await visionDb.saveFrame(record, blob);
+      if (!mountedRef.current) return;
       if (metrics.dHash) existingHashesRef.current.push(metrics.dHash);
       prevFeaturesRef.current = extractFeaturesFromRgba(rgba, sW, sH, 110, 80);
       lastCaptureAtRef.current = performance.now();
 
-      setFrames((prev) => [...prev, record]);
+      framesRef.current = [...framesRef.current, record];
+      setFrames(framesRef.current);
       setFlashTick(true);
       window.setTimeout(() => setFlashTick(false), 180);
       setLiveIssueType('ok');
@@ -519,13 +527,14 @@ export function SmartWalkCameraStudio({
 
   // Automatic real-time video frame extraction loop (~2.4 fps) during fixed-spot scan
   useEffect(() => {
-    if (!scanning || phase !== 'sector_scan' || cameraState !== 'ready') return;
+    if (!scanning || !sensorActive || allSectorsCovered || phase !== 'sector_scan' || cameraState !== 'ready') return;
     const id = window.setInterval(() => {
-      if (performance.now() - lastCaptureAtRef.current < 420) return;
-      void captureValidatedFrame({ forceManual: false });
+      if (captureBusyRef.current || performance.now() - lastCaptureAtRef.current < 420) return;
+      captureBusyRef.current=true;
+      void captureValidatedFrame({ forceManual: false }).catch(()=>{setLiveIssueType('warn');setLiveHintFa('ثبت تصویر ناموفق بود، دوباره تلاش کنید.');}).finally(()=>{captureBusyRef.current=false;});
     }, 450);
     return () => window.clearInterval(id);
-  }, [cameraState, captureValidatedFrame, phase, scanning]);
+  }, [cameraState, captureValidatedFrame, phase, scanning, sensorActive, allSectorsCovered]);
 
   // Walk-to-Next-Spot timer
   useEffect(() => {
@@ -645,10 +654,12 @@ export function SmartWalkCameraStudio({
   };
 
   const handleResetCurrentSpot = async () => {
+    if (!window.confirm('تصاویر ثبت‌شده همین نقطه پاک شوند و دوباره تصویربرداری کنید؟')) return;
     setScanning(false);
     await visionDb.deleteRawFramesForNode(projectId, space.id, node.id);
     existingHashesRef.current = [];
     prevFeaturesRef.current = null;
+    framesRef.current=[];
     setFrames([]);
     setLiveHintFa('تصاویر این نقطه پاک شد؛ از جلو دوباره شروع کنید.');
   };
@@ -751,7 +762,9 @@ export function SmartWalkCameraStudio({
                   : 'bg-[#141416]/85 text-white'
               }`}
             >
-              {liveHintFa}
+              <div>{liveHintFa}</div>
+              {phase==='sector_scan' && <div className="mt-2 text-[#ECB122] text-sm font-black">{nextDirectionHint}</div>}
+              {phase==='sector_scan' && !sensorActive && <div className="mt-1 text-[11px] text-white">برای ثبت دستی ابتدا جهت درست را انتخاب کنید؛ حسگر جهت در دسترس نیست.</div>}
             </div>
           </div>
         )}
@@ -833,7 +846,7 @@ export function SmartWalkCameraStudio({
                     type="button"
                     data-testid="smart-walk-start-btn"
                     onClick={() => setScanning((s) => !s)}
-                    disabled={cameraState !== 'ready'}
+                    disabled={cameraState !== 'ready' || !sensorActive}
                     className={`flex-1 min-h-[52px] rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50 ${
                       scanning ? 'bg-[#2A2A32] text-white' : 'bg-[#ECB122] text-[#141416]'
                     }`}
@@ -854,35 +867,19 @@ export function SmartWalkCameraStudio({
                     </button>
                   )}
 
-                  {frames.length >= 6 && (
-                    <button
-                      type="button"
-                      onClick={finishStitchOnly}
-                      className="min-h-[52px] px-4 rounded-2xl bg-[#24242B] text-[#ECB122] text-xs font-bold whitespace-nowrap"
-                    >
-                      ساخت پانوراما
-                    </button>
-                  )}
+
                 </>
               ) : (
                 <>
                   <button
                     type="button"
-                    onClick={finishStitchOnly}
+                    onClick={nextDestinationLabel ? startWalkClipRecording : finishStitchOnly}
                     className="flex-1 min-h-[52px] rounded-2xl bg-[#ECB122] text-[#141416] text-sm font-extrabold inline-flex items-center justify-center gap-2"
                   >
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>تأیید و ساخت پانوراما</span>
+                    <span>{nextDestinationLabel ? 'تأیید فضا و رفتن به '+nextDestinationLabel : 'تأیید آخرین فضا و تکمیل تور'}</span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={startWalkClipRecording}
-                    className="min-h-[52px] px-3.5 rounded-2xl bg-[#1F3A2B] text-[#4ADE80] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Footprints className="w-4 h-4" />
-                    <span>حرکت به بعد</span>
-                  </button>
+                  {nextDestinationLabel && <button type="button" onClick={finishStitchOnly} className="min-h-[52px] px-3 rounded-xl bg-[#24242B] text-white text-xs font-bold">توقف و ذخیره</button>}
                 </>
               )}
             </div>
