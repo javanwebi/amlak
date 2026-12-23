@@ -44,6 +44,9 @@ export const SphericalCanvas=forwardRef<SphericalCanvasHandle,Props>(function Sp
      }
    }
    ctx.putImageData(output,0,0);
+   canvas.dataset.yaw=pose.current.yaw.toFixed(1);
+   canvas.dataset.pitch=pose.current.pitch.toFixed(1);
+   canvas.dataset.hfov=pose.current.hfov.toFixed(1);
  };
  const schedule=()=>{if(!frame.current)frame.current=requestAnimationFrame(draw);};
  const move=(dx:number,dy:number)=>{
