@@ -104,6 +104,7 @@ export function ContinuousWalkthroughStudio({
   const [restoringDraft, setRestoringDraft] = useState(true);
   const [draftRestored, setDraftRestored] = useState(false);
   const keyframeIndexRef = useRef(0);
+  const previewUrlsRef = useRef<string[]>([]);
   const [recordedVideoBlob, setRecordedVideoBlob] = useState<Blob | null>(null);
   const [importingVideo, setImportingVideo] = useState(false);
   const [importProgressPct, setImportProgressPct] = useState(0);
@@ -194,6 +195,7 @@ export function ContinuousWalkthroughStudio({
             previewUrl: URL.createObjectURL(asset.blob),
           });
         }
+        restored.forEach((frame) => { if (frame.previewUrl) previewUrlsRef.current.push(frame.previewUrl); });
         if (cancelled || restored.length === 0) {
           restored.forEach((frame) => frame.previewUrl && URL.revokeObjectURL(frame.previewUrl));
           return;
@@ -225,7 +227,8 @@ export function ContinuousWalkthroughStudio({
       recorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioCtxRef.current?.close().catch(() => {});
-      keyframes.forEach((frame) => { if (frame.previewUrl) URL.revokeObjectURL(frame.previewUrl); });
+      previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      previewUrlsRef.current = [];
     };
   }, []);
 
@@ -426,6 +429,7 @@ export function ContinuousWalkthroughStudio({
         createdAt: new Date().toISOString(),
       });
       rec.previewUrl = URL.createObjectURL(blob);
+      previewUrlsRef.current.push(rec.previewUrl);
       keyframeIndexRef.current = nextIdx + 1;
       prevKeyframeCtxRef.current = {
         timestampMs,
@@ -465,7 +469,11 @@ export function ContinuousWalkthroughStudio({
         if (sCtx) {
           sCtx.drawImage(videoRef.current, 0, 0, snapCanvas.width, snapCanvas.height);
           frameCounter += 1;
-          await processCandidateCanvas(snapCanvas, performance.now(), frameCounter);
+          try {
+            await processCandidateCanvas(snapCanvas, performance.now(), frameCounter);
+          } catch (error) {
+            setLiveHintFa(error instanceof Error ? error.message : 'ذخیره فریم در حافظه دستگاه ناموفق بود.');
+          }
         }
       } finally {
         busy = false;
@@ -564,6 +572,19 @@ export function ContinuousWalkthroughStudio({
       prevKeyframeCtxRef.current = null;
       keyframeIndexRef.current = 0;
       setDraftRestored(false);
+      const oldManifest = await visionDb.getBlobAsset(`walkthrough:${propertyId}:manifest`);
+      if (oldManifest) {
+        try {
+          const oldData = JSON.parse(await oldManifest.blob.text()) as { frames?: Array<{ id: string }> };
+          for (const oldFrame of oldData.frames || []) {
+            await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:frame:${oldFrame.id}`);
+          }
+        } catch {
+          // A malformed old manifest must not prevent importing a new recording.
+        }
+      }
+      await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:manifest`);
+      await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:video`);
       setKeyframes([]);
       setRecordedVideoBlob(file);
 
