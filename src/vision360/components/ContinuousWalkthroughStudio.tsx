@@ -33,7 +33,7 @@ import {
   evaluateWalkthroughFrame,
   summarizeWalkthroughQuality,
 } from '../cv/keyframeExtractor';
-import type { BlobAssetRecord, VisionSpace } from '../types';
+import type { VisionSpace } from '../types';
 import { visionDb } from '../storage/indexedDbStore';
 
 export interface ContinuousWalkthroughStudioProps {
@@ -225,6 +225,7 @@ export function ContinuousWalkthroughStudio({
       recorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioCtxRef.current?.close().catch(() => {});
+      keyframes.forEach((frame) => { if (frame.previewUrl) URL.revokeObjectURL(frame.previewUrl); });
     };
   }, []);
 
@@ -746,6 +747,14 @@ export function ContinuousWalkthroughStudio({
         </div>
       </header>
 
+      {(restoringDraft || draftRestored) && (
+        <div className="shrink-0 px-4 py-2 bg-[#24242B] border-b border-white/10 text-[11px] text-[#D4D4CE]">
+          {restoringDraft
+            ? 'در حال بررسی اسکن ذخیره‌شده روی همین دستگاه...'
+            : 'اسکن قبلی از حافظه همین دستگاه بازیابی شد؛ فریم‌ها و بسته خروجی در دسترس هستند.'}
+        </div>
+      )}
+
       <input
         ref={importVideoInputRef}
         type="file"
@@ -843,7 +852,7 @@ export function ContinuousWalkthroughStudio({
               <button
                 type="button"
                 onClick={toggleRecording}
-                disabled={!cameraReady}
+                disabled={!cameraReady || restoringDraft}
                 className={`flex-1 min-h-[50px] px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-45 ${
                   recording
                     ? 'bg-[#9E2A2B] text-white'
@@ -851,7 +860,7 @@ export function ContinuousWalkthroughStudio({
                 }`}
               >
                 {recording ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-                <span>{recording ? 'توقف موقت اسکن' : 'شروع حرکت و اسکن'}</span>
+                <span>{restoringDraft ? 'در حال بازیابی...' : recording ? 'توقف موقت اسکن' : 'شروع حرکت و اسکن'}</span>
               </button>
 
               {nextSpace && (
