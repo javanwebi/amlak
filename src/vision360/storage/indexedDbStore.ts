@@ -320,6 +320,17 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
     }
   }
 
+  async deleteBlobAsset(key: string): Promise<void> {
+    const db = await openVisionDb();
+    try {
+      const tx = db.transaction(STORE_BLOBS, 'readwrite');
+      tx.objectStore(STORE_BLOBS).delete(key);
+      await waitTx(tx);
+    } finally {
+      db.close();
+    }
+  }
+
   async getProjectStorageUsageBytes(projectId: string): Promise<number> {
     const db = await openVisionDb();
     try {

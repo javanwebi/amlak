@@ -34,6 +34,7 @@ import {
   summarizeWalkthroughQuality,
 } from '../cv/keyframeExtractor';
 import type { VisionSpace } from '../types';
+import { visionDb } from '../storage/indexedDbStore';
 
 export interface ContinuousWalkthroughStudioProps {
   propertyId: string;
@@ -100,6 +101,10 @@ export function ContinuousWalkthroughStudio({
   const [activeSpaceIdx, setActiveSpaceIdx] = useState(0);
 
   const [keyframes, setKeyframes] = useState<ExtractedKeyframeRecord[]>([]);
+  const [restoringDraft, setRestoringDraft] = useState(true);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const keyframeIndexRef = useRef(0);
+  const previewUrlsRef = useRef<string[]>([]);
   const [recordedVideoBlob, setRecordedVideoBlob] = useState<Blob | null>(null);
   const [importingVideo, setImportingVideo] = useState(false);
   const [importProgressPct, setImportProgressPct] = useState(0);
@@ -167,6 +172,52 @@ export function ContinuousWalkthroughStudio({
     [soundEnabled]
   );
 
+  // Restore locally saved walkthrough frames after refresh/reopen.
+  useEffect(() => {
+    let cancelled = false;
+    const restoreDraft = async () => {
+      try {
+        const manifestKey = `walkthrough:${propertyId}:manifest`;
+        const savedManifest = await visionDb.getBlobAsset(manifestKey);
+        if (!savedManifest) return;
+        const parsed = JSON.parse(await savedManifest.blob.text()) as {
+          schemaVersion: number;
+          frames: Array<Omit<ExtractedKeyframeRecord, 'blob' | 'previewUrl'>>;
+        };
+        if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.frames)) return;
+        const restored: ExtractedKeyframeRecord[] = [];
+        for (const metadata of parsed.frames) {
+          const asset = await visionDb.getBlobAsset(`walkthrough:${propertyId}:frame:${metadata.id}`);
+          if (!asset) continue;
+          restored.push({
+            ...metadata,
+            blob: asset.blob,
+            previewUrl: URL.createObjectURL(asset.blob),
+          });
+        }
+        restored.forEach((frame) => { if (frame.previewUrl) previewUrlsRef.current.push(frame.previewUrl); });
+        if (cancelled || restored.length === 0) {
+          restored.forEach((frame) => frame.previewUrl && URL.revokeObjectURL(frame.previewUrl));
+          return;
+        }
+        restored.sort((a, b) => a.index - b.index);
+        setKeyframes(restored);
+        keyframeIndexRef.current = restored.length;
+        setViewStage('review');
+        setDraftRestored(true);
+        const savedVideo = await visionDb.getBlobAsset(`walkthrough:${propertyId}:video`);
+        if (!cancelled && savedVideo) setRecordedVideoBlob(savedVideo.blob);
+        setLiveHintFa(`اسکن ذخیره‌شده بازیابی شد؛ ${restored.length} فریم آماده بررسی است.`);
+      } catch {
+        if (!cancelled) setLiveHintFa('بازیابی اسکن قبلی ممکن نشد؛ می‌توانید اسکن تازه‌ای شروع کنید.');
+      } finally {
+        if (!cancelled) setRestoringDraft(false);
+      }
+    };
+    void restoreDraft();
+    return () => { cancelled = true; };
+  }, [propertyId]);
+
   // Stop camera & object URLs on unmount
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -176,6 +227,8 @@ export function ContinuousWalkthroughStudio({
       recorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioCtxRef.current?.close().catch(() => {});
+      previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      previewUrlsRef.current = [];
     };
   }, []);
 
@@ -312,52 +365,88 @@ export function ContinuousWalkthroughStudio({
       if (!res.accepted || !res.features) return;
 
       const blob = await canvasToJpegBlob(canvas, 0.88);
-      const previewUrl = URL.createObjectURL(blob);
-
-      setKeyframes((prev) => {
-        const nextIdx = prev.length;
-        const fileName = `kf_${String(nextIdx + 1).padStart(4, '0')}.jpg`;
-        const rec: ExtractedKeyframeRecord = {
-          id: `kf_${Date.now()}_${nextIdx}`,
-          index: nextIdx,
-          fileName,
-          timestampMs,
-          spaceId: activeSpace.id,
-          spaceName: activeSpace.name,
-          spacePreset: activeSpace.preset,
-          yawDeg: smoothPoseRef.current.yaw,
-          pitchDeg: smoothPoseRef.current.pitch,
-          rollDeg: smoothPoseRef.current.roll,
-          estimatedPositionMeters: res.estimatedPositionMeters,
-          sharpnessScore: res.sharpnessScore,
-          lumaMean: res.lumaMean,
-          keypointCount: res.keypointCount,
-          overlapWithPrevPct: res.overlapWithPrevPct,
-          parallaxNorm: res.parallaxNorm,
-          matchedPairsWithPrev: res.matchedPairsWithPrev,
-          dHash: res.dHash,
-          width: canvas.width,
-          height: canvas.height,
-          blob,
-          previewUrl,
-        };
-        prevKeyframeCtxRef.current = {
-          timestampMs,
-          yawDeg: rec.yawDeg,
-          pitchDeg: rec.pitchDeg,
-          estimatedPositionMeters: rec.estimatedPositionMeters,
-          spaceId: rec.spaceId,
-          dHash: rec.dHash,
-          features: res.features!,
-        };
-        return [...prev, rec];
+      const nextIdx = keyframeIndexRef.current;
+      const fileName = `kf_${String(nextIdx + 1).padStart(4, '0')}.jpg`;
+      const rec: ExtractedKeyframeRecord = {
+        id: `kf_${Date.now()}_${nextIdx}`,
+        index: nextIdx,
+        fileName,
+        timestampMs,
+        spaceId: activeSpace.id,
+        spaceName: activeSpace.name,
+        spacePreset: activeSpace.preset,
+        yawDeg: smoothPoseRef.current.yaw,
+        pitchDeg: smoothPoseRef.current.pitch,
+        rollDeg: smoothPoseRef.current.roll,
+        estimatedPositionMeters: res.estimatedPositionMeters,
+        sharpnessScore: res.sharpnessScore,
+        lumaMean: res.lumaMean,
+        keypointCount: res.keypointCount,
+        overlapWithPrevPct: res.overlapWithPrevPct,
+        parallaxNorm: res.parallaxNorm,
+        matchedPairsWithPrev: res.matchedPairsWithPrev,
+        dHash: res.dHash,
+        width: canvas.width,
+        height: canvas.height,
+        blob,
+      };
+      const frameKey = `walkthrough:${propertyId}:frame:${rec.id}`;
+      const metadata = { ...rec };
+      delete (metadata as Partial<ExtractedKeyframeRecord>).blob;
+      const previousManifest = await visionDb.getBlobAsset(`walkthrough:${propertyId}:manifest`);
+      let savedFrames: Array<Omit<ExtractedKeyframeRecord, 'blob' | 'previewUrl'>> = [];
+      if (previousManifest) {
+        try {
+          const parsed = JSON.parse(await previousManifest.blob.text()) as { frames?: typeof savedFrames };
+          if (Array.isArray(parsed.frames)) savedFrames = parsed.frames;
+        } catch {
+          savedFrames = [];
+        }
+      }
+      savedFrames = [...savedFrames.filter((frame) => frame.id !== rec.id), metadata];
+      await visionDb.saveBlobAsset({
+        key: frameKey,
+        projectId: propertyId,
+        spaceId: activeSpace.id,
+        kind: 'walkthrough_keyframe',
+        mimeType: 'image/jpeg',
+        sizeBytes: blob.size,
+        blob,
+        createdAt: new Date().toISOString(),
       });
+      const manifestBlob = new Blob(
+        [JSON.stringify({ schemaVersion: 1, propertyId, projectTitle, frames: savedFrames })],
+        { type: 'application/json' }
+      );
+      await visionDb.saveBlobAsset({
+        key: `walkthrough:${propertyId}:manifest`,
+        projectId: propertyId,
+        spaceId: activeSpace.id,
+        kind: 'walkthrough_manifest',
+        mimeType: 'application/json',
+        sizeBytes: manifestBlob.size,
+        blob: manifestBlob,
+        createdAt: new Date().toISOString(),
+      });
+      rec.previewUrl = URL.createObjectURL(blob);
+      previewUrlsRef.current.push(rec.previewUrl);
+      keyframeIndexRef.current = nextIdx + 1;
+      prevKeyframeCtxRef.current = {
+        timestampMs,
+        yawDeg: rec.yawDeg,
+        pitchDeg: rec.pitchDeg,
+        estimatedPositionMeters: rec.estimatedPositionMeters,
+        spaceId: rec.spaceId,
+        dHash: rec.dHash,
+        features: res.features!,
+      };
+      setKeyframes((prev) => [...prev, rec]);
 
       setLastAcceptFlash(true);
       window.setTimeout(() => setLastAcceptFlash(false), 180);
       playTick(res.reasonCode === 'accepted_space_transition' ? 'space' : 'accept');
     },
-    [activeSpace, playTick]
+    [activeSpace, playTick, propertyId, projectTitle]
   );
 
   // Continuous 3-FPS smart keyframe extraction loop while recording
@@ -380,7 +469,11 @@ export function ContinuousWalkthroughStudio({
         if (sCtx) {
           sCtx.drawImage(videoRef.current, 0, 0, snapCanvas.width, snapCanvas.height);
           frameCounter += 1;
-          await processCandidateCanvas(snapCanvas, performance.now(), frameCounter);
+          try {
+            await processCandidateCanvas(snapCanvas, performance.now(), frameCounter);
+          } catch (error) {
+            setLiveHintFa(error instanceof Error ? error.message : 'ذخیره فریم در حافظه دستگاه ناموفق بود.');
+          }
         }
       } finally {
         busy = false;
@@ -401,7 +494,18 @@ export function ContinuousWalkthroughStudio({
           };
           rec.onstop = () => {
             if (recordedChunksRef.current.length > 0) {
-              setRecordedVideoBlob(new Blob(recordedChunksRef.current, { type: rec.mimeType || 'video/webm' }));
+              const videoBlob = new Blob(recordedChunksRef.current, { type: rec.mimeType || 'video/webm' });
+              setRecordedVideoBlob(videoBlob);
+              void visionDb.saveBlobAsset({
+                key: `walkthrough:${propertyId}:video`,
+                projectId: propertyId,
+                spaceId: activeSpace.id,
+                kind: 'walkthrough_video',
+                mimeType: videoBlob.type || 'video/webm',
+                sizeBytes: videoBlob.size,
+                blob: videoBlob,
+                createdAt: new Date().toISOString(),
+              }).catch(() => setLiveHintFa('فریم‌ها ذخیره شدند، اما ذخیره فیلم خام به‌دلیل محدودیت حافظه انجام نشد.'));
             }
           };
           rec.start(1000);
@@ -466,6 +570,21 @@ export function ContinuousWalkthroughStudio({
       const ctx = canvas.getContext('2d');
 
       prevKeyframeCtxRef.current = null;
+      keyframeIndexRef.current = 0;
+      setDraftRestored(false);
+      const oldManifest = await visionDb.getBlobAsset(`walkthrough:${propertyId}:manifest`);
+      if (oldManifest) {
+        try {
+          const oldData = JSON.parse(await oldManifest.blob.text()) as { frames?: Array<{ id: string }> };
+          for (const oldFrame of oldData.frames || []) {
+            await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:frame:${oldFrame.id}`);
+          }
+        } catch {
+          // A malformed old manifest must not prevent importing a new recording.
+        }
+      }
+      await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:manifest`);
+      await visionDb.deleteBlobAsset(`walkthrough:${propertyId}:video`);
       setKeyframes([]);
       setRecordedVideoBlob(file);
 
@@ -649,6 +768,14 @@ export function ContinuousWalkthroughStudio({
         </div>
       </header>
 
+      {(restoringDraft || draftRestored) && (
+        <div className="shrink-0 px-4 py-2 bg-[#24242B] border-b border-white/10 text-[11px] text-[#D4D4CE]">
+          {restoringDraft
+            ? 'در حال بررسی اسکن ذخیره‌شده روی همین دستگاه...'
+            : 'اسکن قبلی از حافظه همین دستگاه بازیابی شد؛ فریم‌ها و بسته خروجی در دسترس هستند.'}
+        </div>
+      )}
+
       <input
         ref={importVideoInputRef}
         type="file"
@@ -746,7 +873,7 @@ export function ContinuousWalkthroughStudio({
               <button
                 type="button"
                 onClick={toggleRecording}
-                disabled={!cameraReady}
+                disabled={!cameraReady || restoringDraft}
                 className={`flex-1 min-h-[50px] px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-45 ${
                   recording
                     ? 'bg-[#9E2A2B] text-white'
@@ -754,7 +881,7 @@ export function ContinuousWalkthroughStudio({
                 }`}
               >
                 {recording ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-                <span>{recording ? 'توقف موقت اسکن' : 'شروع حرکت و اسکن'}</span>
+                <span>{restoringDraft ? 'در حال بازیابی...' : recording ? 'توقف موقت اسکن' : 'شروع حرکت و اسکن'}</span>
               </button>
 
               {nextSpace && (

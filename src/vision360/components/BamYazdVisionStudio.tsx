@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   Eye,
+  Film,
   Footprints,
   Lock,
   Plus,
@@ -67,6 +68,11 @@ import {
   type SmartWalkCaptureFinishMode,
   SmartWalkCameraStudio,
 } from './SmartWalkCameraStudio';
+const ContinuousWalkthroughStudio = lazy(() =>
+  import('./ContinuousWalkthroughStudio').then((module) => ({
+    default: module.ContinuousWalkthroughStudio,
+  }))
+);
 import { RoomPresetIcon, VisionTourViewer } from './VisionTourViewer';
 
 export interface VisionStudioSummary {
@@ -153,6 +159,8 @@ export function BamYazdVisionStudio({
     focusDirections?: CaptureDirection[];
     nextDestinationLabel?: string;
   } | null>(null);
+
+  const [continuousWalkOpen, setContinuousWalkOpen] = useState(false);
 
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerEditable, setViewerEditable] = useState(false);
@@ -1131,6 +1139,31 @@ export function BamYazdVisionStudio({
             </div>
           )}
 
+          {/* Single-take walkthrough capture: the simplest path for property owners */}
+          <div className="rounded-2xl border border-[#ECB122]/35 bg-gradient-to-l from-[#2B2518] to-[#1C1C21] p-3.5 sm:p-4 space-y-2.5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#ECB122]/15 border border-[#ECB122]/25 flex items-center justify-center shrink-0">
+                <Film className="w-5 h-5 text-[#ECB122]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-black text-white">اسکن یک‌مرحله‌ای با فیلم</h3>
+                <p className="text-xs leading-6 text-[#C4C4CE]">
+                  ضبط را شروع کنید و آرام در خانه حرکت کنید. فریم‌های واضح به‌صورت خودکار استخراج می‌شوند؛ فقط هنگام عبور از درگاه، فضای بعدی را تأیید کنید.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!project || project.spaces.filter((sp) => sp.existsInProperty).length === 0 || Boolean(stitchingNodeId)}
+              data-testid="continuous-video-capture-cta"
+              onClick={() => setContinuousWalkOpen(true)}
+              className="w-full min-h-[50px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] disabled:opacity-50 text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Film className="w-5 h-5" />
+              شروع فیلم‌برداری هوشمند
+            </button>
+          </div>
+
           {/* ONE Dominant Primary Action CTA */}
           <div className="flex flex-col sm:flex-row gap-2.5">
             {nextActionTarget ? (
@@ -1506,6 +1539,39 @@ export function BamYazdVisionStudio({
             )}
           </div>
         </div>
+      )}
+
+      {/* Fullscreen continuous video capture and automatic keyframe extraction */}
+      {continuousWalkOpen && project && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[9990] bg-[#141416] text-white flex items-center justify-center">
+              <div className="rounded-2xl border border-[#ECB122]/30 bg-[#1C1C21] px-6 py-5 text-sm font-bold">
+                در حال آماده‌سازی دوربین و اسکن هوشمند...
+              </div>
+            </div>
+          }
+        >
+          <ContinuousWalkthroughStudio
+            propertyId={project.propertyDraftKey || propertyDraftKey}
+            projectTitle={project.title || propertyTitle || 'تور مجازی ملک'}
+            spaces={project.spaces.filter((sp) => sp.existsInProperty)}
+            onClose={() => setContinuousWalkOpen(false)}
+            onJobQueued={(jobId) => {
+              void jobId;
+              setNotice({
+                type: 'success',
+                text: 'اسکن دریافت شد و برای پردازش سه‌بعدی در صف قرار گرفت.',
+              });
+            }}
+            onSwitchToPanoramaFallback={() => {
+              setContinuousWalkOpen(false);
+              const firstSpace = project.spaces.find((sp) => sp.existsInProperty);
+              const firstNode = firstSpace?.nodes[0];
+              if (firstSpace && firstNode) handleOpenCamera(firstSpace, firstNode);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
