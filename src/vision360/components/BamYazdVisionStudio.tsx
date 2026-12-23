@@ -1103,7 +1103,9 @@ export function BamYazdVisionStudio({
                     const prepared = await persistProject({
                       ...project,
                       spaces: project.spaces.map((sp) =>
-                        requiredStartIds.has(sp.id) || sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
+                        requiredStartIds.has(sp.id) ||
+                        !new Set(['kitchen', 'bedroom_1', 'bathroom_1']).has(sp.id) ||
+                        sp.nodes.some((nd) => Boolean(nd.panoramaBlobKey))
                           ? sp
                           : { ...sp, existsInProperty: false, confirmed: false }
                       ),
