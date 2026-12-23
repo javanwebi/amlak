@@ -733,13 +733,13 @@ export function BamYazdVisionStudio({
     }
     setFinalizing(true);
     try{
-      let complete=await persistProject({...project,hotspots:confirmVerifiedSpaceLinks(project),ownerPublishApproved:true});
+      let complete=await persistProject({...project,hotspots:confirmVerifiedSpaceLinks(project),ownerPublishApproved:!isAuthenticated});
       if(isAuthenticated){
         const res=await syncVisionProjectToCloud({project:complete,targetPropertyId:complete.propertyDraftKey,publishIfValid:true,onProgress:text=>setNotice({type:'info',text})});
         if(!res.publishedOnServer){await persistProject({...complete,ownerPublishApproved:false});throw Error('تور در سرور ذخیره شد اما هنوز شرایط انتشار کامل را ندارد.');}
         const meta={tourId:res.tour.propertyId,syncedAt:new Date().toISOString(),published:true};
         cloudMetaRef.current=meta;setCloudMeta(meta);
-        complete=await persistProject({...complete,cloudSyncedTourId:meta.tourId,cloudLastSyncedAt:meta.syncedAt});
+        complete=await persistProject({...complete,ownerPublishApproved:true,cloudSyncedTourId:meta.tourId,cloudLastSyncedAt:meta.syncedAt});
         emitSummary(complete,true,meta);
       }
       setNotice({type:'success',text:'تور کامل آماده است؛ برای مشاهده خانه روی نمایش تور بزنید.'});
@@ -1398,19 +1398,7 @@ export function BamYazdVisionStudio({
                     <span>{exportingZip ? 'در حال ساخت ZIP...' : 'خروجی پشتیبان ZIP'}</span>
                   </button>
 
-                  <label className="min-h-[38px] px-3 rounded-lg bg-[#2A2A33] hover:bg-[#383844] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5 text-[#ECB122]" />
-                    <span>ورود فایل ZIP</span>
-                    <input
-                      type="file"
-                      accept=".zip"
-                      className="hidden"
-                      onChange={(e) => {
-                        void handleImportZip(e.target.files?.[0] || null);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
+
 
                   <label className="inline-flex items-center gap-1.5 text-[#B8B8C2] mr-auto cursor-pointer">
                     <input
