@@ -142,7 +142,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       const current=manifestRef.current;if(!current)throw new Error('اسکن فعال نیست.');
       const next=update(current);
       await visionDb.saveBlobAssets([...(asset?[asset]:[]),record(projectId,manifestKey(next.id),textBlob(next))]);
-      publish(next);
+      if(asset){const check=await visionDb.getBlobAsset(asset.key);if(!check||check.blob.size!==asset.blob.size)throw new Error('عکس در حافظه دستگاه تأیید نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.');}
+       publish(next);
+       onLocalDraftSaved?.({rooms:next.rooms?.length||1,frames:next.frames.length});
     });
     writeQueue.current=task.catch(err=>{storageFailed.current=true;running.current=false;if(mounted.current){setError(err instanceof Error?err.message:'حافظه دستگاه در دسترس نیست.');if(recorder.current?.state==='recording')recorder.current.stop();}});
     return task;
@@ -531,7 +533,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const goRoom=(id:string)=>{const i=frames.findIndex(f=>(f.roomId||ROOT_ROOM.id)===id&&!f.transition);if(i>=0)go(i);setSelectedRoom(id);};
   const enterDoor=(d:Door)=>{if(d.arrivalTime===undefined)return;const v=playback.current;if(v&&videoUrl){transitionEndRef.current=d.arrivalTime;seek(d.time);void v.play().catch(()=>goRoom(d.targetId));setSelectedRoom(d.targetId);const i=frames.findIndex(f=>f.roomId===d.targetId&&!f.transition);if(i>=0)setSelected(i);}else goRoom(d.targetId);};
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
-  return createPortal(<div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] text-white bg-[#101115] overflow-hidden">
+  return createPortal(<div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] text-white bg-[#101115] flex flex-col overflow-hidden">
     <header className={stage==='capture'?"absolute z-20 inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(12px,env(safe-area-inset-top))] gap-3 bg-gradient-to-b from-black/80 to-transparent":"shrink-0 flex items-center justify-between p-4 border-b border-white/10 gap-4"}>
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
