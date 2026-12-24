@@ -11,7 +11,7 @@ import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } fro
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
 import { guideState, targetAligned, guideInstruction, wrap180, type ScanPhase } from '../cv/guidedPhotoPlan';
-import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
+import { findOpeningCandidate, selectSpatialFrameKeys, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 import { createGaussianPreviewPly } from '../cv/gaussianPreviewPly';
 
 type Chunk = { key:string; mime:string };
@@ -461,8 +461,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       const picks:RoomFrame[]=[];
       for(const position of selectedPositions){
         const group=manifest.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===eligibleRoom.id&&(frame.positionId||positions[0]?.id)===position.id&&frame.rotation);
-        const sample=group.length<=4?group:Array.from({length:4},(_,i)=>group[Math.round(i*(group.length-1)/3)]);
-        picks.push(...sample);
+        const selectedKeys=new Set(selectSpatialFrameKeys(group,4));
+        picks.push(...group.filter(frame=>selectedKeys.has(frame.key)));
       }
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
       for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta:{...meta,roomId:eligibleRoom.id,positionId:meta.positionId||positions[0]?.id},blob:asset.blob});}
