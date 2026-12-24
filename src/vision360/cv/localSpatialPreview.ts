@@ -1,7 +1,7 @@
 import { analyzeFrameQuality, matchFeatureSets, type FeatureSet } from './featureVision';
 import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
-export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; doorway?: { x: number; y: number; width: number; height: number; score: number } };
+export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; positionId?: string; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
