@@ -287,7 +287,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const time=Math.round(performance.now()-elapsedStart.current);
     try{
       await enqueue(old=>({...old,activeRoomId:door.targetId,rooms:(old.rooms||[]).map(r=>r.id===door.targetId&&r.enteredAt===door.time?{...r,enteredAt:time}:r),doors:(old.doors||[]).map(d=>d.id===door.id?{...d,arrivalTime:time}:d)}));
-      activeRoomRef.current=door.targetId;const nextRoom=manifestRef.current?.rooms?.find(r=>r.id===door.targetId);activePositionRef.current=nextRoom?.activePositionId||nextRoom?.positions?.[0]?.id||door.targetId+'-position-1';setPendingEntry(null);lastPose.current=null;
+      activeRoomRef.current=door.targetId;const nextRoom=manifestRef.current?.rooms?.find(r=>r.id===door.targetId);activePositionRef.current=nextRoom?.activePositionId||nextRoom?.positions?.[0]?.id||door.targetId+'-position-1';setPendingEntry(null);
       stableAt.current=0;setStatus('فضای جدید؛ در یک نقطه ثابت بایستید و راهنمای دوربین را دنبال کنید.');
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}
   };
@@ -304,7 +304,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     try{
       await enqueue(m=>({...m,activePositionId:id,rooms:(m.rooms||[]).map(r=>r.id===roomId?{...r,activePositionId:id,positions:[...(r.positions||[]),{id,name:'نقطه '+(positions.length+1),orderIndex:positions.length,headingYaw}]}:r)}));
       activePositionRef.current=id;guideOrigins.current[positionKey(roomId,id)]=headingYaw;
-      lastPose.current=null;stableAt.current=0;
+      stableAt.current=0;
       setStatus('۱ تا ۲ متر در همین فضا جابه‌جا شوید و بخشی از محیط قبلی را در تصویر نگه دارید؛ سپس نشانگر را دنبال کنید.');
     }catch(err){setError(err instanceof Error?err.message:'ثبت موقعیت جدید ناموفق بود.');}
   };
