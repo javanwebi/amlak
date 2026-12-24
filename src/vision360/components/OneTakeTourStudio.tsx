@@ -569,7 +569,15 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
             </div>
             <div className="text-center text-[11px] font-bold text-white bg-black/55 rounded-full px-3 py-1 mt-2">نقطه زرد را به مرکز حلقه نزدیک کنید</div>
           </div>
-          <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/65 backdrop-blur-md p-3 text-center>
+          <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/65 backdrop-blur-md p-3 text-center">
+            <div className="flex items-center justify-center gap-3">
+              <span className="text-4xl font-black text-[#ECB122]">{!aim?"◎":hit?"✓":Math.abs((guide.next?.pitch??0)-aim.pitch)>(guide.next?.pitchTolerance??0)?((guide.next?.pitch??0)>aim.pitch?"↑":"↓"):(wrap180((guide.next?.yaw??aim.yaw)-aim.yaw)>0?"→":"←")}</span>
+              <div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div></div>
+            </div>
+            <div className="h-1.5 rounded-full bg-white/20 mt-2 overflow-hidden"><div className="h-full bg-[#ECB122]" style={{width:(guide.total?guide.count/guide.total*100:0)+"%"}}/></div>
+            <p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ دکمه ثبت عکس را بزنید.":!aim?"حسگر جهت گوشی را فعال کنید.":"نقطه زرد را با چرخاندن گوشی به مرکز حلقه برسانید."}</p>
+            {error&&<p className="text-xs text-red-200 mt-1">{error}</p>}
+          </div>
         {doorDraft&&<div className="absolute inset-0 z-30 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
           <div className="flex items-center justify-between"><h3 className="font-black text-lg">این درب به کجا می‌رود؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
           <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#ECB122] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
