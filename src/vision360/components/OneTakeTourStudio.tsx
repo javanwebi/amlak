@@ -304,7 +304,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     try{
       await enqueue(m=>({...m,activePositionId:id,rooms:(m.rooms||[]).map(r=>r.id===roomId?{...r,activePositionId:id,positions:[...(r.positions||[]),{id,name:'نقطه '+(positions.length+1),orderIndex:positions.length,headingYaw}]}:r)}));
       activePositionRef.current=id;guideOrigins.current[positionKey(roomId,id)]=headingYaw;
-      lastHash.current='';lastPose.current=null;stableAt.current=0;
+      lastPose.current=null;stableAt.current=0;
       setStatus('۱ تا ۲ متر در همین فضا جابه‌جا شوید و بخشی از محیط قبلی را در تصویر نگه دارید؛ سپس نشانگر را دنبال کنید.');
     }catch(err){setError(err instanceof Error?err.message:'ثبت موقعیت جدید ناموفق بود.');}
   };
@@ -355,9 +355,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const v=video.current;if(!v||!running.current)return;
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
         const room=active.rooms?.find(item=>item.id===activeRoomRef.current)||ROOT_ROOM;
-        const positionId=activePositionRef.current;
-        const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===positionId&&!frame.transition);
-        const plan=guideState(positionFrames,guideOrigins.current[positionKey(room.id,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+        const guidePositionId=activePositionRef.current;
+        const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===guidePositionId&&!frame.transition);
+        const plan=guideState(positionFrames,guideOrigins.current[positionKey(room.id,guidePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
         const target=plan.next;
         if(!target){setStatus('این نقطه کامل است. برای ادامه، ۱ تا ۲ متر جابه‌جا شوید و نقطه بعدی را انتخاب کنید.');return;}
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
