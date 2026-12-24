@@ -8,6 +8,8 @@ import {
   type GuideTarget,
 } from './guidedPhotoPlan';
 import { mergeRelativeClouds, type LocalCloud } from './localSpatialPreview';
+import { createGaussianPreviewPly } from './gaussianPreviewPly';
+import { parseGaussianPlyBuffer } from '../spatial3d/splatParser';
 
 const fov={hfov:65,vfov:50};
 
@@ -90,4 +92,32 @@ test('cloud merge stops at the first segment without a translation',()=>{
   assert.ok(merged);
   assert.equal(merged.pairCount,1);
   assert.equal(merged.secondKey,'b');
+});
+
+test('Gaussian PLY preview round-trips through the bundled viewer parser',async()=>{
+  const points=Array.from({length:30},(_,i)=>({
+    x:(i%5)*0.12,y:Math.floor(i/5)*0.09,z:(i%3)*0.07,
+    color:'rgb(40,120,210)',
+  }));
+  const cloud:LocalCloud={points,firstKey:'a',secondKey:'b',inliers:30,pairCount:1,translation:[1,0,0],scale:'relative'};
+  const blob=createGaussianPreviewPly(cloud);
+  const text=await blob.text();
+  assert.match(text,/comment visualization proxy only/);
+  assert.match(text,/element vertex 30/);
+  const parsed=parseGaussianPlyBuffer(await blob.arrayBuffer(),true);
+  assert.equal(parsed.count,30);
+  assert.ok(Math.abs(parsed.positions[0]-points[0].x)<1e-5);
+  assert.ok(Math.abs(parsed.positions[1]-points[0].y)<1e-5);
+  assert.ok(Math.abs(parsed.positions[2]-points[0].z)<1e-5);
+  assert.ok(parsed.scales[0]>0);
+  assert.equal(parsed.colors[0],40);
+  assert.equal(parsed.colors[1],120);
+  assert.equal(parsed.colors[2],210);
+});
+
+test('Gaussian PLY export rejects empty clouds and caps oversized point sets',async()=>{
+  assert.throws(()=>createGaussianPreviewPly({points:[],firstKey:'a',secondKey:'b',inliers:0,scale:'relative'}));
+  const points=Array.from({length:100},(_,i)=>({x:i*.01,y:0,z:0,color:'rgb(1,2,3)'}));
+  const blob=createGaussianPreviewPly({points,firstKey:'a',secondKey:'b',inliers:100,scale:'relative'},24);
+  assert.match(await blob.text(),/element vertex 24/);
 });
