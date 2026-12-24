@@ -1,7 +1,7 @@
 import { analyzeFrameQuality, matchFeatureSets, type FeatureSet } from './featureVision';
 import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
-export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number };
+export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -69,4 +69,38 @@ export async function decodeFeatures(blob:Blob){
     cc.drawImage(canvas,0,0,features.width,features.height);
     return {features,rgba:cc.getImageData(0,0,features.width,features.height).data};
   }finally{bitmap.close();}
+}
+
+// Conservative rectangular-opening heuristic. It nominates candidates only,
+// not semantic room/door recognition. The user can inspect the actual frame.
+export function findOpeningCandidate(rgba:Uint8ClampedArray,w:number,h:number):SpatialFrame['doorway']{
+  if(w<80||h<80)return undefined;
+  const gray=new Float32Array(w*h);
+  for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i]*0.299+rgba[4*i+1]*0.587+rgba[4*i+2]*0.114;
+  let best:SpatialFrame['doorway'];
+  const sample=(x:number,y:number)=>gray[Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x))];
+  const step=Math.max(3,Math.floor(w/48)),end=Math.floor(h*0.9);
+  for(let top=Math.floor(h*.12);top<Math.floor(h*.46);top+=Math.max(5,Math.round(h*.09))){
+    const edge=new Float32Array(w);
+    for(let x=3;x<w-3;x++){
+      let total=0,n=0;for(let y=top+4;y<end;y+=3){total+=Math.abs(sample(x-2,y)-sample(x+2,y));n++;}
+      edge[x]=total/Math.max(1,n);
+    }
+    for(let left=Math.floor(w*.12);left<Math.floor(w*.62);left+=step){
+      if(edge[left]<20)continue;
+      for(let right=left+Math.floor(w*.17);right<Math.min(w*.9,left+w*.55);right+=step){
+        if(edge[right]<20)continue;
+        let head=0,dark=0,n=0;
+        for(let x=left+3;x<right-3;x+=3){head+=Math.abs(sample(x,top-3)-sample(x,top+3));n++;}
+        head/=Math.max(1,n);
+        if(head<15)continue;
+        n=0;for(let y=top+10;y<end;y+=4){dark+=(sample(left-3,y)+sample(right+3,y)-sample(left+5,y)-sample(right-5,y))/2;n++;}
+        dark/=Math.max(1,n);
+        if(dark<9)continue;
+        const score=(Math.min(edge[left],edge[right])*0.45+head*.3+dark*.25);
+        if(score>28&&(!best||score>best.score))best={x:left/w,y:top/h,width:(right-left)/w,height:(end-top)/h,score};
+      }
+    }
+  }
+  return best;
 }
