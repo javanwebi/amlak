@@ -425,75 +425,75 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const buildRoomViews=async()=>{
     if(busy||!manifestRef.current)return;
     const source=normalizeDraft(manifestRef.current);
-    if(source.captureMode==='guided-photo'){const incomplete=source.rooms!.filter(r=>guideState(source.frames.filter(f=>f.roomId===r.id),undefined).next);if(incomplete.length){setError('جهت‌های ناقص در '+incomplete.map(r=>r.name).join('، ')+'؛ این برداشت فقط پیش‌نویس است.');return;}}
-    setBusy(true);setError('');setStatus('در حال ساخت نمای فضاها...');
+    const incomplete=source.rooms!.filter(room=>(room.positions||[]).length<2||(room.positions||[]).some(position=>guideState(source.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===position.id),undefined).next));
+    if(incomplete.length){setError('برای بازسازی فضایی، هر فضا باید از حداقل دو موقعیت با پوشش کامل ثبت شود: '+incomplete.map(room=>room.name).join('، '));return;}
+    setBusy(true);setError('');setStatus('در حال ساخت نماهای چندموقعیتی...');
     try{
       const rooms=source.rooms!,buildId=freshId();
       let project=createDefaultVisionProject({id:'walkview-'+source.id+'-'+buildId,propertyDraftKey,propertyType,title,minimal:true});
-      // The public tour API requires the canonical entry scene ID. Keep the local capture manifest IDs untouched.
       const roomSceneIds=new Map(rooms.map((room,i)=>[room.id,i===0?'front_door':room.id]));
-      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:roomSceneIds.get(room.id)!,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
+      const spaces=rooms.map((room,i)=>{
+        const id=roomSceneIds.get(room.id)!;
+        const base=createSpaceWithDefaultNode({id,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true});
+        const positions=room.positions||[];
+        const nodes=positions.map((position,index)=>createDefaultCaptureNode({id:id+'_position_'+(index+1),projectId:project.id,spaceId:id,name:position.name,orderIndex:index}));
+        return {...base,nodes:nodes.length?nodes:base.nodes};
+      });
       project={...project,spaces,activeSpaceId:spaces[0].id,activeNodeId:spaces[0].nodes[0].id,hotspots:[]};
       let ready=0,complete=0;
-      for(const [index,room] of rooms.entries()){
-        const space=project.spaces[index],node=space.nodes[0];
-        const candidates=source.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===room.id&&!f.transition&&f.rotation&&f.yaw!==null&&f.pitch!==null);
-        const selected:RoomFrame[]=[];
-        for(const candidate of candidates){
-          const same=selected.some(f=>angularDistanceSphericalDeg(f.yaw!,f.pitch!,candidate.yaw!,candidate.pitch!)<10);
-          if(!same)selected.push(candidate);
-          if(selected.length>=120)break;
+      for(const [roomIndex,room] of rooms.entries()){
+        const spaceId=project.spaces[roomIndex].id;
+        const positions=room.positions||[];
+        for(const [positionIndex,position] of positions.entries()){
+          const space=project.spaces.find(item=>item.id===spaceId)!;
+          const node=space.nodes[positionIndex];
+          const candidates=source.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||positions[0]?.id)===position.id&&!frame.transition&&frame.rotation&&frame.yaw!==null&&frame.pitch!==null);
+          const selected:RoomFrame[]=[];
+          for(const candidate of candidates){
+            const same=selected.some(frame=>angularDistanceSphericalDeg(frame.yaw!,frame.pitch!,candidate.yaw!,candidate.pitch!)<10);
+            if(!same)selected.push(candidate);
+            if(selected.length>=120)break;
+          }
+          if(selected.length<3)continue;
+          const inputs:Array<{record:VisionFrameRecord;blob:Blob}>=[];
+          for(const frame of selected){
+            const asset=await visionDb.getBlobAsset(frame.key);if(!asset)continue;
+            const direction=findNearestDirectionForPose(frame.yaw!,frame.pitch!);
+            const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':frame.pitch!>22?'upper':frame.pitch!< -22?'lower':'horizon';
+            const metrics=frame.metrics||{sharpnessScore:frame.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
+            inputs.push({record:{id:frame.key,projectId:project.id,spaceId,nodeId:node.id,direction,slotId:frame.key,ring,sensorYawDeg:frame.yaw!,sensorPitchDeg:frame.pitch!,sensorRollDeg:frame.roll||0,hfovDeg:frame.hfov,vfovDeg:frame.vfov,width:frame.width,height:frame.height,imageBlobKey:frame.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+frame.timestampMs).toISOString()},blob:asset.blob});
+          }
+          if(inputs.length<3)continue;
+          const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:event=>setStatus('ساخت '+room.name+' · '+position.name+' · '+event.stageLabelFa+' '+Math.round(event.percent)+'٪')});
+          stitchRef.current=task;
+          let result;try{result=await task.promise;}catch{continue;}finally{stitchRef.current=null;}
+          const panoKey=project.id+':'+spaceId+':'+node.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
+          await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId,nodeId:node.id,kind:'thumbnail'}]);
+          const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:result.coverage.isComplete360};
+          project={...project,spaces:project.spaces.map(item=>item.id===spaceId?{...item,...(positionIndex===0?fields:{}),nodes:item.nodes.map(existing=>existing.id===node.id?{...existing,...fields}:existing)}:item)};
+          ready++;if(result.coverage.isComplete360)complete++;
         }
-        if(selected.length<3)continue;
-        const inputs:Array<{record:VisionFrameRecord;blob:Blob}>=[];
-        for(const f of selected){
-          const asset=await visionDb.getBlobAsset(f.key);if(!asset)continue;
-          const direction=findNearestDirectionForPose(f.yaw!,f.pitch!);
-          const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':f.pitch!>22?'upper':f.pitch!< -22?'lower':'horizon';
-          const metrics=f.metrics||{sharpnessScore:f.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
-          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
+        const updatedSpace=project.spaces.find(item=>item.id===spaceId)!;
+        for(let i=0;i<updatedSpace.nodes.length-1;i++){
+          const from=updatedSpace.nodes[i],to=updatedSpace.nodes[i+1];
+          if(!from.panoramaBlobKey||!to.panoramaBlobKey)continue;
+          const heading=positions[i+1]?.headingYaw??0;
+          project=attachBidirectionalWalkEdge({project,sourceSpaceId:spaceId,sourceNodeId:from.id,targetSpaceId:spaceId,targetNodeId:to.id,sourceLabelFa:updatedSpace.name,targetLabelFa:updatedSpace.name,forwardYawDeg:heading});
         }
-        if(inputs.length<3)continue;
-        const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:e=>setStatus('ساخت '+room.name+' · '+e.stageLabelFa+' '+Math.round(e.percent)+'٪')});
-        stitchRef.current=task;
-        let result;try{result=await task.promise;}catch{continue;}finally{stitchRef.current=null;}
-        const panoKey=project.id+':'+space.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
-        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:space.id,nodeId:node.id,kind:'thumbnail'}]);
-        const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:result.coverage.isComplete360};
-        project={...project,spaces:project.spaces.map(sp=>sp.id===space.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
-        ready++;if(result.coverage.isComplete360)complete++;
       }
-      if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('برای ساخت نمای ۳۶۰، در یک نقطه ثابت به اطراف، کف و سقف بچرخید و حسگر را فعال کنید. عکس‌های اصلی محفوظ هستند.');
+      if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('برای ساخت تور، حداقل دو موقعیت در هر فضا با عکس‌های کامل لازم است. تصاویر خام قبلی محفوظ هستند.');
       for(const door of source.doors||[]){
         const sourceSceneId=roomSceneIds.get(door.sourceId)||door.sourceId,targetSceneId=roomSceneIds.get(door.targetId)||door.targetId;
-        const a=project.spaces.find(s=>s.id===sourceSceneId),b=project.spaces.find(s=>s.id===targetSceneId);
+        const a=project.spaces.find(space=>space.id===sourceSceneId),b=project.spaces.find(space=>space.id===targetSceneId);
         if(door.arrivalTime===undefined||door.yaw===null||door.pitch===null||!a?.nodes[0]?.panoramaBlobKey||!b?.nodes[0]?.panoramaBlobKey)continue;
         project=attachBidirectionalWalkEdge({project,sourceSpaceId:a.id,sourceNodeId:a.nodes[0].id,targetSpaceId:b.id,targetNodeId:b.nodes[0].id,sourceLabelFa:a.name,targetLabelFa:b.name,forwardYawDeg:door.yaw});
         project={...project,hotspots:project.hotspots.map(h=>h.sourceNodeId===a.nodes[0].id&&h.targetNodeId===b.nodes[0].id?{...h,yaw:door.yaw!,pitch:door.pitch!}:h)};
       }
       await visionDb.saveProject(project);
       await enqueue(m=>({...m,roomViewProjectId:project.id}));
-      // Local IndexedDB is the recovery copy; upload the completed scenes through the configured Cloudflare API.
       await onRoomViewsBuilt?.(project);
-      setViewProject(project);setRoomViewOpen(true);setStatus(complete+' از '+rooms.length+' فضا پوشش کامل ۳۶۰ دارند. '+(complete===rooms.length?'تور تصویری آماده بازبینی است.':'پوشش ناقص است؛ نمایش فقط پیش‌نمایش است و برای انتشار آماده نیست.'));
-    }catch(err){setError(err instanceof Error?err.message:'ساخت نمای فضاها ناموفق بود.');}finally{setBusy(false);}
-  };
-  useEffect(()=>{if(autoBuild&&stage==='review'&&!busy){setAutoBuild(false);void buildRoomViews();}},[autoBuild,stage,busy]);
-  const openRoomViews=async()=>{
-    const id=manifestRef.current?.roomViewProjectId;if(!id)return;
-    try{const p=viewProject?.id===id?viewProject:await visionDb.getProject(id);if(!p)throw new Error('نمای ذخیره‌شده در حافظه یافت نشد.');setViewProject(p);setRoomViewOpen(true);}catch(e){setError(e instanceof Error?e.message:'باز کردن تور ناموفق بود.');}
-  };
-  const exportZip=async()=>{
-    if(!manifest||busy)return;setBusy(true);setError('');
-    try{
-      const zip=new JSZip();zip.file('manifest.json',JSON.stringify(manifest,null,2));
-      for(const door of manifest.doors||[]){const a=await visionDb.getBlobAsset(door.anchorKey);if(a)zip.file('doors/'+door.id+'.jpg',a.blob);}
-      for(let i=0;i<manifest.frames.length;i++){const f=await visionDb.getBlobAsset(manifest.frames[i].key);if(f)zip.file('frames/'+String(i+1).padStart(4,'0')+'.jpg',f.blob);}
-      const chunks:Blob[]=[];for(const c of manifest.chunks){const a=await visionDb.getBlobAsset(c.key);if(a)chunks.push(a.blob);}
-      if(chunks.length)zip.file('video.'+(manifest.mime.includes('mp4')?'mp4':'webm'),new Blob(chunks,{type:manifest.mime}));
-      const blob=await zip.generateAsync({type:'blob',compression:'STORE'}),url=URL.createObjectURL(blob);
-      const a=document.createElement('a');a.href=url;a.download='bamyzd-tour-'+manifest.id+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-    }catch{setError('ساخت بسته خروجی ناموفق بود.');}finally{setBusy(false);}
+      setViewProject(project);setRoomViewOpen(true);setStatus(complete+' نقطه از '+ready+' نقطه با پوشش کامل ۳۶۰ ساخته شد.');
+    }catch(err){setError(err instanceof Error?err.message:'ساخت تور ناموفق بود.');}finally{setBusy(false);}
   };
   const frames=manifest?.frames||[];
   const openings=frames.reduce<number[]>((list,f,i)=>{if(f.doorway&&(!list.length||f.timestampMs-frames[list[list.length-1]].timestampMs>=4000))list.push(i);return list;},[]);
