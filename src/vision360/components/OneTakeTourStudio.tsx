@@ -420,9 +420,12 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const bc=b.getContext('2d',{willReadFrequently:true});if(!bc)return;
         bc.drawImage(c,0,0,b.width,b.height);
         const rgba=bc.getImageData(0,0,b.width,b.height).data;
-        const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose?.velocity||0);
-        if(metrics.sharpnessScore<10){stableAt.current=0;setStatus('تصویر هنوز واضح نیست؛ گوشی را ثابت‌تر نگه دارید.');return;}
-        if(metrics.underexposedRatio>0.62||metrics.overexposedRatio>0.58){stableAt.current=0;setStatus('نور تصویر مناسب نیست؛ کمی نور محیط را بیشتر کنید.');return;}
+         const previousHashes=positionFrames.map(frame=>frame.metrics?.dHash).filter((hash):hash is string=>typeof hash==='string');
+         const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose.velocity,undefined,previousHashes);
+         if(metrics.isDuplicate){stableAt.current=0;setStatus('این زاویه قبلاً ثبت شده؛ فلش را دنبال کنید تا به بخش بعدی برسید.');return;}
+         if(metrics.sharpnessScore<18){stableAt.current=0;setStatus('تصویر هنوز واضح نیست؛ گوشی را ثابت‌تر نگه دارید و دوباره تلاش کنید.');return;}
+         if(!metrics.passed||metrics.underexposedRatio>0.45||metrics.overexposedRatio>0.36){stableAt.current=0;setStatus('نور یا کیفیت تصویر مناسب نیست؛ کمی زاویه یا نور محیط را تغییر دهید.');return;}
+         if(metrics.keypointCount<8){stableAt.current=0;setStatus('جزئیات کافی دیده نمی‌شود؛ گوشه دیوار، چارچوب در یا لبه پنجره را داخل تصویر بیاورید.');return;}
         if(nowMs-lastCaptured.current<900)return;
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
