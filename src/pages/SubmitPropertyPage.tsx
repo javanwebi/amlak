@@ -124,7 +124,7 @@ export function SubmitPropertyPage() {
   const fieldCfg = getSubmissionFieldConfig(draft.propertyType);
   const advisorContact = advisors[0] || BRAND_ADVISORS_PUBLIC[0];
   const tourLocked = Boolean(
-    step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady
+    step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady && !visionSummary.localWalkthrough?.frames
   );
 
   const updateDraft = (patch: Partial<SubmissionDraft>) => {
@@ -141,7 +141,7 @@ export function SubmitPropertyPage() {
   };
 
   const handleNext = () => {
-    if (step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady) {
+    if (step === 4 && visionSummary?.tourEnabled && !visionSummary.mandatoryReady && !visionSummary.localWalkthrough?.frames) {
       try {
         localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
       } catch {
@@ -1410,7 +1410,9 @@ export function SubmitPropertyPage() {
                 <div>
                   <dt className="text-[#666B75]">تور مجازی</dt>
                   <dd className="font-bold text-[#18181B] mt-0.5">
-                    {visionSummary?.tourEnabled
+                    {visionSummary?.localWalkthrough?.frames
+                      ? `${toPersianDigits(visionSummary.localWalkthrough.rooms)} فضا؛ پیش‌نویس روی دستگاه (منتشر نشده)`
+                      : visionSummary?.tourEnabled
                       ? `${toPersianDigits(visionSummary.readySpaces)} فضا ثبت شده`
                       : 'ثبت با عکس معمولی'}
                   </dd>
