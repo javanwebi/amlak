@@ -28,7 +28,7 @@ import {
   generateTargetSlots,
   w3cOrientationToCameraPose,
 } from '../cv/captureMath';
-import { analyzeFrameQuality, extractFeaturesFromRgba } from '../cv/featureVision';
+import { analyzeFrameQuality, type FeatureSet } from '../cv/featureVision';
 import { createDefaultDirectionsMap, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { getMobileRuntimeProfile, pickSupportedTransitionMimeType } from '../mobilePerfManager';
 import { visionDb } from '../storage/indexedDbStore';
@@ -137,6 +137,13 @@ export function SmartWalkCameraStudio({
   const automaticWholeHome = guidedWholeHome && sensorActive;
 
   const [frames, setFrames] = useState<VisionFrameRecord[]>([]);
+  const [draftReady, setDraftReady] = useState(false);
+  const [processingFrame, setProcessingFrame] = useState(false);
+  const captureBusyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const cameraRequestRef = useRef(0);
+  const finishOnceRef = useRef(false);
+  const autoStartedRef = useRef(false);
   const [selectedManualDir, setSelectedManualDir] = useState<CaptureDirection>(
     focusDirections?.[0] || 'front'
   );
@@ -161,8 +168,7 @@ export function SmartWalkCameraStudio({
     roll: number;
     direction: CaptureDirection;
   }>({ yaw: 0, pitch: 0, roll: 0, direction: 'front' });
-  const prevFeaturesRef = useRef<ReturnType<typeof extractFeaturesFromRgba> | null>(null);
-  const existingHashesRef = useRef<string[]>([]);
+  const prevFeaturesRef = useRef<FeatureSet | null>(null);
   const framesRef = useRef<VisionFrameRecord[]>([]);
   const lastCaptureAtRef = useRef<number>(0);
   const forwardYawRef = useRef<number>(0);
@@ -174,12 +180,16 @@ export function SmartWalkCameraStudio({
   // Load any previously saved frames for this spot (supports resume / targeted recapture)
   useEffect(() => {
     let cancelled = false;
+    setDraftReady(false);
     visionDb.listFramesByNode(projectId, space.id, node.id).then((rows) => {
       if (cancelled) return;
+      framesRef.current = rows;
       setFrames(rows);
-      existingHashesRef.current = rows
-        .map((r) => r.metrics.dHash)
-        .filter((h): h is string => Boolean(h));
+      setDraftReady(true);
+    }).catch(() => {
+      if (cancelled) return;
+      setLiveIssueType('warn');
+      setLiveHintFa('خواندن اسکن ذخیره‌شده ناموفق بود. برای حفظ تصاویر قبلی، دوربین را بسته و دوباره باز کنید.');
     });
     return () => {
       cancelled = true;
@@ -188,16 +198,24 @@ export function SmartWalkCameraStudio({
 
   // Lock body scroll & stop streams on unmount
   useEffect(() => {
+    mountedRef.current = true;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
-      recorderRef.current?.stop();
+      mountedRef.current = false;
+      cameraRequestRef.current++;
+      const recorder = recorderRef.current;
+      if (recorder) {
+        recorder.onstop = null;
+        if (recorder.state !== 'inactive') recorder.stop();
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
 
   const startCameraStream = useCallback(async (lens?: CameraLensInfo | null) => {
+    const requestId = ++cameraRequestRef.current;
     setCameraState('loading');
     setCameraError(null);
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -223,9 +241,14 @@ export function SmartWalkCameraStudio({
             frameRate: { ideal: 30 },
           };
       const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+      if (!mountedRef.current || requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const list = await enumerateCameraLenses();
+      if (!mountedRef.current || requestId !== cameraRequestRef.current) return;
       setLenses(list.lenses);
       const chosen = lens || list.preferredLens || null;
       setActiveLens(chosen);
@@ -233,7 +256,8 @@ export function SmartWalkCameraStudio({
       const video = videoRef.current;
       if (video) {
         video.srcObject = stream;
-        await video.play().catch(() => {});
+        await video.play();
+        if (!mountedRef.current || requestId !== cameraRequestRef.current) return;
         const track = stream.getVideoTracks()[0];
         const s = (track?.getSettings?.() || {}) as MediaTrackSettings & { zoom?: number };
         const w = video.videoWidth || Number(s.width) || 1280;
@@ -249,6 +273,8 @@ export function SmartWalkCameraStudio({
       }
       setCameraState('ready');
     } catch {
+      if (!mountedRef.current || requestId !== cameraRequestRef.current) return;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       setCameraState('error');
       setCameraError('اجازه دسترسی به دوربین داده نشد یا دوربین آزاد نیست.');
     }
@@ -261,10 +287,10 @@ export function SmartWalkCameraStudio({
   // In whole-home mode the first and every subsequent room scan starts automatically.
   // iOS still requires its one-time, user-gesture sensor permission before this can run.
   useEffect(() => {
-    if (!automaticWholeHome || cameraState !== 'ready' || iosNeedsSensorPerm || scanning) return;
-    const timer = window.setTimeout(() => setScanning(true), 650);
+    if (!automaticWholeHome || cameraState !== 'ready' || iosNeedsSensorPerm || scanning || !draftReady || phase !== 'sector_scan' || autoStartedRef.current) return;
+    const timer = window.setTimeout(() => { autoStartedRef.current = true; setScanning(true); }, 650);
     return () => window.clearTimeout(timer);
-  }, [automaticWholeHome, cameraState, iosNeedsSensorPerm, scanning]);
+  }, [automaticWholeHome, cameraState, iosNeedsSensorPerm, scanning, draftReady, phase]);
 
   // W3C SO(3) gimbal-lock-free orientation tracking
   useEffect(() => {
@@ -315,8 +341,8 @@ export function SmartWalkCameraStudio({
         }
       )?.requestPermission;
       if (typeof req === 'function') {
-        const res = await req();
-        if (res === 'granted') setIosNeedsSensorPerm(false);
+        await req.call(window.DeviceOrientationEvent);
+        setIosNeedsSensorPerm(false);
       } else {
         setIosNeedsSensorPerm(false);
       }
@@ -347,149 +373,175 @@ export function SmartWalkCameraStudio({
     return map;
   }, [frames]);
 
-  const completedSectorsCount = CAPTURE_DIRECTIONS_META.filter(
-    (m) => sectorCounts[m.direction] >= requiredPerSector[m.direction]
-  ).length;
+  const sectorComplete = (direction: CaptureDirection, rows = frames) => {
+    const matching = rows.filter((f) => (f.direction || findNearestDirectionForPose(f.sensorYawDeg, f.sensorPitchDeg)) === direction);
+    if (matching.length < requiredPerSector[direction]) return false;
+    if (direction === 'floor' || direction === 'ceiling') {
+      return matching.some((f) => (direction === 'floor' ? -f.sensorPitchDeg : f.sensorPitchDeg) + f.vfovDeg / 2 >= 90);
+    }
+    return true;
+  };
+  const completedSectorsCount = CAPTURE_DIRECTIONS_META.filter((m) => sectorComplete(m.direction)).length;
+  const nextMissingSector = CAPTURE_DIRECTIONS_META.find((m) => !sectorComplete(m.direction));
   const allSectorsCovered = completedSectorsCount === 6;
 
   // Capture a single validated frame into IndexedDB
   const captureValidatedFrame = useCallback(
     async (opts: { forceManual?: boolean; overrideDir?: CaptureDirection }) => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2 || video.videoWidth <= 0) return;
+      if (!draftReady || captureBusyRef.current || finishOnceRef.current || !video || video.readyState < 2 || video.videoWidth <= 0) return;
+      if (!sensorActive && !opts.forceManual) return;
+      captureBusyRef.current = true;
+      setProcessingFrame(true);
+      try {
 
-      const sW = 320;
-      const sH = Math.max(180, Math.round((sW * video.videoHeight) / video.videoWidth));
-      const sCanvas = sampleCanvasRef.current || document.createElement('canvas');
-      sampleCanvasRef.current = sCanvas;
-      sCanvas.width = sW;
-      sCanvas.height = sH;
-      const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
-      if (!sCtx) return;
-      sCtx.drawImage(video, 0, 0, sW, sH);
-      const rgba = sCtx.getImageData(0, 0, sW, sH).data;
+        // Freeze one exact video frame, then analyze and encode that same image.
+        const maxDim = perfProfile.tier === 'low' ? 960 : 1280;
+        const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+        const cW = Math.round(video.videoWidth * scale);
+        const cH = Math.round(video.videoHeight * scale);
+        const cCanvas = captureCanvasRef.current || document.createElement('canvas');
+        captureCanvasRef.current = cCanvas;
+        cCanvas.width = cW;
+        cCanvas.height = cH;
+        const cCtx = cCanvas.getContext('2d');
+        if (!cCtx) return;
+        cCtx.drawImage(video, 0, 0, cW, cH);
+        const sampleScale = Math.min(1, 320 / Math.max(cW, cH));
+        const sW = Math.round(cW * sampleScale);
+        const sH = Math.round(cH * sampleScale);
+        const sCanvas = sampleCanvasRef.current || document.createElement('canvas');
+        sampleCanvasRef.current = sCanvas;
+        sCanvas.width = sW;
+        sCanvas.height = sH;
+        const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
+        if (!sCtx) return;
+        sCtx.drawImage(cCanvas, 0, 0, sW, sH);
+        const rgba = sCtx.getImageData(0, 0, sW, sH).data;
 
-      const pose = poseRef.current;
-      const activeDir = opts.overrideDir || (sensorActive ? findNearestDirectionForPose(pose.yaw, pose.pitch) : selectedManualDir);
-      const meta = CAPTURE_DIRECTIONS_META.find((m) => m.direction === activeDir) || CAPTURE_DIRECTIONS_META[0];
+        const pose = poseRef.current;
+        const activeDir = opts.overrideDir || (sensorActive ? findNearestDirectionForPose(pose.yaw, pose.pitch) : selectedManualDir);
+        const meta = CAPTURE_DIRECTIONS_META.find((m) => m.direction === activeDir) || CAPTURE_DIRECTIONS_META[0];
 
-      // Phone level check (relaxed when pointing directly up/down toward ceiling/floor)
-      const isPole = activeDir === 'ceiling' || activeDir === 'floor';
-      if (!opts.forceManual && !isPole && Math.abs(pose.roll) > 18 && sensorActive) {
-        setLiveIssueType('warn');
-        setLiveHintFa('گوشی را کمی صاف‌تر و تراز نگه دارید.');
-        return;
-      }
-
-      // Rotation speed check
-      if (!opts.forceManual && pose.angVel > 46 && sensorActive) {
-        setLiveIssueType('warn');
-        setLiveHintFa('آرام‌تر بچرخید تا تصویر تار نشود.');
-        return;
-      }
-
-      const { metrics } = analyzeFrameQuality(
-        rgba,
-        sW,
-        sH,
-        pose.angVel,
-        prevFeaturesRef.current,
-        opts.forceManual ? [] : existingHashesRef.current
-      );
-
-      if (!opts.forceManual) {
-        if (metrics.sharpnessScore < 20) {
+        // Phone level check (relaxed when pointing directly up/down toward ceiling/floor)
+        const isPole = activeDir === 'ceiling' || activeDir === 'floor';
+        if (!opts.forceManual && !isPole && Math.abs(pose.roll) > 25 && sensorActive) {
           setLiveIssueType('warn');
-          setLiveHintFa('حرکت کمی تند است؛ نرم‌تر حرکت کنید تا فریم واضح بعدی خودکار ثبت شود.');
+          setLiveHintFa('گوشی را کمی صاف‌تر و تراز نگه دارید.');
           return;
         }
-        if (metrics.overexposedRatio > 0.45 || metrics.underexposedRatio > 0.5) {
+
+        // Rotation speed check
+        if (!opts.forceManual && pose.angVel > 46 && sensorActive) {
           setLiveIssueType('warn');
-          setLiveHintFa('نور محیط نامتعادل است؛ مستقیم رو به پنجره نگیرید.');
-          return;
-        }
-        if (metrics.isDuplicate) {
-          setLiveIssueType('ok');
-          setLiveHintFa('این زاویه ثبت شده — آرام به جهت بعدی بچرخید.');
+          setLiveHintFa('آرام‌تر بچرخید تا تصویر تار نشود.');
           return;
         }
 
-        // Walking translation is intentional: owners may move through the room while scanning.
-        // Sharpness and perceptual duplicate checks still reject unusable or redundant frames.
-
-        // Enforce sufficient angular/overlap spacing inside the same sector
-        const currentCount = framesRef.current.filter(
-          (f) => (f.direction || findNearestDirectionForPose(f.sensorYawDeg, f.sensorPitchDeg)) === activeDir
-        ).length;
-        if (currentCount >= requiredPerSector[activeDir] + 1) {
-          setLiveIssueType('ok');
-          setLiveHintFa(`جهت «${meta.labelFa}» کامل است؛ به سمت جهت بعدی بچرخید.`);
-          return;
-        }
-
-        // While walking, the viewpoint can change even when yaw/pitch stay nearly constant.
-        // Perceptual duplicate detection above is a safer redundancy guard.
-      }
-
-      // Encode high-quality JPEG/WebP frame
-      const maxDim = perfProfile.tier === 'low' ? 960 : 1280;
-      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
-      const cW = Math.round(video.videoWidth * scale);
-      const cH = Math.round(video.videoHeight * scale);
-      const cCanvas = captureCanvasRef.current || document.createElement('canvas');
-      captureCanvasRef.current = cCanvas;
-      cCanvas.width = cW;
-      cCanvas.height = cH;
-      const cCtx = cCanvas.getContext('2d');
-      if (!cCtx) return;
-      cCtx.drawImage(video, 0, 0, cW, cH);
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        cCanvas.toBlob(resolve, perfProfile.preferWebP ? 'image/webp' : 'image/jpeg', 0.85)
-      );
-      if (!blob) return;
-
-      const frameId = `frm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const blobKey = `frame:${projectId}:${space.id}:${node.id}:${frameId}`;
-      const record: VisionFrameRecord = {
-        id: frameId,
-        projectId,
-        spaceId: space.id,
-        nodeId: node.id,
-        direction: activeDir,
-        slotId: `${activeDir}_${Date.now().toString(36)}`,
-        ring: meta.ring,
-        sensorYawDeg: sensorActive ? Math.round(pose.yaw * 10) / 10 : meta.targetYawDeg,
-        sensorPitchDeg: sensorActive ? Math.round(pose.pitch * 10) / 10 : meta.targetPitchDeg,
-        sensorRollDeg: sensorActive ? Math.round(pose.roll * 10) / 10 : 0,
-        hfovDeg: calibration.hfovDeg,
-        vfovDeg: calibration.vfovDeg,
-        width: cW,
-        height: cH,
-        imageBlobKey: blobKey,
-        metrics,
-        capturedAt: new Date().toISOString(),
-      };
-
-      await visionDb.saveFrame(record, blob);
-      if (metrics.dHash) existingHashesRef.current.push(metrics.dHash);
-      prevFeaturesRef.current = extractFeaturesFromRgba(rgba, sW, sH, 110, 80);
-      lastCaptureAtRef.current = performance.now();
-
-      setFrames((prev) => [...prev, record]);
-      setFlashTick(true);
-      window.setTimeout(() => setFlashTick(false), 180);
-      setLiveIssueType('ok');
-      setLiveHintFa(`جهت «${meta.labelFa}» ثبت شد — آرام ادامه دهید.`);
-
-      if (!sensorActive && opts.forceManual) {
-        const nextIncomplete = CAPTURE_DIRECTIONS_META.find(
-          (m) => m.direction !== activeDir && (sectorCounts[m.direction] || 0) < requiredPerSector[m.direction]
+        const comparableHashes = framesRef.current.filter((f) => f.direction === activeDir && (!sensorActive || angularDistanceSphericalDeg(f.sensorYawDeg, f.sensorPitchDeg, pose.yaw, pose.pitch) < 14)).map((f) => f.metrics.dHash).filter((h): h is string => Boolean(h));
+        const { metrics, features } = analyzeFrameQuality(
+          rgba,
+          sW,
+          sH,
+          pose.angVel,
+          prevFeaturesRef.current,
+          comparableHashes
         );
-        if (nextIncomplete) setSelectedManualDir(nextIncomplete.direction);
+
+        {
+          if (metrics.sharpnessScore < 18) {
+            setLiveIssueType('warn');
+            setLiveHintFa('حرکت کمی تند است؛ نرم‌تر حرکت کنید تا فریم واضح بعدی خودکار ثبت شود.');
+            return;
+          }
+          if (metrics.overexposedRatio > 0.45 || metrics.underexposedRatio > 0.5) {
+            setLiveIssueType('warn');
+            setLiveHintFa('نور محیط نامتعادل است؛ مستقیم رو به پنجره نگیرید.');
+            return;
+          }
+          if (metrics.isDuplicate) {
+            setLiveIssueType('ok');
+            setLiveHintFa(isPole ? 'گوشی را کمی بیشتر به سمت کف یا سقف بگیرید؛ این زاویه تکراری است.' : 'این زاویه ثبت شده — آرام به جهت بعدی بچرخید.');
+            return;
+          }
+
+          // Walking translation is intentional: owners may move through the room while scanning.
+          // Sharpness and perceptual duplicate checks still reject unusable or redundant frames.
+
+          // Enforce sufficient angular/overlap spacing inside the same sector
+          const currentCount = framesRef.current.filter(
+            (f) => (f.direction || findNearestDirectionForPose(f.sensorYawDeg, f.sensorPitchDeg)) === activeDir
+          ).length;
+          const poleCovered = framesRef.current.some((f) => f.direction === activeDir && (activeDir === 'floor' ? -f.sensorPitchDeg : f.sensorPitchDeg) + f.vfovDeg / 2 >= 90);
+          const reachesPole = (activeDir === 'floor' ? -pose.pitch : pose.pitch) + calibration.vfovDeg / 2 >= 90;
+          if (currentCount >= requiredPerSector[activeDir] + 1 && (!isPole || poleCovered || !reachesPole)) {
+            setLiveIssueType('ok');
+            setLiveHintFa(`جهت «${meta.labelFa}» کامل است؛ به سمت جهت بعدی بچرخید.`);
+            return;
+          }
+
+          // While walking, the viewpoint can change even when yaw/pitch stay nearly constant.
+          // Perceptual duplicate detection above is a safer redundancy guard.
+        }
+
+        const blob = await new Promise<Blob | null>((resolve) =>
+          cCanvas.toBlob(resolve, perfProfile.preferWebP ? 'image/webp' : 'image/jpeg', 0.85)
+        );
+        if (!blob) throw new Error('ذخیره تصویر ناموفق بود؛ دوباره این جهت را ثبت کنید.');
+
+        const frameId = `frm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const blobKey = `frame:${projectId}:${space.id}:${node.id}:${frameId}`;
+        const record: VisionFrameRecord = {
+          id: frameId,
+          projectId,
+          spaceId: space.id,
+          nodeId: node.id,
+          direction: activeDir,
+          slotId: `${activeDir}_${Date.now().toString(36)}`,
+          ring: meta.ring,
+          sensorYawDeg: sensorActive ? Math.round(pose.yaw * 10) / 10 : meta.targetYawDeg,
+          sensorPitchDeg: sensorActive ? Math.round(pose.pitch * 10) / 10 : meta.targetPitchDeg,
+          sensorRollDeg: sensorActive ? Math.round(pose.roll * 10) / 10 : 0,
+          hfovDeg: calibration.hfovDeg,
+          vfovDeg: calibration.vfovDeg,
+          width: cW,
+          height: cH,
+          imageBlobKey: blobKey,
+          metrics,
+          capturedAt: new Date().toISOString(),
+        };
+
+        await visionDb.saveFrame(record, blob);
+        prevFeaturesRef.current = features;
+        lastCaptureAtRef.current = performance.now();
+
+        framesRef.current = [...framesRef.current, record];
+        if (!mountedRef.current) return;
+        setFrames(framesRef.current);
+        setFlashTick(true);
+        window.setTimeout(() => setFlashTick(false), 180);
+        setLiveIssueType('ok');
+        setLiveHintFa(`جهت «${meta.labelFa}» ثبت شد — آرام ادامه دهید.`);
+
+        if (!sensorActive && opts.forceManual && framesRef.current.filter((f) => f.direction === activeDir).length >= requiredPerSector[activeDir]) {
+          const nextIncomplete = CAPTURE_DIRECTIONS_META.find(
+            (m) => m.direction !== activeDir && framesRef.current.filter((f) => f.direction === m.direction).length < requiredPerSector[m.direction]
+          );
+          if (nextIncomplete) setSelectedManualDir(nextIncomplete.direction);
+        }
+      } catch (error) {
+        if (mountedRef.current) {
+          setScanning(false);
+          setLiveIssueType('warn');
+          setLiveHintFa(error instanceof Error ? error.message : 'ذخیره تصویر ناموفق بود؛ تصاویر قبلی حفظ شده‌اند.');
+        }
+      } finally {
+        captureBusyRef.current = false;
+        if (mountedRef.current) setProcessingFrame(false);
       }
     },
     [
+      draftReady,
       guidedWholeHome,
       calibration.hfovDeg,
       calibration.vfovDeg,
@@ -498,7 +550,6 @@ export function SmartWalkCameraStudio({
       perfProfile.tier,
       projectId,
       requiredPerSector,
-      sectorCounts,
       selectedManualDir,
       sensorActive,
       space.id,
@@ -507,13 +558,13 @@ export function SmartWalkCameraStudio({
 
   // Automatic real-time video frame extraction loop (~2.2 fps) while the owner slowly walks and scans the room
   useEffect(() => {
-    if (!scanning || phase !== 'sector_scan' || cameraState !== 'ready') return;
+    if (!scanning || phase !== 'sector_scan' || cameraState !== 'ready' || !sensorActive || !draftReady) return;
     const id = window.setInterval(() => {
       if (performance.now() - lastCaptureAtRef.current < 420) return;
       void captureValidatedFrame({ forceManual: false });
     }, 450);
     return () => window.clearInterval(id);
-  }, [cameraState, captureValidatedFrame, phase, scanning]);
+  }, [cameraState, captureValidatedFrame, phase, scanning, sensorActive, draftReady]);
 
   // Walk-to-Next-Spot timer
   useEffect(() => {
@@ -522,11 +573,11 @@ export function SmartWalkCameraStudio({
       const sec = Math.floor((performance.now() - walkStartMsRef.current) / 1000);
       setWalkElapsedSec(sec);
       if (sec >= Math.max(automaticWholeHome ? 45 : 18, perfProfile.maxTransitionDurationSec)) {
-        recorderRef.current?.stop();
+        if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
       }
     }, 250);
     return () => window.clearInterval(id);
-  }, [perfProfile.maxTransitionDurationSec, recordingWalk]);
+  }, [perfProfile.maxTransitionDurationSec, recordingWalk, automaticWholeHome]);
 
   const buildDirectionsSnapshot = (): Record<CaptureDirection, DirectionSlotState> => {
     const map = createDefaultDirectionsMap();
@@ -534,7 +585,7 @@ export function SmartWalkCameraStudio({
       const dirFrames = framesRef.current.filter(
         (f) => (f.direction || findNearestDirectionForPose(f.sensorYawDeg, f.sensorPitchDeg)) === meta.direction
       );
-      const ok = dirFrames.length >= requiredPerSector[meta.direction];
+      const ok = sectorComplete(meta.direction, framesRef.current);
       map[meta.direction] = {
         direction: meta.direction,
         labelFa: meta.labelFa,
@@ -549,6 +600,8 @@ export function SmartWalkCameraStudio({
   };
 
   const finishStitchOnly = () => {
+    if (captureBusyRef.current || finishOnceRef.current) return;
+    finishOnceRef.current = true;
     setScanning(false);
     onCompleteSpot({
       nodeId: node.id,
@@ -560,6 +613,8 @@ export function SmartWalkCameraStudio({
   };
 
   const startWalkClipRecording = () => {
+    if (captureBusyRef.current || finishOnceRef.current) return;
+    finishOnceRef.current = true;
     const stream = streamRef.current;
     if (!stream || typeof MediaRecorder === 'undefined') {
       // Fallback: transition smoothly without video clip
@@ -595,6 +650,7 @@ export function SmartWalkCameraStudio({
         if (ev.data && ev.data.size > 0) walkChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
+        if (!mountedRef.current) return;
         setRecordingWalk(false);
         const durSec = Math.max(1, Math.round((performance.now() - walkStartMsRef.current) / 1000));
         const blob =
@@ -634,9 +690,9 @@ export function SmartWalkCameraStudio({
 
   // Once all six coverage sectors are genuinely captured, begin the doorway transition automatically.
   useEffect(() => {
-    if (!automaticWholeHome || !scanning || !allSectorsCovered || phase !== 'sector_scan') return;
+    if (!automaticWholeHome || !scanning || !allSectorsCovered || phase !== 'sector_scan' || processingFrame) return;
     startWalkClipRecording();
-  }, [allSectorsCovered, automaticWholeHome, phase, scanning]);
+  }, [allSectorsCovered, automaticWholeHome, phase, scanning, processingFrame]);
 
   const handleStopWalkClip = () => {
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -702,9 +758,10 @@ export function SmartWalkCameraStudio({
   }, [automaticWholeHome, recordingWalk]);
 
   const handleResetCurrentSpot = async () => {
+    if (!draftReady || captureBusyRef.current || phase !== 'sector_scan' || !window.confirm('تصاویر این نقطه پاک شوند؟ تصاویر سایر نقاط حفظ می‌شوند.')) return;
     setScanning(false);
     await visionDb.deleteRawFramesForNode(projectId, space.id, node.id);
-    existingHashesRef.current = [];
+    framesRef.current = [];
     prevFeaturesRef.current = null;
     setFrames([]);
     setLiveHintFa('تصاویر این نقطه پاک شد؛ از جلو دوباره شروع کنید.');
@@ -739,16 +796,18 @@ export function SmartWalkCameraStudio({
                 const uw = lenses.find((l) => l.kind === 'ultra_wide');
                 const wide = lenses.find((l) => l.kind === 'wide') || lenses[0];
                 const target = activeLens?.kind === 'ultra_wide' ? wide : uw;
-                if (target) void startCameraStream(target);
+                if (target && !captureBusyRef.current) void startCameraStream(target);
               }}
-              className="min-h-[40px] px-3 rounded-xl bg-[#24242B] text-[#ECB122] text-xs font-extrabold"
+              disabled={processingFrame || scanning || frames.length > 0}
+              className="min-h-[40px] px-3 rounded-xl bg-[#24242B] text-[#ECB122] text-xs font-extrabold disabled:opacity-40"
             >
               {activeLens?.kind === 'ultra_wide' ? '۰.۵×' : '۱×'}
             </button>
           )}
           <button
             type="button"
-            onClick={handleResetCurrentSpot}
+            onClick={() => void handleResetCurrentSpot().catch(() => { setLiveIssueType('warn'); setLiveHintFa('بازنشانی ناموفق بود.'); })}
+            disabled={processingFrame || phase !== 'sector_scan'}
             aria-label="شروع دوباره این نقطه"
             className="min-h-[40px] min-w-[40px] rounded-xl bg-[#24242B] flex items-center justify-center"
           >
@@ -772,7 +831,7 @@ export function SmartWalkCameraStudio({
           playsInline
           muted
           autoPlay
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain"
         />
 
         {/* Subtle accept flash */}
@@ -850,7 +909,7 @@ export function SmartWalkCameraStudio({
               {CAPTURE_DIRECTIONS_META.map((meta) => {
                 const count = sectorCounts[meta.direction];
                 const need = requiredPerSector[meta.direction];
-                const isDone = count >= need;
+                const isDone = sectorComplete(meta.direction);
                 const isFocused = focusDirections?.includes(meta.direction);
                 const isCurrent =
                   (sensorActive ? livePoseDisplay.direction : selectedManualDir) === meta.direction;
@@ -886,8 +945,8 @@ export function SmartWalkCameraStudio({
             {automaticWholeHome && !allSectorsCovered && (
               <div className="rounded-xl bg-[#24242B] border border-[#ECB122]/25 px-3 py-2 text-center text-xs text-[#E7D7A5]">
                 {scanning
-                  ? 'ثبت خودکار فعال است؛ آرام دوربین را به چپ، راست، سقف و کف بچرخانید.'
-                  : 'در حال آماده‌سازی دوربین...'}
+                  ? `ثبت خودکار فعال است؛ ${nextMissingSector?.shortHintFa || 'آرام بچرخید'}.`
+                  : 'برای ادامه اسکن، شروع را بزنید.'}
               </div>
             )}
             <div className="flex items-center gap-2">
@@ -896,8 +955,8 @@ export function SmartWalkCameraStudio({
                   <button
                     type="button"
                     data-testid="smart-walk-start-btn"
-                    onClick={() => setScanning((s) => !s)}
-                    disabled={cameraState !== 'ready' || automaticWholeHome}
+                    onClick={() => { autoStartedRef.current = true; setScanning((s) => !s); }}
+                    disabled={cameraState !== 'ready' || !draftReady || !sensorActive}
                     className={`flex-1 min-h-[52px] rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50 ${
                       scanning ? 'bg-[#2A2A32] text-white' : 'bg-[#ECB122] text-[#141416]'
                     }`}
@@ -910,7 +969,7 @@ export function SmartWalkCameraStudio({
                     <button
                       type="button"
                       onClick={() => void captureValidatedFrame({ forceManual: true, overrideDir: selectedManualDir })}
-                      disabled={cameraState !== 'ready'}
+                      disabled={cameraState !== 'ready' || !draftReady || processingFrame}
                       className="min-h-[52px] px-4 rounded-2xl bg-[#24242B] text-white text-xs font-bold inline-flex items-center gap-1.5"
                     >
                       <Camera className="w-4 h-4 text-[#ECB122]" />
@@ -918,21 +977,13 @@ export function SmartWalkCameraStudio({
                     </button>
                   )}
 
-                  {frames.length >= 6 && !automaticWholeHome && (
-                    <button
-                      type="button"
-                      onClick={finishStitchOnly}
-                      className="min-h-[52px] px-4 rounded-2xl bg-[#24242B] text-[#ECB122] text-xs font-bold whitespace-nowrap"
-                    >
-                      ساخت پانوراما
-                    </button>
-                  )}
+
                 </>
               ) : automaticWholeHome ? (
-                <div className="flex-1 min-h-[48px] rounded-xl bg-[#1F3A2B] text-[#BBF7D0] text-xs font-bold flex items-center justify-center gap-2">
+                <button type="button" onClick={startWalkClipRecording} disabled={processingFrame} className="flex-1 min-h-[48px] rounded-xl bg-[#1F3A2B] text-[#BBF7D0] text-xs font-bold flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>پوشش کامل شد؛ در حال ثبت مسیر ورود به فضای بعدی...</span>
-                </div>
+                  <span>پوشش کامل شد؛ حرکت به فضای بعدی</span>
+                </button>
               ) : (
                 <>
                   <button
