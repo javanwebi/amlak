@@ -130,7 +130,6 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const worker=useRef<Worker|null>(null);
   const pose=useRef<{rotation:Mat3;yaw:number;pitch:number;roll:number;velocity:number;time:number}|null>(null);
   const yawZero=useRef<number|undefined>(undefined);
-  const lastPose=useRef<{yaw:number;pitch:number}|null>(null);
   const lastCaptured=useRef(0);
   const lens=useRef({hfovDeg:65,vfovDeg:50});
   const captureCanvas=useRef<HTMLCanvasElement|null>(null);
@@ -226,7 +225,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
       const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
       if(!mounted.current){cam.getTracks().forEach(t=>t.stop());return;}
-      stream.current=cam;storageFailed.current=false;lastPose.current=null;lastCaptured.current=0;
+      stream.current=cam;storageFailed.current=false;lastCaptured.current=0;
       const track=cam.getVideoTracks()[0],settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
@@ -288,7 +287,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const time=Math.round(performance.now()-elapsedStart.current);
     try{
       await enqueue(old=>({...old,activeRoomId:door.targetId,rooms:(old.rooms||[]).map(r=>r.id===door.targetId&&r.enteredAt===door.time?{...r,enteredAt:time}:r),doors:(old.doors||[]).map(d=>d.id===door.id?{...d,arrivalTime:time}:d)}));
-      activeRoomRef.current=door.targetId;const nextRoom=manifestRef.current?.rooms?.find(r=>r.id===door.targetId);activePositionRef.current=nextRoom?.activePositionId||nextRoom?.positions?.[0]?.id||door.targetId+'-position-1';setPendingEntry(null);lastHash.current='';lastPose.current=null;
+      activeRoomRef.current=door.targetId;const nextRoom=manifestRef.current?.rooms?.find(r=>r.id===door.targetId);activePositionRef.current=nextRoom?.activePositionId||nextRoom?.positions?.[0]?.id||door.targetId+'-position-1';setPendingEntry(null);lastPose.current=null;
       stableAt.current=0;setStatus('فضای جدید؛ در یک نقطه ثابت بایستید و راهنمای دوربین را دنبال کنید.');
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}
   };
@@ -386,7 +385,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const positionId=activePositionRef.current;
         const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,targetId:target.id,guideYaw:plan.origin??currentPose.yaw,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
-        lastPose.current=currentPose?{yaw:currentPose.yaw,pitch:currentPose.pitch}:null;lastCaptured.current=nowMs;
+        lastCaptured.current=nowMs;
         stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},500);
         if(!pendingRef.current&&!doorBusyRef.current)setStatus('عکس ذخیره شد · '+(manifestRef.current?.frames.length||0)+' عکس');
       };
