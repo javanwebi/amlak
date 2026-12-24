@@ -6,7 +6,7 @@ import { visionDb, createDefaultVisionProject, createSpaceWithDefaultNode } from
 import { attachBidirectionalWalkEdge, createDefaultCaptureNode, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
-import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
+import { analyzeFrameQuality } from '../cv/featureVision';
 import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
@@ -130,7 +130,6 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const worker=useRef<Worker|null>(null);
   const pose=useRef<{rotation:Mat3;yaw:number;pitch:number;roll:number;velocity:number;time:number}|null>(null);
   const yawZero=useRef<number|undefined>(undefined);
-  const lastHash=useRef('');
   const lastPose=useRef<{yaw:number;pitch:number}|null>(null);
   const lastCaptured=useRef(0);
   const lens=useRef({hfovDeg:65,vfovDeg:50});
@@ -227,7 +226,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
       const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
       if(!mounted.current){cam.getTracks().forEach(t=>t.stop());return;}
-      stream.current=cam;storageFailed.current=false;lastHash.current='';lastPose.current=null;lastCaptured.current=0;
+      stream.current=cam;storageFailed.current=false;lastPose.current=null;lastCaptured.current=0;
       const track=cam.getVideoTracks()[0],settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
@@ -387,7 +386,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const positionId=activePositionRef.current;
         const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,targetId:target.id,guideYaw:plan.origin??currentPose.yaw,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
-        lastHash.current=metrics.dHash||'';lastPose.current=currentPose?{yaw:currentPose.yaw,pitch:currentPose.pitch}:null;lastCaptured.current=nowMs;
+        lastPose.current=currentPose?{yaw:currentPose.yaw,pitch:currentPose.pitch}:null;lastCaptured.current=nowMs;
         stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},500);
         if(!pendingRef.current&&!doorBusyRef.current)setStatus('عکس ذخیره شد · '+(manifestRef.current?.frames.length||0)+' عکس');
       };
