@@ -8,7 +8,7 @@ export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: st
 export function mergeRelativeClouds(segments:LocalCloud[],voxelSize=0.035):LocalCloud|null{
   if(!segments.length||!Number.isFinite(voxelSize)||voxelSize<=0)return null;
   let origin:Vec3=[0,0,0];
-  const voxels=new Map<string,CloudPoint>();
+  const voxels=new Map<string,{point:CloudPoint;r:number;g:number;b:number;count:number}>();
   let firstKey='',secondKey='',inliers=0,pairCount=0;
   for(const segment of segments){
     if(!segment.translation)break;
@@ -19,11 +19,14 @@ export function mergeRelativeClouds(segments:LocalCloud[],voxelSize=0.035):Local
     for(const point of segment.points){
       const world={x:point.x+origin[0],y:point.y+origin[1],z:point.z+origin[2],color:point.color};
       const key=Math.round(world.x/voxelSize)+':'+Math.round(world.y/voxelSize)+':'+Math.round(world.z/voxelSize);
-      if(!voxels.has(key))voxels.set(key,world);
+      const rgb=world.color.match(/\\d+(?:\\.\\d+)?/g)?.slice(0,3).map(Number)||[180,180,180];
+      const current=voxels.get(key);
+      if(current){current.r+=rgb[0];current.g+=rgb[1];current.b+=rgb[2];current.count++;}
+      else voxels.set(key,{point:world,r:rgb[0],g:rgb[1],b:rgb[2],count:1});
     }
     origin=[origin[0]+segment.translation[0],origin[1]+segment.translation[1],origin[2]+segment.translation[2]];
   }
-  const points=[...voxels.values()];
+  const points=[...voxels.values()].map(({point,r,g,b,count})=>({...point,color:'rgb('+Math.round(r/count)+','+Math.round(g/count)+','+Math.round(b/count)+')'}));
   return points.length>=12&&pairCount
     ?{points,firstKey,secondKey,inliers,pairCount,scale:'relative'}
     :null;
@@ -38,7 +41,7 @@ function worldRay(x:number,y:number,width:number,height:number,frame:SpatialFram
   const local:Vec3=[(2*x/width-1)*Math.tan(frame.hfov*Math.PI/360),(1-2*y/height)*Math.tan(frame.vfov*Math.PI/360),1];
   return normalizeVec3(rotateVec3(frame.rotation!,normalizeVec3(local)));
 }
-export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:FeatureSet,rgba:Uint8ClampedArray):LocalCloud|null {
+export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:FeatureSet,rgba:Uint8ClampedArray,rgbaB?:Uint8ClampedArray):LocalCloud|null {
   if (!a.rotation || !b.rotation) return null;
   const pairs=matchFeatureSets(fa,fb,56,0.82).map(m=>{
     const p=fa.keypoints[m.idxA],q=fb.keypoints[m.idxB];
@@ -61,7 +64,7 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   if(!best||bestInliers.length<14||bestInliers.length/pairs.length<0.52)return null;
   const triangulate=(t:Vec3)=>{
     const points:CloudPoint[]=[];
-    for(const {p,u,v} of bestInliers){
+    for(const {p,q,u,v} of bestInliers){
       const c=dot(u,v),den=1-c*c;
       if(den<0.0007)continue;
       const s=(dot(u,t)-c*dot(v,t))/den,d=(c*dot(u,t)-dot(v,t))/den;
@@ -70,7 +73,12 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
       if(norm(sub(pa,pb))>0.12*Math.min(s,d))continue;
       const ix=Math.max(0,Math.min(fa.width-1,Math.round(p.x))),iy=Math.max(0,Math.min(fa.height-1,Math.round(p.y)));
       const k=(iy*fa.width+ix)*4;
-      points.push({x:pa[0],y:pa[1],z:pa[2],color:'rgb('+rgba[k]+','+rgba[k+1]+','+rgba[k+2]+')'});
+      let red=rgba[k],green=rgba[k+1],blue=rgba[k+2];
+      if(rgbaB){
+        const j=(Math.max(0,Math.min(fb.height-1,Math.round(q.y)))*fb.width+Math.max(0,Math.min(fb.width-1,Math.round(q.x))))*4;
+        red=(red+rgbaB[j])/2;green=(green+rgbaB[j+1])/2;blue=(blue+rgbaB[j+2])/2;
+      }
+      points.push({x:pa[0],y:pa[1],z:pa[2],color:'rgb('+Math.round(red)+','+Math.round(green)+','+Math.round(blue)+')'});
     }
     return points;
   };
