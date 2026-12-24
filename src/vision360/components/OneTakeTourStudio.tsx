@@ -124,7 +124,6 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const elapsedStart=useRef(0);
   const writeQueue=useRef<Promise<void>>(Promise.resolve());
   const frameTask=useRef<Promise<void>|null>(null);
-  const forceCaptureRef=useRef(false);
   const storageFailed=useRef(false);
   const recordingStopped=useRef<Promise<void>>(Promise.resolve());
   const worker=useRef<Worker|null>(null);
@@ -349,10 +348,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const timer=window.setInterval(()=>{
       const nowMs=performance.now(),time=Math.round(nowMs-elapsedStart.current);
       setElapsed(time);
-      if(!running.current||!video.current||video.current.readyState<2||frameTask.current||!forceCaptureRef.current)return;
+      if(!running.current||!video.current||video.current.readyState<2||frameTask.current)return;
       if((manifestRef.current?.frames.length||0)>=900||time>30*60*1000){running.current=false;setStatus('حد ثبت این برداشت رسید؛ در حال ذخیره...');void finishRef.current();return;}
       const run=async()=>{
-        forceCaptureRef.current=false;
         const v=video.current;if(!v||!running.current)return;
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
         const room=active.rooms?.find(item=>item.id===activeRoomRef.current)||ROOT_ROOM;
@@ -365,7 +363,10 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const plan=guideState(positionFrames,guideOrigins.current[originKey],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
         const target=plan.next;
         if(!target){setStatus('این نقطه کامل است. ۱ تا ۲ متر جابه‌جا شوید و دکمه «ثبت نقطه بعدی» را بزنید.');return;}
-        if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
+        if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){stableAt.current=0;setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
+        if(currentPose.velocity>5){stableAt.current=0;setStatus('جهت درست است؛ حرکت را متوقف کنید و گوشی را ثابت نگه دارید.');return;}
+        if(!stableAt.current){stableAt.current=nowMs;setStatus('جهت درست است؛ در حال تشخیص وضوح تصویر...');return;}
+        if(nowMs-stableAt.current<650)return;
         const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
         c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
@@ -378,8 +379,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         bc.drawImage(c,0,0,b.width,b.height);
         const rgba=bc.getImageData(0,0,b.width,b.height).data;
         const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose?.velocity||0);
-        if(metrics.sharpnessScore<10){setStatus('تصویر تار است؛ گوشی را کمی ثابت‌تر نگه دارید.');return;}
-        if(metrics.underexposedRatio>0.62||metrics.overexposedRatio>0.58){setStatus('نور تصویر مناسب نیست؛ کمی نور محیط را بیشتر کنید.');return;}
+        if(metrics.sharpnessScore<10){stableAt.current=0;setStatus('تصویر هنوز واضح نیست؛ گوشی را ثابت‌تر نگه دارید.');return;}
+        if(metrics.underexposedRatio>0.62||metrics.overexposedRatio>0.58){stableAt.current=0;setStatus('نور تصویر مناسب نیست؛ کمی نور محیط را بیشتر کنید.');return;}
         if(nowMs-lastCaptured.current<900)return;
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
@@ -546,16 +547,16 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
       <h3 className="text-2xl font-black">ثبت آسان تصاویر ملک</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از وسط اتاق بایستید و گوشی را روبه‌رو، در ارتفاع سینه نگه دارید. فلش روی تصویر می‌گوید به کدام سمت بچرخید یا گوشی را بالا و پایین ببرید. وقتی علامت سبز شد، خودتان «ثبت این جهت» را بزنید. این کار را تا تکمیل همه جهت‌ها ادامه دهید.</p>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از وسط اتاق بایستید و گوشی را روبه‌رو، در ارتفاع سینه نگه دارید. فلش روی تصویر می‌گوید به کدام سمت بچرخید یا گوشی را بالا و پایین ببرید. وقتی به جهت راهنما رسیدید، گوشی را ثابت نگه دارید تا سیستم پس از بررسی وضوح عکس را خودکار ذخیره کند.</p>
       <ol className="w-full max-w-sm text-right text-sm text-stone-200 space-y-2 bg-white/5 border border-white/10 rounded-2xl p-4">
         <li><b className="text-[#ECB122]">۱.</b> وسط اتاق بایستید؛ گوشی را در ارتفاع سینه و روبه‌رو نگه دارید.</li>
         <li><b className="text-[#ECB122]">۲.</b> فلش را دنبال کنید؛ آرام به چپ، راست، بالا و پایین بچرخانید.</li>
-        <li><b className="text-[#ECB122]">۳.</b> وقتی علامت سبز شد، خودتان «ثبت این جهت» را بزنید. عکس خودکار گرفته نمی‌شود.</li>
+        <li><b className="text-[#ECB122]">۳.</b> گوشی را ثابت نگه دارید؛ عکس واضح به‌صورت خودکار ذخیره می‌شود.</li>
         <li><b className="text-[#ECB122]">۴.</b> تا ثبت دیوارها، بخش‌های بالا و پایین، سقف و کف ادامه دهید؛ بعد به نقطه بعدی بروید.</li>
       </ol>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع عکس‌برداری هوشمند'}</button>
-      <p className="text-xs text-stone-500">عکس‌برداری کاملاً دستی و مرحله‌به‌مرحله است؛ سیستم جهت بعدی را نشان می‌دهد و عکس بدون تأیید شما گرفته نمی‌شود.</p>
+      <p className="text-xs text-stone-500">عکس‌برداری هدایت‌شده و خودکار است؛ سیستم فقط هنگام رسیدن به جهت درست و تشخیص تصویر واضح عکس می‌گیرد.</p>
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 min-h-0 bg-black">
           <video ref={video} muted playsInline autoPlay onClick={markDoor} className="h-full w-full object-cover cursor-crosshair" aria-label="دوربین ثبت تصاویر ملک؛ برای ثبت درگاه فضای بعدی پس از تکمیل فضا روی درب بزنید"/>
@@ -575,7 +576,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
               <div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div></div>
             </div>
             <div className="h-1.5 rounded-full bg-white/20 mt-2 overflow-hidden"><div className="h-full bg-[#ECB122]" style={{width:(guide.total?guide.count/guide.total*100:0)+"%"}}/></div>
-            <p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ دکمه ثبت عکس را بزنید.":!aim?"حسگر جهت گوشی را فعال کنید.":"نقطه زرد را با چرخاندن گوشی به مرکز حلقه برسانید."}</p>
+            <p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ گوشی را ثابت نگه دارید تا عکس خودکار ثبت شود.":!aim?"حسگر جهت گوشی را فعال کنید.":"نقطه زرد را با چرخاندن گوشی به مرکز حلقه برسانید."}</p>
             {error&&<p className="text-xs text-red-200 mt-1">{error}</p>}
           </div>
         {doorDraft&&<div className="absolute inset-0 z-30 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
@@ -588,7 +589,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       </main>
       <footer className={stage==='capture'?"absolute z-20 inset-x-0 bottom-0 p-3 pb-[max(14px,env(safe-area-inset-bottom))] space-y-2 bg-gradient-to-t from-black/95 via-black/70 to-transparent":"p-4 space-y-3 pb-[max(16px,env(safe-area-inset-bottom))]"}>
          <div className="flex items-center gap-2">
-            {guide.next?<button type="button" disabled={busy||!recording||!hit||!aim} onClick={()=>{if(!guide.next||!hit)return;forceCaptureRef.current=true;setStatus("در حال ثبت عکس این جهت...");}} className={"flex-1 min-h-[54px] rounded-2xl font-black "+(hit?"bg-[#ECB122] text-black":"bg-white/15 border border-white/25 text-white opacity-60")}><Camera size={20} className="inline ml-2"/> {hit?"ثبت این جهت":"فلش را دنبال کنید"}</button>:<button type="button" disabled={busy||!recording||(currentRoom.positions||[]).length>=3} onClick={()=>void addNextPosition()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40"><ArrowRight size={20} className="inline ml-2"/> {(currentRoom.positions||[]).length>=3?"حداکثر ۳ نقطه ثبت شد":"ثبت نقطه بعدی"}</button>}
+            {guide.next?<div className="flex-1 min-h-[54px] rounded-2xl bg-white/10 border border-white/15 px-3 flex items-center justify-center gap-2 text-center"><span className="w-2.5 h-2.5 rounded-full bg-[#ECB122] animate-pulse"/><span className="font-bold text-sm">{savedFlash?"عکس واضح ذخیره شد":"ثبت خودکار فعال است"}</span></div>:(currentRoom.positions||[]).length<3?<button type="button" disabled={busy||!recording} onClick={()=>void addNextPosition()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40"><ArrowRight size={20} className="inline ml-2"/> ثبت نقطه بعدی</button>:<div className="flex-1 min-h-[54px] rounded-2xl bg-white/10 border border-white/15 px-3 flex items-center justify-center text-center text-sm font-bold">این فضا را از درگاه به اتاق بعدی وصل کنید</div>}
            <button type="button" disabled={busy||doorSaving} onClick={()=>void finish()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black"><Square size={18} className="inline ml-2"/> پایان و ذخیره ({frames.length})</button>
          </div>
       </footer>
