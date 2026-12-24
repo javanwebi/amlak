@@ -220,7 +220,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     try{
       const orient=window.DeviceOrientationEvent as unknown as {requestPermission?:()=>Promise<string>};
       if(typeof orient?.requestPermission==='function'){
-        try{await orient.requestPermission();}catch{/* quality capture still available */}
+        const permission=await orient.requestPermission();
+        if(permission!=='granted')throw new Error('برای نمایش فلش راهنما، اجازه دسترسی به حسگر حرکت گوشی را فعال کنید.');
       }
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
       const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
@@ -528,7 +529,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
   const allComplete=rooms.every(r=>(r.positions||[]).length>=2&&(r.positions||[]).every(p=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id),undefined).next))&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
   const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
-  const direction=guide.next&&aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'این نقطه کامل شد؛ برای برداشت از موقعیت بعدی ۱ تا ۲ متر جابه‌جا شوید.';
+  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):'این نقطه کامل شد؛ برای برداشت از موقعیت بعدی ۱ تا ۲ متر جابه‌جا شوید.';
   const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-125,Math.min(125,wrap180(guide.next.yaw-aim.yaw)*3)):0;
   const aimY=guide.next&&aim?Math.max(-115,Math.min(115,(aim.pitch-guide.next.pitch)*3)):0;
   const hit=Boolean(guide.next&&aim&&targetAligned(guide.next,aim.yaw,aim.pitch,aim.velocity));
@@ -543,7 +544,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
       <h3 className="text-2xl font-black">ثبت آسان تصاویر ملک</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از یک نقطه ثابت شروع کنید؛ فلش جهت را دنبال کنید و فقط وقتی کادر سبز شد، خودتان دکمه ثبت عکس را بزنید.</p>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از وسط اتاق بایستید و گوشی را روبه‌رو، در ارتفاع سینه نگه دارید. فلش روی تصویر می‌گوید به کدام سمت بچرخید یا گوشی را بالا و پایین ببرید. وقتی علامت سبز شد، خودتان «ثبت این جهت» را بزنید. این کار را تا تکمیل همه جهت‌ها ادامه دهید.</p>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع عکس‌برداری هوشمند'}</button>
       <p className="text-xs text-stone-500">عکس‌برداری کاملاً دستی و مرحله‌به‌مرحله است؛ سیستم جهت بعدی را نشان می‌دهد و عکس بدون تأیید شما گرفته نمی‌شود.</p>
