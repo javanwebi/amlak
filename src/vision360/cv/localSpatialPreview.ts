@@ -3,7 +3,7 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; positionId?: string; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; pairCount?: number; translation?: Vec3; scale: 'relative' };
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a: Vec3,b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm = (a: Vec3) => Math.hypot(...a);
@@ -51,7 +51,7 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   };
   const pos=triangulate(best),neg=triangulate(mul(best,-1)),points=pos.length>=neg.length?pos:neg;
   if(points.length<12||points.length/bestInliers.length<0.55)return null;
-  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative'};
+  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,translation:pos.length>=neg.length?best:mul(best,-1),scale:'relative'};
 }
 export async function decodeFeatures(blob:Blob){
   const bitmap=await createImageBitmap(blob);
