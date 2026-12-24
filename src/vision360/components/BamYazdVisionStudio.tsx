@@ -12,6 +12,7 @@ import {
   Eye,
   Footprints,
   Lock,
+  Loader2,
   Plus,
   RefreshCw,
   Shield,
