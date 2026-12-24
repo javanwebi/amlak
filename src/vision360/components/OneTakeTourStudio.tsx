@@ -531,9 +531,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
   const allComplete=rooms.every(r=>(r.positions||[]).length>=2&&(r.positions||[]).every(p=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id),undefined).next))&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
   const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
-  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):'این نقطه کامل شد؛ برای برداشت از موقعیت بعدی ۱ تا ۲ متر جابه‌جا شوید.';
-  const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-125,Math.min(125,wrap180(guide.next.yaw-aim.yaw)*3)):0;
-  const aimY=guide.next&&aim?Math.max(-115,Math.min(115,(aim.pitch-guide.next.pitch)*3)):0;
+  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):'این نقطه کامل شد؛ ۱ تا ۲ متر جابه‌جا شوید و «ثبت نقطه بعدی» را بزنید. پس از تکمیل نقاط، برای ورود به اتاق بعد روی درگاه بزنید.';
+  const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-48,Math.min(48,wrap180(guide.next.yaw-aim.yaw)*1.25)):0;
+  const aimY=guide.next&&aim?Math.max(-48,Math.min(48,(aim.pitch-guide.next.pitch)*1.25)):0;
   const hit=Boolean(guide.next&&aim&&targetAligned(guide.next,aim.yaw,aim.pitch,aim.velocity));
   const confirmedDoors=(manifest?.doors||[]).filter(d=>d.arrivalTime!==undefined);
   const seek=(ms:number)=>{const v=playback.current;if(!v)return;try{v.currentTime=Number.isFinite(v.duration)?Math.min(v.duration,ms/1000):ms/1000;}catch{}};
