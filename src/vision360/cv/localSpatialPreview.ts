@@ -4,6 +4,31 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; positionId?: string; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; pairCount?: number; translation?: Vec3; scale: 'relative' };
+/** Merge sequential pair reconstructions into one approximate, relative world frame. */
+export function mergeRelativeClouds(segments:LocalCloud[],voxelSize=0.035):LocalCloud|null{
+  if(!segments.length||!Number.isFinite(voxelSize)||voxelSize<=0)return null;
+  let origin:Vec3=[0,0,0];
+  const voxels=new Map<string,CloudPoint>();
+  let firstKey='',secondKey='',inliers=0,pairCount=0;
+  for(const segment of segments){
+    if(!segment.translation)break;
+    if(!firstKey)firstKey=segment.firstKey;
+    secondKey=segment.secondKey;
+    inliers+=segment.inliers;
+    pairCount++;
+    for(const point of segment.points){
+      const world={x:point.x+origin[0],y:point.y+origin[1],z:point.z+origin[2],color:point.color};
+      const key=Math.round(world.x/voxelSize)+':'+Math.round(world.y/voxelSize)+':'+Math.round(world.z/voxelSize);
+      if(!voxels.has(key))voxels.set(key,world);
+    }
+    origin=[origin[0]+segment.translation[0],origin[1]+segment.translation[1],origin[2]+segment.translation[2]];
+  }
+  const points=[...voxels.values()];
+  return points.length>=12&&pairCount
+    ?{points,firstKey,secondKey,inliers,pairCount,scale:'relative'}
+    :null;
+}
+
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a: Vec3,b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm = (a: Vec3) => Math.hypot(...a);
