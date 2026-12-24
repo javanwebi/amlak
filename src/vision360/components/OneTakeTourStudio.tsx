@@ -12,6 +12,7 @@ import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
 import { guideState, targetAligned, guideInstruction, wrap180, type ScanPhase } from '../cv/guidedPhotoPlan';
 import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
+import { createGaussianPreviewPly } from '../cv/gaussianPreviewPly';
 
 type Chunk = { key:string; mime:string };
 type RoomPosition = {id:string;name:string;orderIndex:number;headingYaw?:number};
@@ -21,6 +22,7 @@ type DoorDraft = {blob:Blob;url:string;x:number;y:number;time:number;sourceId:st
 type RoomFrame = SpatialFrame & {roomId?:string;positionId?:string;transition?:boolean;roll?:number;metrics?:VisionFrameMetrics;targetId?:string;guideYaw?:number};
 type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:RoomFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null;rooms?:Room[];doors?:Door[];activeRoomId?:string;activePositionId?:string;roomViewProjectId?:string;captureMode?:'guided-photo' };
 const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTourViewer})));
+const GaussianSplatViewer=lazy(()=>import('../spatial3d/GaussianSplatViewer').then(m=>({default:m.GaussianSplatViewer})));
 const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0,scanPhase:'walls',positions:[{id:'entry-position-1',name:'نقطه ۱',orderIndex:0,headingYaw:0}],activePositionId:'entry-position-1'};
 const positionKey=(roomId:string,positionId:string)=>roomId+'::'+positionId;
@@ -99,6 +101,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const aimUpdated=useRef(0);
   const stableAt=useRef(0);
   const [mode,setMode]=useState<'route'|'cloud'>('route');
+  const [splatPreviewBuffer,setSplatPreviewBuffer]=useState<ArrayBuffer|null>(null);
+  const [splatPreviewOpen,setSplatPreviewOpen]=useState(false);
+  const [splatPreparing,setSplatPreparing]=useState(false);
   const [doorDraft,setDoorDraft]=useState<DoorDraft|null>(null);
   const [targetPreset,setTargetPreset]=useState<VisionSpacePreset>('bedroom');
   const [targetRoomId,setTargetRoomId]=useState<string|null>(null);
@@ -480,6 +485,26 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
+  const openSplatPreview=async()=>{
+    const cloud=manifestRef.current?.cloud;
+    if(!cloud||splatPreparing)return;
+    setSplatPreparing(true);setError('');setStatus('در حال آماده‌سازی نمایشگر سه‌بعدی...');
+    try{
+      const ply=createGaussianPreviewPly(cloud,6000);
+      const buffer=await ply.arrayBuffer();
+      setSplatPreviewBuffer(buffer);setSplatPreviewOpen(true);
+      setStatus('نمایشگر سه‌بعدی آماده است؛ این نمایش ابرنقاط است، نه سطح بسته و اندازه‌گیری‌شده.');
+    }catch(err){setError(err instanceof Error?err.message:'ساخت پیش‌نمایش سه‌بعدی ناموفق بود.');}
+    finally{setSplatPreparing(false);}
+  };
+  const downloadSpatialPly=()=>{
+    const cloud=manifestRef.current?.cloud;if(!cloud)return;
+    try{
+      const url=URL.createObjectURL(createGaussianPreviewPly(cloud,6000));
+      const a=document.createElement('a');a.href=url;a.download='bam-yazd-relative-point-cloud.ply';a.click();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1500);
+    }catch(err){setError(err instanceof Error?err.message:'خروجی PLY ساخته نشد.');}
+  };
   const buildRoomViews=async()=>{
     if(busy||!manifestRef.current)return;
     const source=normalizeDraft(manifestRef.current);
@@ -644,7 +669,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
       <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} {manifest?.stopped?'':'پیش‌نویس هنوز نهایی نشده است؛ تصاویر ثبت‌شده محفوظ هستند.'}</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
       <div className="flex gap-2"><button onClick={()=>setMode('route')} className={'flex-1 p-3 rounded-xl font-bold text-sm '+(mode==='route'?'bg-[#ECB122] text-black':'bg-white/10')}>عکس‌های ثبت‌شده</button><button disabled={!manifest?.cloud} onClick={()=>setMode('cloud')} className={'flex-1 p-3 rounded-xl font-bold text-sm disabled:opacity-40 '+(mode==='cloud'?'bg-[#ECB122] text-black':'bg-white/10')}>ابرنقاط سه‌بعدی</button></div>
-      {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud}/>:<>
+      {mode==='cloud'&&manifest?.cloud?<div className="space-y-3"><CloudView cloud={manifest.cloud}/><div className="grid grid-cols-2 gap-2"><button disabled={splatPreparing} onClick={()=>void openSplatPreview()} className="rounded-xl bg-[#ECB122] text-black font-black p-3 text-xs disabled:opacity-50">{splatPreparing?'در حال آماده‌سازی...':'نمایشگر سه‌بعدی تعاملی'}</button><button onClick={downloadSpatialPly} className="rounded-xl bg-white/10 border border-white/15 p-3 text-xs font-bold">دانلود مدل PLY</button></div><p className="text-[11px] text-stone-400 leading-5">فایل PLY برای نمایش و بررسی ابرنقاط رنگی ساخته می‌شود. این فایل مش بسته، مدل معماری دقیق یا خروجی واقعی Gaussian Splatting آموزش‌دیده نیست.</p></div>:<>
         {videoUrl?<video ref={playback} src={videoUrl} controls playsInline onTimeUpdate={()=>{const v=playback.current,end=transitionEndRef.current;if(v&&end!==null&&v.currentTime*1000>=end){v.pause();transitionEndRef.current=null;}}} className="w-full rounded-2xl bg-black max-h-[45vh]"/>:previewUrl?<img src={previewUrl} className="w-full rounded-2xl max-h-[45vh] object-contain bg-black" alt="فریم واقعی مسیر"/>:<p className="text-sm text-stone-400">هنوز فریمی ثبت نشده است.</p>}
         {frames.length>0&&<div className="flex items-center gap-3"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowRight size={20}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#ECB122]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowLeft size={20}/></button></div>}
         {frames.length>0&&<div className="text-center text-xs text-stone-400">ایستگاه {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
@@ -660,5 +685,16 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> دانلود عکس‌ها و داده‌های ثبت‌شده</button>
       <button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="w-full p-3 rounded-xl border border-white/15 text-sm flex items-center justify-center gap-2"><Film size={18}/> ثبت جدید</button>
     </main>}
+    {splatPreviewOpen&&splatPreviewBuffer&&<div className="fixed inset-0 z-[10020] bg-[#141416] flex flex-col" dir="rtl">
+      <header className="shrink-0 min-h-[58px] px-4 py-2 border-b border-white/10 flex items-center justify-between gap-3">
+        <div><div className="font-black text-sm">نمایش سه‌بعدی ابرنقاط</div><div className="text-[10px] text-stone-400">مقیاس نسبی · بدون سطح بسته یا اندازه‌گیری متریک</div></div>
+        <button type="button" onClick={()=>setSplatPreviewOpen(false)} className="shrink-0 rounded-xl bg-white/10 px-4 py-2 text-sm font-bold">بازگشت</button>
+      </header>
+      <div className="flex-1 min-h-0">
+        <Suspense fallback={<div className="h-full flex items-center justify-center text-sm text-stone-300">در حال بارگذاری نمایشگر سه‌بعدی...</div>}>
+          <GaussianSplatViewer localModelBuffer={splatPreviewBuffer} localModelFormat="ply" propertyTitle={title} onFallbackPanorama={()=>setSplatPreviewOpen(false)}/>
+        </Suspense>
+      </div>
+    </div>}
   </div>,document.body);
 }
