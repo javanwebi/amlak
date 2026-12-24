@@ -25,10 +25,16 @@ self.onmessage=async(e:MessageEvent<{frames:Array<{meta:SpatialFrame;blob:Blob}>
       }
     }
     if(!pairs.length)throw new Error('برای بازسازی فضایی، حداقل دو موقعیت عکس‌برداری در یک فضا لازم است.');
+    // Decode each image once; pairwise re-decoding is expensive on mobile devices.
+    const decoded=new Map<string,Awaited<ReturnType<typeof decodeFeatures>>>();
+    for(let i=0;i<frames.length;i++){
+      decoded.set(frames[i].meta.key,await decodeFeatures(frames[i].blob));
+      self.postMessage({type:'decode-progress',done:i+1,total:frames.length});
+    }
     let best:LocalCloud|null=null;
     for(let i=0;i<pairs.length;i++){
-      const [a,b]=pairs[i];
-      const af=await decodeFeatures(a.blob),bf=await decodeFeatures(b.blob);
+      const [a,b]=pairs[i],af=decoded.get(a.meta.key),bf=decoded.get(b.meta.key);
+      if(!af||!bf)continue;
       const result=reconstructPair(a.meta,b.meta,af.features,bf.features,af.rgba);
       if(result&&(!best||result.inliers>best.inliers))best=result;
       self.postMessage({type:'progress',done:i+1,total:pairs.length});
