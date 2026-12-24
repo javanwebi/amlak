@@ -1556,6 +1556,8 @@ export function BamYazdVisionStudio({
         onClose={()=>setOneTakeOpen(false)}
         onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}
         onRoomViewsBuilt={async builtProject=>{
+          // Keep the completed local project in the parent state even if cloud upload is unavailable.
+          const localProject=await persistProject(builtProject);
           if(!isAuthenticated){
             setNotice({type:'info',text:'تور روی این دستگاه ذخیره شد؛ برای ذخیره در فضای ابری وارد حساب کاربری شوید.'});
             return;
@@ -1563,14 +1565,14 @@ export function BamYazdVisionStudio({
           setSyncingCloud(true);
           try{
             const cloudResult=await syncVisionProjectToCloud({
-              project:builtProject,
+              project:localProject,
               targetPropertyId:propertyDraftKey,
               publishIfValid:false,
               onProgress:msg=>setNotice({type:'info',text:msg}),
             });
             const nextMeta={tourId:cloudResult.tour.propertyId,syncedAt:new Date().toISOString(),published:false};
             const updated=await persistProject({
-              ...builtProject,
+              ...localProject,
               cloudSyncedTourId:nextMeta.tourId,
               cloudLastSyncedAt:nextMeta.syncedAt,
             });
