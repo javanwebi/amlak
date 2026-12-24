@@ -292,6 +292,22 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}
   };
   const arriveRef=useRef(arrive);arriveRef.current=arrive;
+  const addNextPosition=async()=>{
+    const current=manifestRef.current,roomId=activeRoomRef.current,positionId=activePositionRef.current;
+    if(!current||busy||pendingRef.current)return;
+    const complete=guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||current.rooms?.find(r=>r.id===roomId)?.positions?.[0]?.id)===positionId),guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+    if(complete.next)return;
+    const room=current.rooms?.find(r=>r.id===roomId);if(!room)return;
+    const positions=room.positions||[];if(positions.length>=3)return;
+    const id=roomId+'-position-'+(positions.length+1)+'-'+freshId().slice(0,6);
+    const headingYaw=pose.current&&performance.now()-pose.current.time<1800?pose.current.yaw:0;
+    try{
+      await enqueue(m=>({...m,activePositionId:id,rooms:(m.rooms||[]).map(r=>r.id===roomId?{...r,activePositionId:id,positions:[...(r.positions||[]),{id,name:'نقطه '+(positions.length+1),orderIndex:positions.length,headingYaw}]}:r)}));
+      activePositionRef.current=id;guideOrigins.current[positionKey(roomId,id)]=headingYaw;
+      lastHash.current='';lastPose.current=null;stableAt.current=0;
+      setStatus('۱ تا ۲ متر در همین فضا جابه‌جا شوید و بخشی از محیط قبلی را در تصویر نگه دارید؛ سپس نشانگر را دنبال کنید.');
+    }catch(err){setError(err instanceof Error?err.message:'ثبت موقعیت جدید ناموفق بود.');}
+  };
   useEffect(()=>{
     if(stage!=='capture'||!pendingEntry||manifestRef.current?.captureMode==='guided-photo')return;
     const c=document.createElement('canvas');c.width=32;c.height=24;
