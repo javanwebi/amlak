@@ -7,7 +7,7 @@ import type { BlobAssetRecord } from '../types';
 import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
 import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
-import type { LocalCloud, SpatialFrame } from '../cv/localSpatialPreview';
+import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
 type Chunk = { key:string; mime:string };
 type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:SpatialFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null };
@@ -242,7 +242,8 @@ export function OneTakeTourStudio({projectId,title,onClose}:Props){
         b.width=Math.round(c.width*r);b.height=Math.round(c.height*r);
         const bc=b.getContext('2d',{willReadFrequently:true});if(!bc)return;
         bc.drawImage(c,0,0,b.width,b.height);
-        const {metrics}=analyzeFrameQuality(bc.getImageData(0,0,b.width,b.height).data,b.width,b.height,currentPose?.velocity||0);
+        const rgba=bc.getImageData(0,0,b.width,b.height).data;
+        const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose?.velocity||0);
         if(metrics.sharpnessScore<18){setStatus('تصویر تار است؛ یک لحظه گوشی را ثابت نگه دارید.');return;}
         if(metrics.underexposedRatio>0.48||metrics.overexposedRatio>0.45){setStatus('نور محیط کافی نیست؛ آرام به بخش روشن‌تر بچرخید.');return;}
         const angle=currentPose&&lastPose.current?angularDistanceSphericalDeg(currentPose.yaw,currentPose.pitch,lastPose.current.yaw,lastPose.current.pitch):0;
@@ -252,7 +253,7 @@ export function OneTakeTourStudio({projectId,title,onClose}:Props){
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
         const key='one-take:'+m.id+':frame:'+freshId();
-        const meta:SpatialFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,sharpness:metrics.sharpnessScore};
+        const meta:SpatialFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height)};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
         setStatus('تصویر واضح ذخیره شد؛ آرام ادامه دهید.');
@@ -301,6 +302,7 @@ export function OneTakeTourStudio({projectId,title,onClose}:Props){
     }catch{setError('ساخت بسته خروجی ناموفق بود.');}finally{setBusy(false);}
   };
   const frames=manifest?.frames||[];
+  const openings=frames.reduce<number[]>((list,f,i)=>{if(f.doorway&&(!list.length||f.timestampMs-frames[list[list.length-1]].timestampMs>=4000))list.push(i);return list;},[]);
   const floor=frames.some(f=>f.pitch!==null&&f.pitch< -45),ceiling=frames.some(f=>f.pitch!==null&&f.pitch>45);
   const go=(i:number)=>{const index=Math.min(frames.length-1,Math.max(0,i));setSelected(index);if(playback.current&&frames[index]&&Number.isFinite(playback.current.duration)){playback.current.currentTime=Math.min(playback.current.duration,frames[index].timestampMs/1000);}};
   return createPortal(<div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] text-white bg-[#101115] flex flex-col overflow-hidden">
@@ -332,9 +334,10 @@ export function OneTakeTourStudio({projectId,title,onClose}:Props){
         {videoUrl?<video ref={playback} src={videoUrl} controls playsInline className="w-full rounded-2xl bg-black max-h-[45vh]"/>:previewUrl?<img src={previewUrl} className="w-full rounded-2xl max-h-[45vh] object-contain bg-black" alt="فریم واقعی مسیر"/>:<p className="text-sm text-stone-400">هنوز فریمی ثبت نشده است.</p>}
         {frames.length>0&&<div className="flex items-center gap-3"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowRight size={20}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#ECB122]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowLeft size={20}/></button></div>}
         {frames.length>0&&<div className="text-center text-xs text-stone-400">ایستگاه {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
+        {openings.length>0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">درگاه‌های احتمالی در مسیر</h3><div className="flex gap-2 overflow-x-auto">{openings.map((i,n)=><button key={frames[i].key} onClick={()=>go(i)} className="shrink-0 rounded-xl bg-white/10 px-4 py-3 text-xs">درگاه {n+1} · {formatTime(frames[i].timestampMs)}</button>)}</div><p className="text-xs text-stone-400">پیشنهاد تصویری است؛ برای بررسی هر درگاه روی آن بزنید.</p></div>}
       </>}
       <button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="w-full py-4 rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40">{busy?'در حال پردازش...':'ساخت پیش‌نمایش فضایی روی گوشی'}</button>
-      <p className="text-xs text-stone-400 leading-6">پیمایش تصویری از فریم‌های واقعی است. پردازش فضایی بدون GPU پولی، فعلاً ابرنقاط محدود می‌سازد؛ مدل فوتورئال کل خانه یا تشخیص خودکار درها هنوز آماده نیست.</p>
+      <p className="text-xs text-stone-400 leading-6">پیمایش تصویری از فریم‌های واقعی است. پردازش فضایی بدون GPU پولی، فعلاً ابرنقاط محدود می‌سازد؛ مدل فوتورئال کل خانه و تشخیص قطعی اتاق‌ها هنوز آماده نیست.</p>
       <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> خروجی تصاویر، ویدیو و داده‌ها</button>
       <button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="w-full p-3 rounded-xl border border-white/15 text-sm flex items-center justify-center gap-2"><Film size={18}/> برداشت جدید</button>
     </main>}
