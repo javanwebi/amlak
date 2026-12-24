@@ -22,30 +22,33 @@ function horizontalRing(section:GuideTarget['section'],origin:number,pitch:numbe
 }
 
 /** Walls first, then a dedicated floor sweep, then a dedicated ceiling sweep. */
-export function guideTargets(origin:number,fov:Fov=DEFAULT_FOV,phase:ScanPhase='walls'):GuideTarget[]{
+export function guideTargets(origin:number,fov:Fov=DEFAULT_FOV,phase:ScanPhase='walls',positionIndex=0):GuideTarget[]{
   if(phase==='complete')return [];
-  if(phase==='walls')return [
-    ...horizontalRing('walls',origin,0,'eye',fov),
-    ...horizontalRing('upper',origin,34,'upper',fov,true),
-    ...horizontalRing('lower',origin,-34,'lower',fov),
-  ];
+  if(phase==='walls'){
+    // The first point creates the full horizon panorama. Later perimeter points
+    // are deliberately short: face into the room and take three overlapping views.
+    if(positionIndex===0)return horizontalRing('walls',origin,0,'eye',fov);
+    const tolerance=20;
+    return [
+      {id:'walls-path-left',yaw:wrap180(origin-30),pitch:0,section:'walls',yawTolerance:tolerance,pitchTolerance:10},
+      {id:'walls-path-center',yaw:wrap180(origin),pitch:0,section:'walls',yawTolerance:tolerance,pitchTolerance:10},
+      {id:'walls-path-right',yaw:wrap180(origin+30),pitch:0,section:'walls',yawTolerance:tolerance,pitchTolerance:10},
+    ];
+  }
   if(phase==='floor')return [
-    ...horizontalRing('floor',origin,-48,'floor-edge',fov),
-    ...horizontalRing('floor',origin,-72,'floor-detail',fov,true),
+    ...horizontalRing('floor',origin,-58,'floor-sweep',fov),
     {id:'floor-nadir',yaw:wrap180(origin),pitch:-86,section:'floor',yawTolerance:180,pitchTolerance:6},
   ];
   return [
-    ...horizontalRing('ceiling',origin,48,'ceiling-edge',fov,true),
-    ...horizontalRing('ceiling',origin,72,'ceiling-detail',fov),
+    ...horizontalRing('ceiling',origin,58,'ceiling-sweep',fov,true),
     {id:'ceiling-zenith',yaw:wrap180(origin),pitch:86,section:'ceiling',yawTolerance:180,pitchTolerance:6},
   ];
 }
-
-export function guideState(frames:GuidedFrame[],fallback:number|undefined,fov:Fov=DEFAULT_FOV,phase:ScanPhase='walls'){
+export function guideState(frames:GuidedFrame[],fallback:number|undefined,fov:Fov=DEFAULT_FOV,phase:ScanPhase='walls',positionIndex=0){
   const first=frames.find(f=>Number.isFinite(f.guideYaw)&&f.targetId);
   const origin=first?.guideYaw??fallback??0;
   const done=new Set(frames.filter(f=>!f.transition&&f.targetId).map(f=>f.targetId));
-  const targets=guideTargets(origin,first?.hfov&&first?.vfov?{hfov:first.hfov,vfov:first.vfov}:fov,phase);
+  const targets=guideTargets(origin,first?.hfov&&first?.vfov?{hfov:first.hfov,vfov:first.vfov}:fov,phase,positionIndex);
   return {origin,count:targets.filter(t=>done.has(t.id)).length,total:targets.length,next:targets.find(t=>!done.has(t.id))||null,targets,done};
 }
 export function targetAligned(target:GuideTarget,yaw:number,pitch:number,velocity:number){
