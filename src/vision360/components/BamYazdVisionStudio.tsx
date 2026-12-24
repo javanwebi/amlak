@@ -1548,7 +1548,42 @@ export function BamYazdVisionStudio({
         </div>
       )}
 
-      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
+      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio
+        projectId={project.id}
+        title={project.title || propertyTitle || 'تور ملک'}
+        propertyDraftKey={propertyDraftKey}
+        propertyType={propertyType || project.propertyType}
+        onClose={()=>setOneTakeOpen(false)}
+        onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}
+        onRoomViewsBuilt={async builtProject=>{
+          if(!isAuthenticated){
+            setNotice({type:'info',text:'تور روی این دستگاه ذخیره شد؛ برای ذخیره در فضای ابری وارد حساب کاربری شوید.'});
+            return;
+          }
+          setSyncingCloud(true);
+          try{
+            const cloudResult=await syncVisionProjectToCloud({
+              project:builtProject,
+              targetPropertyId:propertyDraftKey,
+              publishIfValid:false,
+              onProgress:msg=>setNotice({type:'info',text:msg}),
+            });
+            const nextMeta={tourId:cloudResult.tour.propertyId,syncedAt:new Date().toISOString(),published:false};
+            const updated=await persistProject({
+              ...builtProject,
+              cloudSyncedTourId:nextMeta.tourId,
+              cloudLastSyncedAt:nextMeta.syncedAt,
+            });
+            setCloudMeta(nextMeta);
+            emitSummary(updated,tourEnabled,nextMeta);
+            setNotice({type:'success',text:'تور و تصاویر فضاها با موفقیت در فضای ابری ذخیره شد؛ برای انتشار عمومی تأیید نهایی لازم است.'});
+          }catch(err){
+            setNotice({type:'error',text:err instanceof Error?err.message:'ذخیره ابری تور ناموفق بود؛ نسخه محلی محفوظ است.'});
+          }finally{
+            setSyncingCloud(false);
+          }
+        }}
+      /></Suspense>}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
