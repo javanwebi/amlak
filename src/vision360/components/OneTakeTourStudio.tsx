@@ -124,6 +124,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const elapsedStart=useRef(0);
   const writeQueue=useRef<Promise<void>>(Promise.resolve());
   const frameTask=useRef<Promise<void>|null>(null);
+  const forceCaptureRef=useRef(false);
   const storageFailed=useRef(false);
   const recordingStopped=useRef<Promise<void>>(Promise.resolve());
   const worker=useRef<Worker|null>(null);
