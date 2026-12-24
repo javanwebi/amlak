@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build",
+    "build": "bun run test:tour && tsc --noEmit -p tsconfig.tour.json && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:tour": "tsx --test src/vision360/cv/guidedPhotoPlan.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

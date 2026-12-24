@@ -384,6 +384,8 @@ export function SmartWalkCameraStudio({
   const completedSectorsCount = CAPTURE_DIRECTIONS_META.filter((m) => sectorComplete(m.direction)).length;
   const nextMissingSector = CAPTURE_DIRECTIONS_META.find((m) => !sectorComplete(m.direction));
   const allSectorsCovered = completedSectorsCount === 6;
+  const nextDirection = CAPTURE_DIRECTIONS_META.find(m=>sectorCounts[m.direction]<requiredPerSector[m.direction]);
+  const nextDirectionHint = !nextDirection ? 'تمام جهت‌ها ثبت شد' : nextDirection.direction==='ceiling' ? 'گوشی را به‌آرامی بالا بگیرید؛ سقف را ثبت کنید' : nextDirection.direction==='floor' ? 'گوشی را به‌آرامی رو به کف بگیرید' : `آرام به سمت ${nextDirection.labelFa} بچرخید و در جای خود بمانید`;
 
   // Capture a single validated frame into IndexedDB
   const captureValidatedFrame = useCallback(
@@ -867,7 +869,9 @@ export function SmartWalkCameraStudio({
                   : 'bg-[#141416]/85 text-white'
               }`}
             >
-              {liveHintFa}
+              <div>{liveHintFa}</div>
+              {phase==='sector_scan' && <div className="mt-2 text-[#ECB122] text-sm font-black">{nextDirectionHint}</div>}
+              {phase==='sector_scan' && !sensorActive && <div className="mt-1 text-[11px] text-white">برای ثبت دستی ابتدا جهت درست را انتخاب کنید؛ حسگر جهت در دسترس نیست.</div>}
             </div>
           </div>
         )}

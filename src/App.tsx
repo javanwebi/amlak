@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { AdvisorContactModal } from './components/AdvisorContactModal';
 import { AiConsultantWidget } from './components/AiConsultantWidget';
 import { Footer, MobileBottomNav } from './components/Footer';
@@ -15,8 +16,14 @@ import { PropertyDetailPage } from './pages/PropertyDetailPage';
 import { SearchPage } from './pages/SearchPage';
 import { SubmitPropertyPage } from './pages/SubmitPropertyPage';
 
+const TourDemoPage = lazy(() => import('./pages/TourDemoPage').then(m=>({default:m.TourDemoPage})));
+
 function AppRouter() {
   const { pathname } = useApp();
+
+  if (pathname === '/tour-demo' || pathname === '/tour-demo/') {
+    return <Suspense fallback={<div dir="rtl" className="p-8">در حال آماده سازی محیط آزمایش...</div>}><TourDemoPage /></Suspense>;
+  }
 
   // Admin panel uses its own dedicated workspace shell (without public header/footer/mobile bar)
   if (pathname.startsWith('/admin')) {

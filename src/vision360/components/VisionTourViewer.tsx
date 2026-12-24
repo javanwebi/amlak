@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SphericalCanvas, type SphericalCanvasHandle } from '../../tour360/SphericalCanvas';
 import {
   ArrowRight,
   Bath,
@@ -334,7 +335,7 @@ export function VisionTourViewer({
   });
   const [draftHotspotKind, setDraftHotspotKind] = useState<HotspotKind>('ground_step');
   const [draftHotspotLabel, setDraftHotspotLabel] = useState('');
-  const [fallbackPanX, setFallbackPanX] = useState(50);
+  const fallbackCanvasRef = useRef<SphericalCanvasHandle>(null);
 
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const [nodeFullUrls, setNodeFullUrls] = useState<Record<string, string>>({});
@@ -1216,28 +1217,8 @@ export function VisionTourViewer({
           </div>
         ) : webglFailed ? (
           <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-[#141416]">
-            {activeUrl ? (
-              <div
-                className="w-full h-full bg-cover bg-no-repeat transition-[background-position] duration-150"
-                style={{
-                  backgroundImage: `url(${activeUrl})`,
-                  backgroundPosition: `${fallbackPanX}% 50%`,
-                  backgroundSize: '200% 100%',
-                }}
-              />
-            ) : null}
-            <div className="absolute bottom-24 inset-x-4 max-w-md mx-auto bg-[#1B1B1F]/95 border border-white/15 rounded-xl p-3 flex items-center gap-3">
-              <span className="text-xs text-[#B8B8C2] shrink-0">چرخش افقی (حالت سازگار):</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={fallbackPanX}
-                onChange={(e) => setFallbackPanX(Number(e.target.value))}
-                aria-label="چرخش افقی پانوراما"
-                className="flex-1 accent-[#ECB122]"
-              />
-            </div>
+            {activeUrl ? <SphericalCanvas ref={fallbackCanvasRef} key={activeNodeId} src={activeUrl} label={activeSpace?.name || 'فضای ملک'} /> : null}
+            <div className="pointer-events-none absolute top-3 inset-x-4 text-center text-xs text-white"><span className="inline-block bg-black/70 rounded-full px-3 py-2">تصویر را به چهار جهت بکشید</span></div>
           </div>
         ) : (
           <div
@@ -1279,12 +1260,13 @@ export function VisionTourViewer({
         />
 
         {/* Zoom Controls */}
-        {!webglFailed && viewerReady && (
+        {(webglFailed || viewerReady) && (
           <div className="absolute left-4 bottom-24 z-20 flex flex-col gap-2">
             <button
               type="button"
               aria-label="بزرگ‌نمایی"
               onClick={() => {
+                if(webglFailed){fallbackCanvasRef.current?.zoomBy(-14);return;}
                 const cur = viewerRef.current?.getHfov?.() ?? 95;
                 viewerRef.current?.setHfov?.(Math.max(42, cur - 14), 180);
               }}
@@ -1296,6 +1278,7 @@ export function VisionTourViewer({
               type="button"
               aria-label="کوچک‌نمایی"
               onClick={() => {
+                if(webglFailed){fallbackCanvasRef.current?.zoomBy(14);return;}
                 const cur = viewerRef.current?.getHfov?.() ?? 95;
                 viewerRef.current?.setHfov?.(Math.min(118, cur + 14), 180);
               }}

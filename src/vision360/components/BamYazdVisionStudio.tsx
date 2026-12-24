@@ -12,6 +12,7 @@ import {
   Eye,
   Footprints,
   Lock,
+  Loader2,
   Plus,
   RefreshCw,
   Shield,
@@ -179,6 +180,9 @@ export function BamYazdVisionStudio({
   const [stitchingNodeId, setStitchingNodeId] = useState<string | null>(null);
   const [stitchProgress, setStitchProgress] = useState<StitchProgressEvent | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const authenticatedRef=useRef(isAuthenticated);
+  authenticatedRef.current=isAuthenticated;
   const [exportingZip, setExportingZip] = useState(false);
   const [cloudMeta, setCloudMeta] = useState<{
     tourId?: string;
@@ -216,7 +220,7 @@ export function BamYazdVisionStudio({
         proj.spaces.find((s) => s.existsInProperty);
       const entranceReady = Boolean(entranceSpace?.nodes.some((n) => Boolean(n.panoramaBlobKey)));
       const mandatoryReady = Boolean(
-        !enabled || (entranceReady && r.entranceReady && r.allExistingConfirmed)
+        !enabled || (entranceReady && r.entranceReady && r.allExistingConfirmed && Boolean(proj.ownerPublishApproved) && (!authenticatedRef.current || Boolean(meta.published)))
       );
 
       onStatusChangeRef.current?.({
@@ -430,14 +434,11 @@ export function BamYazdVisionStudio({
   const nextActionTarget = useMemo(() => {
     if (!project) return null;
     const entrance = existingSpaces.find((s) => s.isMandatoryStart) || existingSpaces[0];
-    if (entrance && !entrance.nodes.some((n) => Boolean(n.panoramaBlobKey))) {
-      return { space: entrance, node: entrance.nodes[0], isEntrance: true };
-    }
-    const nextUnscanned = existingSpaces.find(
-      (s) => !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
-    );
-    if (nextUnscanned) {
-      return { space: nextUnscanned, node: nextUnscanned.nodes[0], isEntrance: false };
+    const entryIncomplete=entrance?.nodes.find(n=>!isNodeCompleteAndVerified(n));
+    if (entrance && entryIncomplete) return {space:entrance,node:entryIncomplete,isEntrance:true};
+    for(const space of existingSpaces){
+      const node=space.nodes.find(n=>!isNodeCompleteAndVerified(n));
+      if(node)return {space,node,isEntrance:Boolean(space.isMandatoryStart)};
     }
     return null;
   }, [project, existingSpaces]);
@@ -681,6 +682,7 @@ export function BamYazdVisionStudio({
       // Update node calibration & directions
       const nextProj: VisionProject = {
         ...project,
+        ownerPublishApproved:false,
         calibrationProfile: params.calibration,
         spaces: project.spaces.map((sp) =>
           sp.id !== spaceId
@@ -705,6 +707,12 @@ export function BamYazdVisionStudio({
       pendingWalkEdgeRef.current = null;
 
       await runStitchForNode(savedProj, spaceId, nodeId, pendingEdge || undefined);
+      const verifiedProject=await visionDb.getProject(savedProj.id) || savedProj;
+      const verifiedNode=verifiedProject.spaces.find(s=>s.id===spaceId)?.nodes.find(n=>n.id===nodeId);
+      if(!isNodeCompleteAndVerified(verifiedNode)){
+        setNotice({type:'error',text:'این فضا هنوز کیفیت کامل ندارد؛ با دکمه ادامه اسکن، جهت‌های ناقص را تکمیل کنید.'});
+        return;
+      }
 
       if (params.mode === 'finish_tour') {
         setNotice({ type: 'success', text: 'تور کل خانه ذخیره شد؛ حالا می‌توانید نام فضاها و درگاه‌های ورود را بررسی کنید.' });
@@ -713,8 +721,8 @@ export function BamYazdVisionStudio({
 
       // Continue through every discovered space; append generic spaces when the initial plan is exhausted.
       if (params.mode === 'stitch_and_walk_next' && sourceSpace) {
-        const nextSpace = existingSpaces.find(
-          (s) => s.id !== spaceId && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
+        const nextSpace = verifiedProject.spaces.filter(s=>s.existsInProperty).find(
+          s => s.id !== spaceId && s.nodes.some(n=>!isNodeCompleteAndVerified(n))
         );
         let workingProj = await visionDb.getProject(savedProj.id);
         if (!workingProj) workingProj = savedProj;
@@ -732,7 +740,7 @@ export function BamYazdVisionStudio({
           workingProj = await persistProject({ ...workingProj, spaces: [...workingProj.spaces, targetSpace] });
         }
         const targetSpaceId = targetSpace.id;
-        let targetNodeId = targetSpace.nodes[0]?.id;
+        let targetNodeId = targetSpace.nodes.find(n=>!isNodeCompleteAndVerified(n))?.id;
 
         if (!targetNodeId) {
           const newNode = createDefaultCaptureNode({
@@ -784,11 +792,38 @@ export function BamYazdVisionStudio({
         setCameraTarget({
           spaceId: targetSpaceId,
           nodeId: targetNodeId,
+          nextDestinationLabel:workingProj.spaces.find(s=>s.existsInProperty&&s.id!==targetSpaceId&&s.nodes.some(n=>!isNodeCompleteAndVerified(n)))?.name,
         });
       }
     },
     [cameraTarget, existingSpaces, persistProject, project, runStitchForNode]
   );
+
+  const handleFinishTour = async () => {
+    if(!project || finalizing || stitchingNodeId || syncingCloud)return;
+    const spaces=project.spaces.filter(s=>s.existsInProperty);
+    if(!evaluateWorkflowReadiness(project).canUnlockAmenities || spaces.some(s=>s.nodes.some(n=>!isNodeCompleteAndVerified(n)))){
+      setNotice({type:'error',text:'ابتدا همه فضاهای موجود را کامل تصویربرداری کنید.'});return;
+    }
+    setFinalizing(true);
+    try{
+      let complete=await persistProject({...project,hotspots:confirmVerifiedSpaceLinks(project),ownerPublishApproved:!isAuthenticated});
+      if(isAuthenticated){
+        const res=await syncVisionProjectToCloud({project:complete,targetPropertyId:complete.propertyDraftKey || propertyDraftKey,publishIfValid:true,onProgress:text=>setNotice({type:'info',text})});
+        if(!res.publishedOnServer){await persistProject({...complete,ownerPublishApproved:false});throw Error('تور در سرور ذخیره شد اما هنوز شرایط انتشار کامل را ندارد.');}
+        const meta={tourId:res.tour.propertyId,syncedAt:new Date().toISOString(),published:true};
+        cloudMetaRef.current=meta;setCloudMeta(meta);
+        complete=await persistProject({...complete,ownerPublishApproved:true,cloudSyncedTourId:meta.tourId,cloudLastSyncedAt:meta.syncedAt});
+        emitSummary(complete,true,meta);
+      }
+      setNotice({type:'success',text:'تور کامل آماده است؛ برای مشاهده خانه روی نمایش تور بزنید.'});
+    }catch(err){
+      // Do not indicate final approval after interrupted cloud sync.
+      const latest=await visionDb.getProject(project.id).catch(()=>null);
+      if(latest)await persistProject({...latest,ownerPublishApproved:false}).catch(()=>{});
+      setNotice({type:'error',text:err instanceof Error?err.message:'تکمیل تور ناموفق بود، دوباره تلاش کنید.'});
+    }finally{setFinalizing(false);}
+  };
 
   const handleOpenCamera = (
     space: VisionSpace,
@@ -796,7 +831,7 @@ export function BamYazdVisionStudio({
     focusDirections?: CaptureDirection[]
   ) => {
     const nextUnscanned = existingSpaces.find(
-      (s) => s.id !== space.id && !s.nodes.some((n) => Boolean(n.panoramaBlobKey))
+      (s) => s.id !== space.id && s.nodes.some(n=>!isNodeCompleteAndVerified(n))
     );
     setCameraTarget({
       spaceId: space.id,
@@ -1037,9 +1072,9 @@ export function BamYazdVisionStudio({
 
       {project && (
         <section className="rounded-3xl bg-[#141416] text-white p-5 space-y-4" data-testid="one-take-tour-entry">
-          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">تور مجازی با درگاه‌های قابل لمس</h3><p className="text-xs text-stone-400 mt-1">یک فیلم پیوسته · انتخاب درب در تصویر زنده</p></div></div>
-          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>شروع فیلم</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>روی درب بزنید</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ورود و ثبت فضا</div></div>
-          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع ثبت تور مجازی'}</button>
+          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">ثبت هوشمند تور ملک</h3><p className="text-xs text-stone-400 mt-1">فیلم‌برداری پیوسته · راهنمای نقطه‌به‌نقطه</p></div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>دنبال کردن نشانگر</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ثبت کامل فضا</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ورود به اتاق بعد</div></div>
+          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع فیلم‌برداری تور'}</button>
           {localWalkthrough&&<p className="text-xs text-stone-300 text-center">{localWalkthrough.rooms} فضا · {localWalkthrough.frames} تصویر روی این دستگاه؛ هنوز انتشار عمومی نشده.</p>}
           <button type="button" className="w-full text-xs text-stone-400 py-2" onClick={()=>setLegacyOpen(v=>!v)}>{legacyOpen?'بستن':'نمایش'} اسکن ۳۶۰ و تورهای قبلی</button>
         </section>
@@ -1192,15 +1227,17 @@ export function BamYazdVisionStudio({
               <button
                 type="button"
                 data-testid="smart-walk-preview-cta"
+                disabled={finalizing || Boolean(stitchingNodeId)}
                 onClick={() => {
+                  if(!project.ownerPublishApproved || (isAuthenticated && !cloudMeta.published)){void handleFinishTour();return;}
                   setViewerEditable(false);
                   setViewerInitialNodeId(readyNodes[0]?.node.id);
                   setViewerOpen(true);
                 }}
-                className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 min-h-[52px] rounded-xl bg-[#ECB122] hover:bg-[#F5BF37] disabled:opacity-50 text-[#141416] text-sm font-black inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <Eye className="w-5 h-5" />
-                <span>پیش‌نمایش تور مجازی</span>
+                {finalizing ? <Loader2 className="w-5 h-5 animate-spin"/> : <Eye className="w-5 h-5" />}
+                <span>{finalizing?'در حال تکمیل خودکار تور...':project.ownerPublishApproved && (!isAuthenticated || cloudMeta.published)?'نمایش کامل تور خانه':'تأیید نهایی و ساخت تور خانه'}</span>
               </button>
             )}
 
@@ -1291,6 +1328,7 @@ export function BamYazdVisionStudio({
                           </span>
                         </button>
                       )}
+                      {!sp.isMandatoryWorkflow && readySpNodes.length===0 && <button type="button" disabled={Boolean(stitchingNodeId)||finalizing} onClick={()=>void persistProject({...project,ownerPublishApproved:false,spaces:project.spaces.map(item=>item.id===sp.id?{...item,existsInProperty:false}:item)})} className="min-h-[40px] px-2 rounded-lg text-xs text-[#D4D4DF]">ندارد</button>}
                       {primaryNode && (
                         <button
                           type="button"
@@ -1459,6 +1497,8 @@ export function BamYazdVisionStudio({
                     <span>{exportingZip ? 'در حال ساخت ZIP...' : 'خروجی پشتیبان ZIP'}</span>
                   </button>
 
+
+
                   <label className="min-h-[38px] px-3 rounded-lg bg-[#2A2A33] hover:bg-[#383844] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5 text-[#ECB122]" />
                     <span>ورود فایل ZIP</span>
@@ -1523,11 +1563,49 @@ export function BamYazdVisionStudio({
         </div>
       )}
 
-      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
+      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio
+        projectId={project.id}
+        title={project.title || propertyTitle || 'تور ملک'}
+        propertyDraftKey={propertyDraftKey}
+        propertyType={propertyType || project.propertyType}
+        onClose={()=>setOneTakeOpen(false)}
+        onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}
+        onRoomViewsBuilt={async builtProject=>{
+          // Keep the completed local project in the parent state even if cloud upload is unavailable.
+          const localProject=await persistProject(builtProject);
+          if(!isAuthenticated){
+            setNotice({type:'info',text:'تور روی این دستگاه ذخیره شد؛ برای ذخیره در فضای ابری وارد حساب کاربری شوید.'});
+            return;
+          }
+          setSyncingCloud(true);
+          try{
+            const cloudResult=await syncVisionProjectToCloud({
+              project:localProject,
+              targetPropertyId:propertyDraftKey,
+              publishIfValid:false,
+              onProgress:msg=>setNotice({type:'info',text:msg}),
+            });
+            const nextMeta={tourId:cloudResult.tour.propertyId,syncedAt:new Date().toISOString(),published:false};
+            const updated=await persistProject({
+              ...localProject,
+              cloudSyncedTourId:nextMeta.tourId,
+              cloudLastSyncedAt:nextMeta.syncedAt,
+            });
+            setCloudMeta(nextMeta);
+            emitSummary(updated,tourEnabled,nextMeta);
+            setNotice({type:'success',text:'تور و تصاویر فضاها با موفقیت در فضای ابری ذخیره شد؛ برای انتشار عمومی تأیید نهایی لازم است.'});
+          }catch(err){
+            setNotice({type:'error',text:err instanceof Error?err.message:'ذخیره ابری تور ناموفق بود؛ نسخه محلی محفوظ است.'});
+          }finally{
+            setSyncingCloud(false);
+          }
+        }}
+      /></Suspense>}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
         <SmartWalkCameraStudio
+          key={activeCameraNode.id}
           projectId={project.id}
           space={activeCameraSpace}
           node={activeCameraNode}
