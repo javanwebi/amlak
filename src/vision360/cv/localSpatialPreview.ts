@@ -19,7 +19,7 @@ export function mergeRelativeClouds(segments:LocalCloud[],voxelSize=0.035):Local
     for(const point of segment.points){
       const world={x:point.x+origin[0],y:point.y+origin[1],z:point.z+origin[2],color:point.color};
       const key=Math.round(world.x/voxelSize)+':'+Math.round(world.y/voxelSize)+':'+Math.round(world.z/voxelSize);
-      const rgb=world.color.match(/\\d+(?:\\.\\d+)?/g)?.slice(0,3).map(Number)||[180,180,180];
+      const rgb=world.color.match(/\d+(?:\.\d+)?/g)?.slice(0,3).map(Number)||[180,180,180];
       const current=voxels.get(key);
       if(current){current.r+=rgb[0];current.g+=rgb[1];current.b+=rgb[2];current.count++;}
       else voxels.set(key,{point:world,r:rgb[0],g:rgb[1],b:rgb[2],count:1});
