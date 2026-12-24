@@ -4,6 +4,39 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; positionId?: string; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; pairCount?: number; translation?: Vec3; scale: 'relative' };
+/**
+ * Select sharp, angularly diverse views from one capture position.
+ * A quality-only top-N would cluster near-identical views; this balances
+ * sharpness with the minimum angular distance to already selected cameras.
+ */
+export function selectSpatialFrameKeys(frames:SpatialFrame[],limit=4):string[]{
+  const count=Math.max(1,Math.min(12,Math.floor(limit)||4));
+  if(frames.length<=count)return frames.map(frame=>frame.key);
+  const forward=(frame:SpatialFrame):Vec3=>{
+    const m=frame.rotation;
+    return m?normalizeVec3([m[2],m[5],m[8]]):[0,0,1];
+  };
+  const quality=[...frames].map(frame=>Number.isFinite(frame.sharpness)?frame.sharpness:0);
+  const minQ=Math.min(...quality),maxQ=Math.max(...quality),range=Math.max(1,maxQ-minQ);
+  const qualityScore=(index:number)=>(quality[index]-minQ)/range;
+  const selected:number[]=[];
+  const remaining=new Set(frames.map((_,index)=>index));
+  while(selected.length<count&&remaining.size){
+    let best=-1,bestScore=-Infinity;
+    for(const index of remaining){
+      const direction=forward(frames[index]);
+      const separation=selected.length
+        ?Math.min(...selected.map(other=>Math.acos(Math.max(-1,Math.min(1,dot(direction,forward(frames[other])))))*180/Math.PI))
+        :0;
+      const score=selected.length?separation+12*qualityScore(index):qualityScore(index);
+      if(score>bestScore){best=index;bestScore=score;}
+    }
+    if(best<0)break;
+    selected.push(best);remaining.delete(best);
+  }
+  return selected.map(index=>frames[index]).sort((a,b)=>a.timestampMs-b.timestampMs).map(frame=>frame.key);
+}
+
 /** Merge sequential pair reconstructions into one approximate, relative world frame. */
 export function mergeRelativeClouds(segments:LocalCloud[],voxelSize=0.035):LocalCloud|null{
   if(!segments.length||!Number.isFinite(voxelSize)||voxelSize<=0)return null;
