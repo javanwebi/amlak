@@ -670,6 +670,14 @@ export function attachBidirectionalWalkEdge(params: {
   const kind = isSameSpace ? 'ground_step' : 'room_entry';
   const targetSpace = project.spaces.find((s) => s.id === targetSpaceId);
   const sourceSpace = project.spaces.find((s) => s.id === sourceSpaceId);
+  const sourceNode = sourceSpace?.nodes.find((n) => n.id === sourceNodeId);
+  const doorwayYawCandidates = sourceNode?.stitchDiagnostics?.doorwayCandidatesYaw || [];
+  const nearestDoorway = doorwayYawCandidates
+    .map((yaw) => ({ yaw, distance: angularDistanceSphericalDeg(yaw, 0, forwardYawDeg, 0) }))
+    .sort((a, b) => a.distance - b.distance)[0];
+  // Prefer a visually detected doorway near the recorded walking heading; otherwise keep the
+  // measured heading so a real traversed connection is never lost because CV missed the door.
+  const entryYaw = nearestDoorway && nearestDoorway.distance <= 42 ? nearestDoorway.yaw : forwardYawDeg;
 
   const filtered = project.hotspots.filter(
     (h) =>
@@ -686,9 +694,9 @@ export function attachBidirectionalWalkEdge(params: {
     targetSceneId: targetSpaceId,
     sourceNodeId,
     targetNodeId,
-    yaw: wrapDeg180(forwardYawDeg),
+    yaw: wrapDeg180(entryYaw),
     pitch: isSameSpace ? -18 : -4,
-    targetYaw: wrapDeg180(forwardYawDeg),
+    targetYaw: wrapDeg180(entryYaw),
     targetPitch: 0,
     preserveHeading: isSameSpace,
     roomPreset: targetSpace?.preset,
@@ -708,9 +716,9 @@ export function attachBidirectionalWalkEdge(params: {
     targetSceneId: sourceSpaceId,
     sourceNodeId: targetNodeId,
     targetNodeId: sourceNodeId,
-    yaw: wrapDeg180(forwardYawDeg + 180),
+    yaw: wrapDeg180(entryYaw + 180),
     pitch: isSameSpace ? -18 : -4,
-    targetYaw: wrapDeg180(forwardYawDeg + 180),
+    targetYaw: wrapDeg180(entryYaw + 180),
     targetPitch: 0,
     preserveHeading: isSameSpace,
     roomPreset: sourceSpace?.preset,
