@@ -120,23 +120,26 @@ export function ensurePannellumAssetsLoaded(): Promise<void> {
         .pnlm-container { background: #141416 !important; font-family: 'Vazirmatn', sans-serif !important; }
         .pnlm-load-box, .pnlm-lbar, .pnlm-lmsg { display: none !important; }
 
-        /* Street View Floor Perspective Arrow Marker */
+        /* Street View floor step: compact, tappable circular ground marker. */
         .by-street-arrow {
-          width: 64px; height: 64px; margin-left: -32px; margin-top: -32px;
+          width: 54px; height: 54px; margin-left: -27px; margin-top: -27px;
           border-radius: 9999px;
-          background: radial-gradient(circle, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 68%, rgba(255,255,255,0) 100%);
-          border: 2px solid rgba(255, 255, 255, 0.92);
+          background: radial-gradient(circle at 50% 42%, rgba(255,255,255,0.96) 0 12%, rgba(255,255,255,0.34) 14% 28%, rgba(255,255,255,0.12) 54%, rgba(255,255,255,0.02) 72%);
+          border: 2px solid rgba(255, 255, 255, 0.94);
           color: #FFFFFF;
           display: flex; align-items: center; justify-content: center;
-          box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+          box-shadow: 0 5px 18px rgba(0, 0, 0, 0.42), inset 0 0 0 5px rgba(255,255,255,0.12);
           cursor: pointer;
-          transform: perspective(120px) rotateX(48deg);
+          transform: perspective(150px) rotateX(54deg);
           transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+          -webkit-tap-highlight-color: transparent;
         }
-        .by-street-arrow:hover {
-          transform: perspective(120px) rotateX(42deg) scale(1.14);
-          background: rgba(236, 177, 34, 0.42);
+        .by-street-arrow:hover, .by-street-arrow:focus-visible {
+          transform: perspective(150px) rotateX(48deg) scale(1.12);
+          background: radial-gradient(circle, rgba(236,177,34,0.88) 0 18%, rgba(236,177,34,0.28) 22% 64%, rgba(236,177,34,0.08) 70%);
           border-color: #ECB122;
+          outline: 2px solid rgba(255,255,255,0.9);
+          outline-offset: 3px;
         }
 
         /* Dedicated Room Doorway Entry Badge */
@@ -695,7 +698,7 @@ export function VisionTourViewer({
 
           if (isGroundArrow) {
             div.innerHTML =
-              '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
+              '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#26231d" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 14 5-5 5 5"/></svg>';
             const tip = document.createElement('span');
             tip.className = 'by-hotspot-tooltip';
             tip.textContent = hs.label;
