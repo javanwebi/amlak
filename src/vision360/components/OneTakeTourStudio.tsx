@@ -511,7 +511,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
           const inputs:Array<{record:VisionFrameRecord;blob:Blob}>=[];
           for(const frame of selected){
             const asset=await visionDb.getBlobAsset(frame.key);if(!asset)continue;
-  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):currentPhase==='walls'?'چرخش این نقطه کامل شد؛ به نقطه بعدی در امتداد دیوار بروید یا اسکن دیوارها را پایان دهید.':currentPhase==='floor'?'کف این نقطه کامل شد؛ به موقعیت بعدی بروید.':currentPhase==='ceiling'?'سقف این نقطه کامل شد؛ به موقعیت بعدی بروید.':'این فضا کامل شد؛ درگاه اتاق بعدی را انتخاب کنید.';
+            const direction=findNearestDirectionForPose(frame.yaw!,frame.pitch!);
             const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':frame.pitch!>22?'upper':frame.pitch!< -22?'lower':'horizon';
             const metrics=frame.metrics||{sharpnessScore:frame.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
             inputs.push({record:{id:frame.key,projectId:project.id,spaceId,nodeId:node.id,direction,slotId:frame.key,ring,sensorYawDeg:frame.yaw!,sensorPitchDeg:frame.pitch!,sensorRollDeg:frame.roll||0,hfovDeg:frame.hfov,vfovDeg:frame.vfov,width:frame.width,height:frame.height,imageBlobKey:frame.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+frame.timestampMs).toISOString()},blob:asset.blob});
@@ -574,7 +574,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},currentPhase);
   const allComplete=rooms.every(r=>r.scanPhase==='complete'&&(r.positions||[]).length>=2)&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
   const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
-  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):'این نقطه کامل شد؛ ۱ تا ۲ متر جابه‌جا شوید و «ثبت نقطه بعدی» را بزنید. پس از تکمیل نقاط، برای ورود به اتاق بعد روی درگاه بزنید.';
+  const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):currentPhase==='walls'?'چرخش این نقطه کامل شد؛ به نقطه بعدی در امتداد دیوار بروید یا اسکن دیوارها را پایان دهید.':currentPhase==='floor'?'کف این نقطه کامل شد؛ به موقعیت بعدی بروید.':currentPhase==='ceiling'?'سقف این نقطه کامل شد؛ به موقعیت بعدی بروید.':'این فضا کامل شد؛ درگاه اتاق بعدی را انتخاب کنید.';
   const phaseLabel=currentPhase==='walls'?'مرحله ۱ · دور تا دور دیوارها و گوشه‌ها':currentPhase==='floor'?'مرحله ۲ · کف از تمام موقعیت‌ها':currentPhase==='ceiling'?'مرحله ۳ · سقف از تمام موقعیت‌ها':'این اتاق کامل شد';
   const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-48,Math.min(48,wrap180(guide.next.yaw-aim.yaw)*1.25)):0;
   const aimY=guide.next&&aim?Math.max(-48,Math.min(48,(aim.pitch-guide.next.pitch)*1.25)):0;
