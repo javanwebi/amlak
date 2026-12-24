@@ -247,7 +247,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const discardDoor=()=>{if(doorDraft)URL.revokeObjectURL(doorDraft.url);setDoorDraft(null);doorBusyRef.current=false;};
   const markDoor=async(e:MouseEvent<HTMLVideoElement>)=>{
     if(!running.current||pendingRef.current||doorBusyRef.current||!video.current||video.current.readyState<2)return;
-    const current=manifestRef.current;if(current?.captureMode==='guided-photo'){const room=current.rooms?.find(r=>r.id===activeRoomRef.current);const positions=room?.positions||[];const roomComplete=room?.scanPhase==='complete'&&positions.length>=2;if(!roomComplete){setStatus('ابتدا حداقل دو نقطه این فضا را کامل کنید؛ از هر نقطه عکس ۳۶۰ بگیرید.');return;}}
+    const current=manifestRef.current;if(current?.captureMode==='guided-photo'){const room=current.rooms?.find(r=>r.id===activeRoomRef.current);const positions=room?.positions||[];const roomComplete=room?.scanPhase==='complete'&&positions.length>=2;if(!roomComplete){setStatus('ابتدا دور دیوارها، سپس کف و سقف را از تمام موقعیت‌های ثبت‌شده کامل کنید.');return;}}
     const v=video.current,point=imagePoint(e.clientX,e.clientY,v.getBoundingClientRect(),v.videoWidth,v.videoHeight);
     if(!point)return;
     const {x,y}=point;
@@ -403,7 +403,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===guidePositionId&&!frame.transition);
         const plan=guideState(positionFrames,guideOrigins.current[originKey],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},room.scanPhase||'walls');
         const target=plan.next;
-        if(!target){setStatus('این نقطه کامل است. ۱ تا ۲ متر جابه‌جا شوید و دکمه «ثبت نقطه بعدی» را بزنید.');return;}
+        if(!target){setStatus(room.scanPhase==='walls'?'چرخش این موقعیت کامل شد؛ برای ادامه در امتداد دیوار حرکت کنید یا اسکن دیوارها را پایان دهید.':room.scanPhase==='floor'?'کف این موقعیت کامل شد؛ دکمه موقعیت بعدی را بزنید.':room.scanPhase==='ceiling'?'سقف این موقعیت کامل شد؛ دکمه موقعیت بعدی را بزنید.':'این اتاق کامل شد؛ روی درگاه اتاق بعدی بزنید.');return;}
         if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){stableAt.current=0;setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
         if(currentPose.velocity>5){stableAt.current=0;setStatus('جهت درست است؛ حرکت را متوقف کنید و گوشی را ثابت نگه دارید.');return;}
         if(!stableAt.current){stableAt.current=nowMs;setStatus('جهت درست است؛ در حال تشخیص وضوح تصویر...');return;}
@@ -590,12 +590,12 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
       <h3 className="text-2xl font-black">ثبت آسان تصاویر ملک</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از وسط اتاق بایستید و گوشی را روبه‌رو، در ارتفاع سینه نگه دارید. فلش روی تصویر می‌گوید به کدام سمت بچرخید یا گوشی را بالا و پایین ببرید. وقتی به جهت راهنما رسیدید، گوشی را ثابت نگه دارید تا سیستم پس از بررسی وضوح عکس را خودکار ذخیره کند.</p>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. ابتدا در مرکز اتاق یک دور کامل بزنید. سپس با راهنمایی سیستم در امتداد دیوارها به سمت راست حرکت کنید و موقعیت‌های بعدی را ثبت کنید. بعد از تکمیل دیوارها، از همان موقعیت‌ها کل کف و سپس سقف را اسکن کنید. عکس‌های واضح خودکار ذخیره می‌شوند.</p>
       <ol className="w-full max-w-sm text-right text-sm text-stone-200 space-y-2 bg-white/5 border border-white/10 rounded-2xl p-4">
-        <li><b className="text-[#ECB122]">۱.</b> وسط اتاق بایستید؛ گوشی را در ارتفاع سینه و روبه‌رو نگه دارید.</li>
-        <li><b className="text-[#ECB122]">۲.</b> فلش را دنبال کنید؛ آرام به چپ، راست، بالا و پایین بچرخانید.</li>
-        <li><b className="text-[#ECB122]">۳.</b> گوشی را ثابت نگه دارید؛ عکس واضح به‌صورت خودکار ذخیره می‌شود.</li>
-        <li><b className="text-[#ECB122]">۴.</b> تا ثبت دیوارها، بخش‌های بالا و پایین، سقف و کف ادامه دهید؛ بعد به نقطه بعدی بروید.</li>
+        <li><b className="text-[#ECB122]">۱.</b> وسط اتاق بایستید و یک دور کامل ۳۶۰ درجه بچرخید.</li>
+        <li><b className="text-[#ECB122]">۲.</b> به سمت راست در امتداد دیوارها حرکت کنید؛ در هر گوشه یا حدود ۱ تا ۱٫۵ متر جلوتر، نقطه بعدی را ثبت کنید.</li>
+        <li><b className="text-[#ECB122]">۳.</b> پس از تکمیل دیوارها، از هر موقعیت کل کف را دور تا دور بگیرید.</li>
+        <li><b className="text-[#ECB122]">۴.</b> در پایان از هر موقعیت سقف را ثبت کنید؛ سپس درگاه اتاق بعدی را انتخاب کنید.</li>
       </ol>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع عکس‌برداری هوشمند'}</button>
@@ -603,13 +603,13 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 min-h-0 bg-black">
           <video ref={video} muted playsInline autoPlay onClick={markDoor} className="h-full w-full object-cover cursor-crosshair" aria-label="دوربین ثبت تصاویر ملک؛ برای ثبت درگاه فضای بعدی پس از تکمیل فضا روی درب بزنید"/>
-         <div className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+68px))] flex items-center justify-between gap-2 bg-black/45 backdrop-blur-md p-3 rounded-2xl"><span className="font-bold text-sm truncate">{currentRoom.name}</span><span className="text-sm font-bold tabular-nums">{frames.length} عکس ذخیره‌شده</span></div>
+         <div className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+68px))] flex items-center justify-between gap-2 bg-black/45 backdrop-blur-md p-3 rounded-2xl"><div className="min-w-0"><span className="block font-bold text-sm truncate">{currentRoom.name}</span><span className="block text-[11px] text-stone-200">{phaseLabel} · {currentPosition?.name||"نقطه شروع"}</span></div><span className="text-sm font-bold tabular-nums shrink-0">{frames.length} عکس ذخیره‌شده</span></div>
           <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <div className="relative w-36 h-36 rounded-full border-2 border-white/65 bg-black/10">
+            <div className={"relative w-36 h-36 rounded-full border-2 bg-black/10 "+(hit?"border-emerald-400":"border-white/65")}>
               <span className="absolute left-1/2 top-0 bottom-0 w-px bg-white/35 -translate-x-1/2"/>
               <span className="absolute top-1/2 left-0 right-0 h-px bg-white/35 -translate-y-1/2"/>
               <span className="absolute left-1/2 top-1/2 w-3 h-3 rounded-full border-2 border-white -translate-x-1/2 -translate-y-1/2"/>
-              <span className="absolute left-1/2 top-1/2 w-7 h-7 rounded-full bg-[#ECB122] border-[3px] border-white shadow-lg flex items-center justify-center text-black font-black" style={{transform:"translate(calc(-50% + "+aimX+"px),calc(-50% + "+aimY+"px))"}}>•</span>
+              <span className={"absolute left-1/2 top-1/2 w-7 h-7 rounded-full border-[3px] border-white shadow-lg flex items-center justify-center text-black font-black "+(hit?"bg-emerald-400":"bg-[#ECB122]")} style={{transform:"translate(calc(-50% + "+aimX+"px),calc(-50% + "+aimY+"px))"}}>•</span>
             </div>
             <div className="text-center text-[11px] font-bold text-white bg-black/55 rounded-full px-3 py-1 mt-2">نقطه زرد را به مرکز حلقه نزدیک کنید</div>
           </div>
