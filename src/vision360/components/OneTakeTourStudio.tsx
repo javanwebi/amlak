@@ -305,7 +305,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       await enqueue(m=>({...m,activePositionId:id,rooms:(m.rooms||[]).map(r=>r.id===roomId?{...r,activePositionId:id,positions:[...(r.positions||[]),{id,name:'نقطه '+(positions.length+1),orderIndex:positions.length,headingYaw}]}:r)}));
       activePositionRef.current=id;guideOrigins.current[positionKey(roomId,id)]=headingYaw;
       stableAt.current=0;
-      setStatus('۱ تا ۲ متر در همین فضا جابه‌جا شوید و بخشی از محیط قبلی را در تصویر نگه دارید؛ سپس نشانگر را دنبال کنید.');
+      setStatus('۱ تا ۲ متر به سمت گوشه یا بخش دیگری از همین اتاق بروید؛ بخشی از محدوده قبلی را هم در دید نگه دارید. گوشی را ثابت کنید تا نقطه دوم خودکار ثبت شود.');
     }catch(err){setError(err instanceof Error?err.message:'ثبت موقعیت جدید ناموفق بود.');}
   };
   useEffect(()=>{
@@ -533,6 +533,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const allComplete=rooms.every(r=>(r.positions||[]).length>=2&&(r.positions||[]).every(p=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id),undefined).next))&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
   const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
   const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):'این نقطه کامل شد؛ ۱ تا ۲ متر جابه‌جا شوید و «ثبت نقطه بعدی» را بزنید. پس از تکمیل نقاط، برای ورود به اتاق بعد روی درگاه بزنید.';
+  const phaseLabel=!guide.next?'این نقطه کامل شد':guide.next.section==='walls'?'مرحله ۱ · دور تا دور دیوارها':guide.next.section==='upper'?'مرحله ۲ · قسمت‌های بالایی دیوار':guide.next.section==='lower'?'مرحله ۳ · قسمت‌های پایینی دیوار':guide.next.section==='floor'?'مرحله ۴ · کف و گوشه‌های پایین':'مرحله ۵ · سقف و گوشه‌های بالا';
   const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-48,Math.min(48,wrap180(guide.next.yaw-aim.yaw)*1.25)):0;
   const aimY=guide.next&&aim?Math.max(-48,Math.min(48,(aim.pitch-guide.next.pitch)*1.25)):0;
   const hit=Boolean(guide.next&&aim&&targetAligned(guide.next,aim.yaw,aim.pitch,aim.velocity));
@@ -573,7 +574,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
           <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/65 backdrop-blur-md p-3 text-center">
             <div className="flex items-center justify-center gap-3">
               <span className="text-4xl font-black text-[#ECB122]">{!aim?"◎":hit?"✓":Math.abs((guide.next?.pitch??0)-aim.pitch)>(guide.next?.pitchTolerance??0)?((guide.next?.pitch??0)>aim.pitch?"↑":"↓"):(wrap180((guide.next?.yaw??aim.yaw)-aim.yaw)>0?"→":"←")}</span>
-              <div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div></div>
+              <div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div><div className="text-[11px] text-[#ECB122] font-bold mt-1">{phaseLabel}</div></div>
             </div>
             <div className="h-1.5 rounded-full bg-white/20 mt-2 overflow-hidden"><div className="h-full bg-[#ECB122]" style={{width:(guide.total?guide.count/guide.total*100:0)+"%"}}/></div>
             <p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ گوشی را ثابت نگه دارید تا عکس خودکار ثبت شود.":!aim?"حسگر جهت گوشی را فعال کنید.":"نقطه زرد را با چرخاندن گوشی به مرکز حلقه برسانید."}</p>
