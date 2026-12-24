@@ -356,7 +356,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
         const roomId=activeRoomRef.current;
         if(!currentPose){stableAt.current=0;setStatus('حسگر جهت در دسترس نیست؛ اجازه حرکت و جهت گوشی را فعال کنید.');return;}
-        if(guideOrigins.current[roomId]===undefined)guideOrigins.current[roomId]=currentPose.yaw;
+        if(guideOrigins.current[positionKey(roomId,positionId)]===undefined)guideOrigins.current[positionKey(roomId,positionId)]=currentPose.yaw;
         const positionId=activePositionRef.current;
         const positionFrames=active.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||active.rooms?.find(r=>r.id===roomId)?.positions?.[0]?.id)===positionId);
         const g=guideState(positionFrames,guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
