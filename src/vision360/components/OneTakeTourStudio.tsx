@@ -76,7 +76,7 @@ function CloudView({cloud}:{cloud:LocalCloud}){
       onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY,id:e.pointerId};e.currentTarget.setPointerCapture(e.pointerId);}}
       onPointerMove={e=>{if(!drag.current)return;setYaw(v=>v+(e.clientX-drag.current!.x)*0.012);setPitch(v=>Math.max(-1.5,Math.min(1.5,v+(e.clientY-drag.current!.y)*0.012)));drag.current={x:e.clientX,y:e.clientY,id:e.pointerId};}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}/>
-    <p className="text-xs text-stone-400">ابرنقاط رنگی از تطبیق واقعی دو تصویر؛ مقیاس نسبی و بدون اندازه‌گیری متریک. با کشیدن تصویر بچرخانید.</p>
+    <p className="text-xs text-stone-400">ابرنقاط رنگیِ ادغام‌شده از {cloud.pairCount||1} اتصال بین موقعیت‌ها؛ مقیاس نسبی است و اندازه‌گیری متریک محسوب نمی‌شود. با کشیدن تصویر بچرخانید.</p>
   </div>;
 }
 export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType,onClose,onLocalDraftSaved,onRoomViewsBuilt}:Props){
@@ -475,7 +475,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       });
       if(!cloud)throw new Error('از این تصاویر نقاط سه‌بعدی قابل‌اعتماد استخراج نشد. تور تصویری شما محفوظ است؛ موقعیت‌ها باید هم‌پوشانی بصری بیشتری داشته باشند.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');setStatus('پیش‌نمایش ابرنقاط نسبی ساخته شد؛ این هنوز مش یا مدل حجمی کامل نیست.');
+      setMode('cloud');setStatus('ابرنقاط چندموقعیتی در یک مختصات نسبی ادغام شد؛ این خروجی هنوز مش بسته یا مدل حجمی نهایی نیست.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
