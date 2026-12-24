@@ -33,5 +33,5 @@ export function guideInstruction(target:GuideTarget,yaw:number,pitch:number){
   const dy=wrap180(target.yaw-yaw),dp=target.pitch-pitch;
   if(Math.abs(dp)>target.pitchTolerance)return dp>0?'گوشی را کمی بالا بگیرید':'گوشی را کمی پایین بگیرید';
   if(Math.abs(dy)>target.yawTolerance)return dy>0?'آرام به راست بچرخید':'آرام به چپ بچرخید';
-  return 'ثابت نگه دارید؛ عکس خودکار ثبت می‌شود';
+  return 'جهت درست است؛ دکمه «ثبت این جهت» را بزنید';
 }
