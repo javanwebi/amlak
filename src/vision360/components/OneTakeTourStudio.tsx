@@ -247,7 +247,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const discardDoor=()=>{if(doorDraft)URL.revokeObjectURL(doorDraft.url);setDoorDraft(null);doorBusyRef.current=false;};
   const markDoor=async(e:MouseEvent<HTMLVideoElement>)=>{
     if(!running.current||pendingRef.current||doorBusyRef.current||!video.current||video.current.readyState<2)return;
-    const current=manifestRef.current;if(current?.captureMode==='guided-photo'&&guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===activeRoomRef.current&&(f.positionId||current.rooms?.find(r=>r.id===activeRoomRef.current)?.positions?.[0]?.id)===activePositionRef.current),guideOrigins.current[positionKey(activeRoomRef.current,activePositionRef.current)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg}).next){setStatus('ابتدا جهت‌های باقیمانده این نقطه را کامل کنید.');return;}
+    const current=manifestRef.current;if(current?.captureMode==='guided-photo'){const room=current.rooms?.find(r=>r.id===activeRoomRef.current);const positions=room?.positions||[];const roomComplete=positions.length>=2&&positions.every(position=>!guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===activeRoomRef.current&&(f.positionId||positions[0]?.id)===position.id),undefined).next);if(!roomComplete){setStatus('ابتدا حداقل دو نقطه این فضا را کامل کنید؛ از هر نقطه عکس ۳۶۰ بگیرید.');return;}}
     const v=video.current,point=imagePoint(e.clientX,e.clientY,v.getBoundingClientRect(),v.videoWidth,v.videoHeight);
     if(!point)return;
     const {x,y}=point;
