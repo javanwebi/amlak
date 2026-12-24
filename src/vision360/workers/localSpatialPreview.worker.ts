@@ -40,7 +40,7 @@ self.onmessage=async(e:MessageEvent<{frames:InputFrame[]}>)=>{
       for(const a of left)for(const b of right){
         const af=decoded.get(a.meta.key),bf=decoded.get(b.meta.key);
         if(!af||!bf)continue;
-        const result=reconstructPair(a.meta,b.meta,af.features,bf.features,af.rgba);
+        const result=reconstructPair(a.meta,b.meta,af.features,bf.features,af.rgba,bf.rgba);
         if(result&&(!best||result.inliers>best.inliers))best=result;
       }
       if(!best||!best.translation){
