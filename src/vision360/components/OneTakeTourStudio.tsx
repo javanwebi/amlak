@@ -502,6 +502,22 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       setViewProject(project);setRoomViewOpen(true);setStatus(complete+' نقطه از '+ready+' نقطه با پوشش کامل ۳۶۰ ساخته شد.');
     }catch(err){setError(err instanceof Error?err.message:'ساخت تور ناموفق بود.');}finally{setBusy(false);}
   };
+  const openRoomViews=async()=>{
+    const id=manifestRef.current?.roomViewProjectId;if(!id)return;
+    try{const p=viewProject?.id===id?viewProject:await visionDb.getProject(id);if(!p)throw new Error('نمای ذخیره‌شده در حافظه یافت نشد.');setViewProject(p);setRoomViewOpen(true);}catch(e){setError(e instanceof Error?e.message:'باز کردن تور ناموفق بود.');}
+  };
+  const exportZip=async()=>{
+    if(!manifest||busy)return;setBusy(true);setError('');
+    try{
+      const zip=new JSZip();zip.file('manifest.json',JSON.stringify(manifest,null,2));
+      for(const door of manifest.doors||[]){const asset=await visionDb.getBlobAsset(door.anchorKey);if(asset)zip.file('doors/'+door.id+'.jpg',asset.blob);}
+      for(let i=0;i<manifest.frames.length;i++){const asset=await visionDb.getBlobAsset(manifest.frames[i].key);if(asset)zip.file('frames/'+String(i+1).padStart(4,'0')+'.jpg',asset.blob);}
+      const chunks:Blob[]=[];for(const chunk of manifest.chunks){const asset=await visionDb.getBlobAsset(chunk.key);if(asset)chunks.push(asset.blob);}
+      if(chunks.length)zip.file('video.'+(manifest.mime.includes('mp4')?'mp4':'webm'),new Blob(chunks,{type:manifest.mime}));
+      const blob=await zip.generateAsync({type:'blob',compression:'STORE'}),url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download='bamyzd-tour-'+manifest.id+'.zip';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
+    }catch{setError('ساخت بسته خروجی ناموفق بود.');}finally{setBusy(false);}
+  };
   const frames=manifest?.frames||[];
   const openings=frames.reduce<number[]>((list,f,i)=>{if(f.doorway&&(!list.length||f.timestampMs-frames[list[list.length-1]].timestampMs>=4000))list.push(i);return list;},[]);
   const rooms=manifest?.rooms?.length?manifest.rooms:[ROOT_ROOM],currentRoom=rooms.find(r=>r.id===(manifest?.activeRoomId||ROOT_ROOM.id))||rooms[0];
