@@ -229,8 +229,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       const track=cam.getVideoTracks()[0],settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
-      const m:Manifest=saved?{...saved,stopped:false,roomViewProjectId:undefined}:{version:1,id:freshId(),projectId,startedAt:now(),frames:[],chunks:[],mime:'',stopped:false,durationMs:0,rooms:[ROOT_ROOM],doors:[],activeRoomId:ROOT_ROOM.id,captureMode:'guided-photo'};
-      activeRoomRef.current=m.activeRoomId||ROOT_ROOM.id;const crossing=(m.doors||[]).find(d=>d.arrivalTime===undefined)||null;pendingRef.current=crossing;setPendingEntry(crossing);setSelectedRoom(activeRoomRef.current);setViewProject(null);setRoomViewOpen(false);
+      const m:Manifest=normalizeDraft(saved?{...saved,stopped:false,roomViewProjectId:undefined}:{version:1,id:freshId(),projectId,startedAt:now(),frames:[],chunks:[],mime:'',stopped:false,durationMs:0,rooms:[ROOT_ROOM],doors:[],activeRoomId:ROOT_ROOM.id,activePositionId:ROOT_ROOM.activePositionId,captureMode:'guided-photo'});
+      activeRoomRef.current=m.activeRoomId||ROOT_ROOM.id;activePositionRef.current=m.activePositionId||m.rooms![0].positions![0].id;const crossing=(m.doors||[]).find(d=>d.arrivalTime===undefined)||null;pendingRef.current=crossing;setPendingEntry(crossing);setSelectedRoom(activeRoomRef.current);setViewProject(null);setRoomViewOpen(false);
       if(!saved)guideOrigins.current={};stableAt.current=0;setSavedFlash(false);
       await visionDb.saveBlobAssets([record(projectId,manifestKey(m.id),textBlob(m)),record(projectId,pointerKey(projectId),textBlob({id:m.id}))]);
       publish(m);setSelected(0);setElapsed(m.durationMs);setMode('route');setStage('capture');
@@ -272,7 +272,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       const m=manifestRef.current,existing=(m.rooms||[]).find(r=>r.id===targetRoomId&&r.id!==doorDraft.sourceId),roomId=existing?.id||'room-'+freshId(),id='door-'+freshId(),anchorKey='one-take:'+m.id+':door:'+id;
       const choice=ROOM_CHOICES.find(c=>c.preset===targetPreset)||ROOM_CHOICES[0];
       const same=(m.rooms||[]).filter(r=>r.preset===choice.preset).length;
-      const room:Room=existing||{id:roomId,name:choice.name+(same?' '+(same+1):''),preset:choice.preset,enteredAt:doorDraft.time};
+      const firstPositionId=roomId+'-position-1';
+      const room:Room=existing||{id:roomId,name:choice.name+(same?' '+(same+1):''),preset:choice.preset,enteredAt:doorDraft.time,positions:[{id:firstPositionId,name:'نقطه ۱',orderIndex:0,headingYaw:0}],activePositionId:firstPositionId};
       const door:Door={id,sourceId:doorDraft.sourceId,targetId:roomId,anchorKey,time:doorDraft.time,x:doorDraft.x,y:doorDraft.y,yaw:doorDraft.yaw,pitch:doorDraft.pitch};
       await enqueue(old=>({...old,rooms:existing?(old.rooms||[ROOT_ROOM]):[...(old.rooms||[ROOT_ROOM]),room],doors:[...(old.doors||[]),door]}),record(projectId,anchorKey,doorDraft.blob));
       pendingRef.current=door;setPendingEntry(door);entryMotionRef.current={seen:false,stillAt:0,last:null};
@@ -286,7 +287,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const time=Math.round(performance.now()-elapsedStart.current);
     try{
       await enqueue(old=>({...old,activeRoomId:door.targetId,rooms:(old.rooms||[]).map(r=>r.id===door.targetId&&r.enteredAt===door.time?{...r,enteredAt:time}:r),doors:(old.doors||[]).map(d=>d.id===door.id?{...d,arrivalTime:time}:d)}));
-      activeRoomRef.current=door.targetId;setPendingEntry(null);lastHash.current='';lastPose.current=null;
+      activeRoomRef.current=door.targetId;const nextRoom=manifestRef.current?.rooms?.find(r=>r.id===door.targetId);activePositionRef.current=nextRoom?.activePositionId||nextRoom?.positions?.[0]?.id||door.targetId+'-position-1';setPendingEntry(null);lastHash.current='';lastPose.current=null;
       stableAt.current=0;setStatus('فضای جدید؛ در یک نقطه ثابت بایستید و راهنمای دوربین را دنبال کنید.');
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}
   };
@@ -340,7 +341,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const roomId=activeRoomRef.current;
         if(!currentPose){stableAt.current=0;setStatus('حسگر جهت در دسترس نیست؛ اجازه حرکت و جهت گوشی را فعال کنید.');return;}
         if(guideOrigins.current[roomId]===undefined)guideOrigins.current[roomId]=currentPose.yaw;
-        const g=guideState(active.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId),guideOrigins.current[roomId],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+        const positionId=activePositionRef.current;
+        const positionFrames=active.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||active.rooms?.find(r=>r.id===roomId)?.positions?.[0]?.id)===positionId);
+        const g=guideState(positionFrames,guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
         if(!g.next){stableAt.current=0;setStatus('ثبت این فضا کامل شد. روی درب فضای بعد بزنید یا تور را بسازید.');return;}
         if(!targetAligned(g.next,currentPose.yaw,currentPose.pitch,currentPose.velocity)){stableAt.current=0;setStatus(guideInstruction(g.next,currentPose.yaw,currentPose.pitch));return;}
         if(!stableAt.current){stableAt.current=nowMs;setStatus('ثابت نگه دارید...');return;}
@@ -366,7 +369,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
         const key='one-take:'+m.id+':frame:'+freshId();
-        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,transition:false,metrics,targetId:g.next.id,guideYaw:g.origin};
+        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,metrics,targetId:g.next.id,guideYaw:g.origin};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
         stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},380);if(!pendingRef.current&&!doorBusyRef.current)setStatus('✓ عکس ذخیره شد؛ جهت بعدی را دنبال کنید.');
@@ -479,10 +482,11 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const frames=manifest?.frames||[];
   const openings=frames.reduce<number[]>((list,f,i)=>{if(f.doorway&&(!list.length||f.timestampMs-frames[list[list.length-1]].timestampMs>=4000))list.push(i);return list;},[]);
   const rooms=manifest?.rooms?.length?manifest.rooms:[ROOT_ROOM],currentRoom=rooms.find(r=>r.id===(manifest?.activeRoomId||ROOT_ROOM.id))||rooms[0];
-  const roomFrames=frames.filter(f=>(f.roomId||ROOT_ROOM.id)===currentRoom.id&&!f.transition);
-  const guide=guideState(roomFrames,guideOrigins.current[currentRoom.id],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
-  const allComplete=rooms.every(r=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id),undefined).next)&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
-  const direction=guide.next&&aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'در مرکز فضا بایستید و گوشی را ثابت نگه دارید';
+  const activePositionId=manifest?.activePositionId||currentRoom.activePositionId||currentRoom.positions?.[0]?.id||currentRoom.id+'-position-1';
+  const roomFrames=frames.filter(f=>(f.roomId||ROOT_ROOM.id)===currentRoom.id&&(f.positionId||currentRoom.positions?.[0]?.id)===activePositionId&&!f.transition);
+  const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+  const allComplete=rooms.every(r=>(r.positions||[]).length>=2&&(r.positions||[]).every(p=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id),undefined).next))&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
+  const direction=guide.next&&aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'این نقطه کامل شد؛ برای برداشت از موقعیت بعدی ۱ تا ۲ متر جابه‌جا شوید.';
   const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-125,Math.min(125,wrap180(guide.next.yaw-aim.yaw)*3)):0;
   const aimY=guide.next&&aim?Math.max(-115,Math.min(115,(aim.pitch-guide.next.pitch)*3)):0;
   const hit=Boolean(guide.next&&aim&&targetAligned(guide.next,aim.yaw,aim.pitch,aim.velocity));
