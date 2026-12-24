@@ -537,17 +537,16 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     <header className={stage==='capture'?"absolute z-20 inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(12px,env(safe-area-inset-top))] gap-3 bg-gradient-to-b from-black/80 to-transparent":"shrink-0 flex items-center justify-between p-4 border-b border-white/10 gap-4"}>
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
-      <h3 className="text-2xl font-black">فقط نشانگر را دنبال کنید</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">در هر فضا از دو یا سه نقطه عکس‌برداری کنید. در هر نقطه یک دور آرام بچرخید؛ بعد ۱ تا ۲ متر جابه‌جا شوید و نقطه بعدی را ثبت کنید. عکس‌ها خودکار ذخیره می‌شوند.</p>
+      <h3 className="text-2xl font-black">ثبت آسان تصاویر ملک</h3>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. آرام حرکت کنید؛ عکس‌ها خودکار ذخیره می‌شوند. اگر خواستید هر لحظه دکمه ثبت عکس را بزنید.</p>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع عکس‌برداری هوشمند'}</button>
       <p className="text-xs text-stone-500">بدون فیلم‌برداری و بدون فشردن مکرر دکمه عکس. تصاویر روی همین دستگاه ذخیره می‌شوند.</p>
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 min-h-0 bg-black">
-className="h-full w-full object-cover"
+         <video ref={video} muted playsInline autoPlay className="h-full w-full object-cover" aria-label="دوربین ثبت تصاویر ملک"/>
          <div className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+68px))] flex items-center justify-between gap-2 bg-black/45 backdrop-blur-md p-3 rounded-2xl"><span className="font-bold text-sm truncate">{currentRoom.name}</span><span className="text-sm font-bold tabular-nums">{frames.length} عکس ذخیره‌شده</span></div>
          <div className="pointer-events-none absolute inset-x-3 bottom-28 rounded-2xl bg-black/45 backdrop-blur-md p-3 text-center"><div className="text-sm font-bold">آرام در فضا حرکت کنید و گوشی را به اطراف بچرخانید</div><p className="text-xs text-stone-200 mt-1">{status}</p>{error&&<p className="text-xs text-red-200 mt-1">{error}</p>}</div>
-        {guide.next&&!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-x-3 bottom-4 rounded-2xl bg-black/85 p-4 text-center"><div className="text-base font-black">{error||(!poseAvailable?'اجازه حسگر جهت گوشی لازم است':direction)}</div><p className="text-xs text-stone-300 mt-1">{status}</p></div>}
         {doorDraft&&<div className="absolute inset-0 z-30 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
           <div className="flex items-center justify-between"><h3 className="font-black text-lg">این درب به کجا می‌رود؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
           <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#ECB122] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
