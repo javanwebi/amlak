@@ -466,7 +466,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       const cloud=await new Promise<LocalCloud|null>((resolve,reject)=>{
         const timeout=window.setTimeout(()=>{w.terminate();reject(new Error('پردازش روی این دستگاه بیش از حد طول کشید.'));},60000);
         w.onmessage=e=>{
-          if(e.data.type==='progress'){setStatus('در حال بازسازی هندسه ('+e.data.done+' از '+e.data.total+')');return;}
+          if(e.data.type==='decode-progress'){setStatus('در حال آماده‌سازی تصاویر ('+e.data.done+' از '+e.data.total+')');return;}
+         if(e.data.type==='progress'){setStatus('در حال ادغام هندسه ('+e.data.done+' از '+e.data.total+') · '+(e.data.points||0)+' نقطه');return;}
           clearTimeout(timeout);w.terminate();worker.current=null;
           if(e.data.type==='done')resolve(e.data.cloud);else reject(new Error(e.data.message));
         };
