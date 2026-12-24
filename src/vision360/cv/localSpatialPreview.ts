@@ -47,7 +47,7 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
     const p=fa.keypoints[m.idxA],q=fb.keypoints[m.idxB];
     const u=worldRay(p.x,p.y,fa.width,fa.height,a),v=worldRay(q.x,q.y,fb.width,fb.height,b);
     const n=cross(u,v),length=norm(n);
-    return {p,u,v,n:length>0?mul(n,1/length):n,length};
+    return {p,q,u,v,n:length>0?mul(n,1/length):n,length};
   }).filter(p=>p.length>0.025 && p.length<0.7);
   if(pairs.length<16)return null;
   let best:Vec3|null=null,bestInliers:typeof pairs=[];
