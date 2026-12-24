@@ -379,8 +379,6 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose?.velocity||0);
         if(metrics.sharpnessScore<10){setStatus('تصویر تار است؛ گوشی را کمی ثابت‌تر نگه دارید.');return;}
         if(metrics.underexposedRatio>0.62||metrics.overexposedRatio>0.58){setStatus('نور تصویر مناسب نیست؛ کمی نور محیط را بیشتر کنید.');return;}
-        const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>3;
-        if(!changed&&lastHash.current){setStatus('آرام حرکت کنید تا بخش بعدی فضا دیده شود.');return;}
         if(nowMs-lastCaptured.current<900)return;
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
