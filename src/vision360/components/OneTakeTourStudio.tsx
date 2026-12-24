@@ -396,29 +396,38 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   },[stage]);
   const buildSpatial=async()=>{
     if(busy||!manifest)return;
-    setBusy(true);setError('');setStatus('در حال تطبیق تصاویر و بازسازی ابرنقاط...');
+    setBusy(true);setError('');setStatus('در حال تطبیق عکس‌های دو موقعیت و بازسازی ابرنقاط...');
     try{
-      const valid=manifest.frames.filter(f=>f.rotation);
-      if(valid.length<3)throw new Error('برای بازسازی فضایی به فریم‌های دارای داده حسگر نیاز است؛ اجازه حسگر گوشی را فعال کنید.');
-      const limit=Math.min(valid.length,24);
-      const picks=Array.from({length:limit},(_,i)=>valid[Math.round(i*(valid.length-1)/Math.max(1,limit-1))]);
+      const eligibleRoom=rooms.find(room=>{
+        const positionIds=(room.positions||[]).map(position=>position.id);
+        return positionIds.filter(id=>manifest.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||positionIds[0])===id&&frame.rotation).length>=4).length>=2;
+      });
+      if(!eligibleRoom)throw new Error('برای بازسازی فضایی، در یک اتاق حداقل دو موقعیت با چند عکس هم‌پوشان ثبت کنید.');
+      const positions=eligibleRoom.positions||[];
+      const selectedPositions=positions.filter(position=>manifest.frames.some(frame=>(frame.roomId||ROOT_ROOM.id)===eligibleRoom.id&&(frame.positionId||positions[0]?.id)===position.id&&frame.rotation)).slice(0,3);
+      const picks:RoomFrame[]=[];
+      for(const position of selectedPositions){
+        const group=manifest.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===eligibleRoom.id&&(frame.positionId||positions[0]?.id)===position.id&&frame.rotation);
+        const sample=group.length<=4?group:Array.from({length:4},(_,i)=>group[Math.round(i*(group.length-1)/3)]);
+        picks.push(...sample);
+      }
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
-      for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta,blob:asset.blob});}
-      if(frames.length<3)throw new Error('تصاویر کافی در حافظه یافت نشد.');
+      for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta:{...meta,roomId:eligibleRoom.id,positionId:meta.positionId||positions[0]?.id},blob:asset.blob});}
+      if(frames.length<8)throw new Error('تصاویر کافی از دو موقعیت برای بازسازی فضایی در حافظه یافت نشد.');
       const w=new Worker(new URL('../workers/localSpatialPreview.worker.ts',import.meta.url),{type:'module'});worker.current=w;
       const cloud=await new Promise<LocalCloud|null>((resolve,reject)=>{
-        const timeout=window.setTimeout(()=>{w.terminate();reject(new Error('پردازش روی این دستگاه بیش از حد طول کشید.'));},45000);
+        const timeout=window.setTimeout(()=>{w.terminate();reject(new Error('پردازش روی این دستگاه بیش از حد طول کشید.'));},60000);
         w.onmessage=e=>{
-          if(e.data.type==='progress'){setStatus('در حال تطبیق تصاویر ('+e.data.done+' از '+e.data.total+')');return;}
+          if(e.data.type==='progress'){setStatus('در حال بازسازی هندسه ('+e.data.done+' از '+e.data.total+')');return;}
           clearTimeout(timeout);w.terminate();worker.current=null;
           if(e.data.type==='done')resolve(e.data.cloud);else reject(new Error(e.data.message));
         };
         w.onerror=()=>{clearTimeout(timeout);w.terminate();reject(new Error('پردازش فضایی در این مرورگر در دسترس نیست.'));};
         w.postMessage({frames});
       });
-      if(!cloud)throw new Error('جفت تصویر قابل اعتماد برای مدل فضایی پیدا نشد. تور تصویری شما محفوظ است.');
+      if(!cloud)throw new Error('از این تصاویر نقاط سه‌بعدی قابل‌اعتماد استخراج نشد. تور تصویری شما محفوظ است؛ موقعیت‌ها باید هم‌پوشانی بصری بیشتری داشته باشند.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');setStatus('پیش‌نمایش فضایی محدود ساخته شد.');
+      setMode('cloud');setStatus('پیش‌نمایش ابرنقاط نسبی ساخته شد؛ این هنوز مش یا مدل حجمی کامل نیست.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
@@ -502,6 +511,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const roomFrames=frames.filter(f=>(f.roomId||ROOT_ROOM.id)===currentRoom.id&&(f.positionId||currentRoom.positions?.[0]?.id)===activePositionId&&!f.transition);
   const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
   const allComplete=rooms.every(r=>(r.positions||[]).length>=2&&(r.positions||[]).every(p=>!guideState(frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id),undefined).next))&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
+  const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
   const direction=guide.next&&aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'این نقطه کامل شد؛ برای برداشت از موقعیت بعدی ۱ تا ۲ متر جابه‌جا شوید.';
   const aimX=guide.next&&aim&&Math.abs(guide.next.pitch)<80?Math.max(-125,Math.min(125,wrap180(guide.next.yaw-aim.yaw)*3)):0;
   const aimY=guide.next&&aim?Math.max(-115,Math.min(115,(aim.pitch-guide.next.pitch)*3)):0;
@@ -556,7 +566,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       {manifest?.captureMode==='guided-photo'&&!allComplete&&<div className="rounded-2xl p-4 border border-amber-400/40 text-amber-100 text-sm space-y-2"><p>ثبت هنوز کامل نیست. عکس‌های گرفته‌شده محفوظ هستند.</p>{Object.keys(guideOrigins.current).length>0&&<button disabled={busy} onClick={()=>void begin(true)} className="w-full rounded-xl bg-[#ECB122] text-black font-black p-3">ادامه ثبت همین برداشت</button>}</div>}
       <button disabled={busy||frames.length<3||(manifest?.captureMode==='guided-photo'&&!allComplete)} onClick={()=>void buildRoomViews()} className="w-full py-4 rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40">{busy?'در حال پردازش...':'ساخت تور ۳۶۰ متصل به درگاه‌ها'}</button>
       {manifest?.roomViewProjectId&&<button disabled={busy} onClick={()=>void openRoomViews()} className="w-full p-3 rounded-xl bg-green-800 font-bold">بازدید از تور ذخیره‌شده</button>}
-      {manifest?.captureMode!=='guided-photo'&&<button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="w-full p-3 rounded-xl border border-white/15 text-sm font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>}
+      {spatialReady&&<button disabled={busy} onClick={()=>void buildSpatial()} className="w-full p-3 rounded-xl border border-white/15 text-sm font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>}
       <p className="text-xs text-stone-400 leading-6">خروجی فعلی تور تصویری ۳۶۰ متصل است، نه مدل حجمی سه‌بعدی. تصاویر خام برای بازسازی بعدی محفوظ می‌مانند.</p>
       <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> دانلود عکس‌ها و داده‌های ثبت‌شده</button>
       <button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="w-full p-3 rounded-xl border border-white/15 text-sm flex items-center justify-center gap-2"><Film size={18}/> ثبت جدید</button>
