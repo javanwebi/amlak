@@ -350,13 +350,21 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const timer=window.setInterval(()=>{
       const nowMs=performance.now(),time=Math.round(nowMs-elapsedStart.current);
       setElapsed(time);
-      if(!running.current||!video.current||video.current.readyState<2||frameTask.current)return;
+      if(!running.current||!video.current||video.current.readyState<2||frameTask.current||!forceCaptureRef.current)return;
       if((manifestRef.current?.frames.length||0)>=900||time>30*60*1000){running.current=false;setStatus('حد ثبت این برداشت رسید؛ در حال ذخیره...');void finishRef.current();return;}
       const run=async()=>{
+        forceCaptureRef.current=false;
         const v=video.current;if(!v||!running.current)return;
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
-        // Photo capture must never depend on a gyroscope. Orientation is optional metadata only.
+        const room=active.rooms?.find(item=>item.id===activeRoomRef.current)||ROOT_ROOM;
+        const positionId=activePositionRef.current;
+        const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===positionId&&!frame.transition);
+        const plan=guideState(positionFrames,guideOrigins.current[positionKey(room.id,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+        const target=plan.next;
+        if(!target){setStatus('این نقطه کامل است. برای ادامه، ۱ تا ۲ متر جابه‌جا شوید و نقطه بعدی را انتخاب کنید.');return;}
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
+        if(!currentPose){setStatus('حسگر جهت گوشی در دسترس نیست؛ اجازه دسترسی به حسگر را فعال کنید.');return;}
+        if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
         const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
         c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
@@ -379,7 +387,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const key='one-take:'+m.id+':frame:'+freshId();
         const roomId=activeRoomRef.current;
         const positionId=activePositionRef.current;
-        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,metrics};
+        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,targetId:target.id,guideYaw:plan.origin??currentPose.yaw,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         lastHash.current=metrics.dHash||'';lastPose.current=currentPose?{yaw:currentPose.yaw,pitch:currentPose.pitch}:null;lastCaptured.current=nowMs;
         stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},500);
@@ -539,15 +547,15 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
       <h3 className="text-2xl font-black">ثبت آسان تصاویر ملک</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. آرام حرکت کنید؛ عکس‌ها خودکار ذخیره می‌شوند. اگر خواستید هر لحظه دکمه ثبت عکس را بزنید.</p>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">دوربین تمام‌صفحه باز می‌شود. از یک نقطه ثابت شروع کنید؛ فلش جهت را دنبال کنید و فقط وقتی کادر سبز شد، خودتان دکمه ثبت عکس را بزنید.</p>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع عکس‌برداری هوشمند'}</button>
-      <p className="text-xs text-stone-500">بدون فیلم‌برداری و بدون فشردن مکرر دکمه عکس. تصاویر روی همین دستگاه ذخیره می‌شوند.</p>
+      <p className="text-xs text-stone-500">عکس‌برداری کاملاً دستی و مرحله‌به‌مرحله است؛ سیستم جهت بعدی را نشان می‌دهد و عکس بدون تأیید شما گرفته نمی‌شود.</p>
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 min-h-0 bg-black">
          <video ref={video} muted playsInline autoPlay className="h-full w-full object-cover" aria-label="دوربین ثبت تصاویر ملک"/>
          <div className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+68px))] flex items-center justify-between gap-2 bg-black/45 backdrop-blur-md p-3 rounded-2xl"><span className="font-bold text-sm truncate">{currentRoom.name}</span><span className="text-sm font-bold tabular-nums">{frames.length} عکس ذخیره‌شده</span></div>
-         <div className="pointer-events-none absolute inset-x-3 bottom-28 rounded-2xl bg-black/45 backdrop-blur-md p-3 text-center"><div className="text-sm font-bold">آرام در فضا حرکت کنید و گوشی را به اطراف بچرخانید</div><p className="text-xs text-stone-200 mt-1">{status}</p>{error&&<p className="text-xs text-red-200 mt-1">{error}</p>}</div>
+         <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/55 backdrop-blur-md p-3 text-center"><div className="flex items-center justify-center gap-3"><span className="text-4xl font-black text-[#ECB122]">{!aim?"◎":hit?"✓":Math.abs((guide.next?.pitch??0)-aim.pitch)>(guide.next?.pitchTolerance??0)?((guide.next?.pitch??0)>aim.pitch?"↑":"↓"):(wrap180((guide.next?.yaw??aim.yaw)-aim.yaw)>0?"→":"←")}</span><div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div></div></div><div className="h-1.5 rounded-full bg-white/20 mt-2 overflow-hidden"><div className="h-full bg-[#ECB122]" style={{width:(guide.total?guide.count/guide.total*100:0)+"%"}}/></div><p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ دکمه ثبت عکس را بزنید.":!aim?"حسگر جهت گوشی را فعال کنید.":"فلش را دنبال کنید؛ وقتی جهت درست شد کادر سبز می‌شود."}</p>{error&&<p className="text-xs text-red-200 mt-1">{error}</p>}</div>
         {doorDraft&&<div className="absolute inset-0 z-30 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
           <div className="flex items-center justify-between"><h3 className="font-black text-lg">این درب به کجا می‌رود؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
           <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#ECB122] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
@@ -558,7 +566,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       </main>
       <footer className={stage==='capture'?"absolute z-20 inset-x-0 bottom-0 p-3 pb-[max(14px,env(safe-area-inset-bottom))] space-y-2 bg-gradient-to-t from-black/95 via-black/70 to-transparent":"p-4 space-y-3 pb-[max(16px,env(safe-area-inset-bottom))]"}>
          <div className="flex items-center gap-2">
-           <button type="button" disabled={busy||!recording} onClick={()=>{forceCaptureRef.current=true;setStatus('در حال ثبت عکس...');}} className="flex-1 min-h-[54px] rounded-2xl bg-white/15 border border-white/25 text-white font-bold"><Camera size={20} className="inline ml-2"/> ثبت عکس</button>
+           <button type="button" disabled={busy||!recording||!guide.next||!hit||!aim} onClick={()=>{if(!guide.next||!hit)return;forceCaptureRef.current=true;setStatus('در حال ثبت عکس این جهت...');}} className={"flex-1 min-h-[54px] rounded-2xl font-black "+(hit&&guide.next?"bg-[#ECB122] text-black":"bg-white/15 border border-white/25 text-white opacity-60")}><Camera size={20} className="inline ml-2"/> {hit&&guide.next?"ثبت این جهت":"فلش را دنبال کنید"}</button>
            <button type="button" disabled={busy||doorSaving} onClick={()=>void finish()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black"><Square size={18} className="inline ml-2"/> پایان و ذخیره ({frames.length})</button>
          </div>
       </footer>
