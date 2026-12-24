@@ -1,7 +1,7 @@
-import { decodeFeatures,reconstructPair,mergeRelativeClouds,type SpatialFrame,type LocalCloud } from '../cv/localSpatialPreview';
+import { decodeFeatures,reconstructPair,mergeRelativeClouds,selectSpatialFrameKeys,type SpatialFrame,type LocalCloud } from '../cv/localSpatialPreview';
 
 type InputFrame={meta:SpatialFrame;blob:Blob};
-const sample=(items:InputFrame[])=>items.length<=4?items:Array.from({length:4},(_,i)=>items[Math.round(i*(items.length-1)/3)]);
+const sample=(items:InputFrame[])=>{const keys=new Set(selectSpatialFrameKeys(items.map(item=>item.meta),4));return items.filter(item=>keys.has(item.meta.key));};
 
 self.onmessage=async(e:MessageEvent<{frames:InputFrame[]}>)=>{
   try{
