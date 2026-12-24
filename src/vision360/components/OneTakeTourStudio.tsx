@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, ChevronDown, ChevronUp, Download, Film, Footprints, Play, Square, X } from 'lucide-react';
 import JSZip from 'jszip';
 import { visionDb, createDefaultVisionProject, createSpaceWithDefaultNode } from '../storage/indexedDbStore';
-import { createDefaultCaptureNode } from '../cv/navigationGraph';
-import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/navigationGraph';
+import { attachBidirectionalWalkEdge, createDefaultCaptureNode, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
 import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
@@ -354,10 +353,9 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const v=video.current;if(!v||!running.current)return;
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
-        const roomId=activeRoomRef.current;
+        const roomId=activeRoomRef.current,positionId=activePositionRef.current;
         if(!currentPose){stableAt.current=0;setStatus('حسگر جهت در دسترس نیست؛ اجازه حرکت و جهت گوشی را فعال کنید.');return;}
         if(guideOrigins.current[positionKey(roomId,positionId)]===undefined)guideOrigins.current[positionKey(roomId,positionId)]=currentPose.yaw;
-        const positionId=activePositionRef.current;
         const positionFrames=active.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||active.rooms?.find(r=>r.id===roomId)?.positions?.[0]?.id)===positionId);
         const g=guideState(positionFrames,guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
         if(!g.next){stableAt.current=0;setStatus('ثبت این فضا کامل شد. روی درب فضای بعد بزنید یا تور را بسازید.');return;}
