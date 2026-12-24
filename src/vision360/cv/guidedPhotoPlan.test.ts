@@ -7,11 +7,33 @@ import {
   guideInstruction,
   type GuideTarget,
 } from './guidedPhotoPlan';
-import { mergeRelativeClouds, type LocalCloud } from './localSpatialPreview';
+import { mergeRelativeClouds, selectSpatialFrameKeys, type LocalCloud, type SpatialFrame } from './localSpatialPreview';
 import { createGaussianPreviewPly } from './gaussianPreviewPly';
 import { parseGaussianPlyBuffer } from '../spatial3d/splatParser';
 
 const fov={hfov:65,vfov:50};
+
+test('spatial frame selection balances sharpness with camera-angle coverage',()=>{
+  const frame=(key:string,yaw:number,sharpness:number):SpatialFrame=>({
+    key,timestampMs:sharpness,width:320,height:240,hfov:65,vfov:50,
+    rotation:[Math.cos(yaw*Math.PI/180),0,Math.sin(yaw*Math.PI/180),0,1,0,-Math.sin(yaw*Math.PI/180),0,Math.cos(yaw*Math.PI/180)],
+    pitch:0,yaw,sharpness,
+  });
+  const frames=[
+    frame('front-sharp',0,100),
+    frame('front-near-duplicate',8,98),
+    frame('right',90,82),
+    frame('back',180,76),
+    frame('left',270,70),
+  ];
+  const selected=selectSpatialFrameKeys(frames,4);
+  assert.equal(selected.length,4);
+  assert.ok(selected.includes('front-sharp'));
+  assert.ok(selected.includes('right'));
+  assert.ok(selected.includes('back'));
+  assert.ok(selected.includes('left'));
+  assert.ok(!selected.includes('front-near-duplicate'));
+});
 
 test('first wall position requests a complete overlapping horizon sweep',()=>{
   const targets=guideTargets(25,fov,'walls',0);
