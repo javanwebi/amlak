@@ -123,9 +123,9 @@ test('Gaussian PLY export rejects empty clouds and caps oversized point sets',as
 });
 
 test('relative cloud merge averages colors for points sharing a voxel',()=>{
-  const point=(color:string)=>({x:0.01,y:0.01,z:0.01,color});
-  const a:LocalCloud={points:[point('rgb(20,40,60)')],firstKey:'a',secondKey:'b',inliers:1,translation:[1,0,0],scale:'relative'};
-  const b:LocalCloud={points:[point('rgb(100,120,140)')],firstKey:'b',secondKey:'c',inliers:1,translation:[0,0,1],scale:'relative'};
+  const point=(x:number,color:string)=>({x,y:0.01,z:0.01,color});
+  const a:LocalCloud={points:[point(0.01,'rgb(20,40,60)')],firstKey:'a',secondKey:'b',inliers:1,translation:[1,0,0],scale:'relative'};
+  const b:LocalCloud={points:[point(-0.99,'rgb(100,120,140)')],firstKey:'b',secondKey:'c',inliers:1,translation:[0,0,1],scale:'relative'};
   const merged=mergeRelativeClouds([a,b],0.1);
   assert.ok(merged);
   const fused=merged.points.find(p=>Math.abs(p.x-0.01)<1e-6&&Math.abs(p.z-0.01)<1e-6);
