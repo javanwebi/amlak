@@ -357,12 +357,14 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
         const room=active.rooms?.find(item=>item.id===activeRoomRef.current)||ROOT_ROOM;
         const guidePositionId=activePositionRef.current;
-        const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===guidePositionId&&!frame.transition);
-        const plan=guideState(positionFrames,guideOrigins.current[positionKey(room.id,guidePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
-        const target=plan.next;
-        if(!target){setStatus('این نقطه کامل است. برای ادامه، ۱ تا ۲ متر جابه‌جا شوید و نقطه بعدی را انتخاب کنید.');return;}
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
         if(!currentPose){setStatus('حسگر جهت گوشی در دسترس نیست؛ اجازه دسترسی به حسگر را فعال کنید.');return;}
+        const originKey=positionKey(room.id,guidePositionId);
+        if(guideOrigins.current[originKey]===undefined)guideOrigins.current[originKey]=currentPose.yaw;
+        const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===guidePositionId&&!frame.transition);
+        const plan=guideState(positionFrames,guideOrigins.current[originKey],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
+        const target=plan.next;
+        if(!target){setStatus('این نقطه کامل است. ۱ تا ۲ متر جابه‌جا شوید و دکمه «ثبت نقطه بعدی» را بزنید.');return;}
         if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
         const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
@@ -556,9 +558,18 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       <p className="text-xs text-stone-500">عکس‌برداری کاملاً دستی و مرحله‌به‌مرحله است؛ سیستم جهت بعدی را نشان می‌دهد و عکس بدون تأیید شما گرفته نمی‌شود.</p>
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 min-h-0 bg-black">
-         <video ref={video} muted playsInline autoPlay className="h-full w-full object-cover" aria-label="دوربین ثبت تصاویر ملک"/>
+          <video ref={video} muted playsInline autoPlay onClick={markDoor} className="h-full w-full object-cover cursor-crosshair" aria-label="دوربین ثبت تصاویر ملک؛ برای ثبت درگاه فضای بعدی پس از تکمیل فضا روی درب بزنید"/>
          <div className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+68px))] flex items-center justify-between gap-2 bg-black/45 backdrop-blur-md p-3 rounded-2xl"><span className="font-bold text-sm truncate">{currentRoom.name}</span><span className="text-sm font-bold tabular-nums">{frames.length} عکس ذخیره‌شده</span></div>
-         <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/55 backdrop-blur-md p-3 text-center"><div className="flex items-center justify-center gap-3"><span className="text-4xl font-black text-[#ECB122]">{!aim?"◎":hit?"✓":Math.abs((guide.next?.pitch??0)-aim.pitch)>(guide.next?.pitchTolerance??0)?((guide.next?.pitch??0)>aim.pitch?"↑":"↓"):(wrap180((guide.next?.yaw??aim.yaw)-aim.yaw)>0?"→":"←")}</span><div className="text-right"><div className="text-sm font-black">{guide.next?direction:"این نقطه کامل شد"}</div><div className="text-xs text-stone-200 mt-1">{guide.count} از {guide.total} جهت ثبت شده</div></div></div><div className="h-1.5 rounded-full bg-white/20 mt-2 overflow-hidden"><div className="h-full bg-[#ECB122]" style={{width:(guide.total?guide.count/guide.total*100:0)+"%"}}/></div><p className="text-xs text-stone-200 mt-2">{hit?"جهت درست است؛ دکمه ثبت عکس را بزنید.":!aim?"حسگر جهت گوشی را فعال کنید.":"فلش را دنبال کنید؛ وقتی جهت درست شد کادر سبز می‌شود."}</p>{error&&<p className="text-xs text-red-200 mt-1">{error}</p>}</div>
+          <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+            <div className="relative w-36 h-36 rounded-full border-2 border-white/65 bg-black/10">
+              <span className="absolute left-1/2 top-0 bottom-0 w-px bg-white/35 -translate-x-1/2"/>
+              <span className="absolute top-1/2 left-0 right-0 h-px bg-white/35 -translate-y-1/2"/>
+              <span className="absolute left-1/2 top-1/2 w-3 h-3 rounded-full border-2 border-white -translate-x-1/2 -translate-y-1/2"/>
+              <span className="absolute left-1/2 top-1/2 w-7 h-7 rounded-full bg-[#ECB122] border-[3px] border-white shadow-lg flex items-center justify-center text-black font-black" style={{transform:"translate(calc(-50% + "+aimX+"px),calc(-50% + "+aimY+"px))"}}>•</span>
+            </div>
+            <div className="text-center text-[11px] font-bold text-white bg-black/55 rounded-full px-3 py-1 mt-2">نقطه زرد را به مرکز حلقه نزدیک کنید</div>
+          </div>
+          <div className="pointer-events-none absolute inset-x-3 bottom-32 rounded-2xl bg-black/65 backdrop-blur-md p-3 text-center>
         {doorDraft&&<div className="absolute inset-0 z-30 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
           <div className="flex items-center justify-between"><h3 className="font-black text-lg">این درب به کجا می‌رود؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
           <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#ECB122] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
@@ -569,7 +580,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       </main>
       <footer className={stage==='capture'?"absolute z-20 inset-x-0 bottom-0 p-3 pb-[max(14px,env(safe-area-inset-bottom))] space-y-2 bg-gradient-to-t from-black/95 via-black/70 to-transparent":"p-4 space-y-3 pb-[max(16px,env(safe-area-inset-bottom))]"}>
          <div className="flex items-center gap-2">
-           <button type="button" disabled={busy||!recording||!guide.next||!hit||!aim} onClick={()=>{if(!guide.next||!hit)return;forceCaptureRef.current=true;setStatus('در حال ثبت عکس این جهت...');}} className={"flex-1 min-h-[54px] rounded-2xl font-black "+(hit&&guide.next?"bg-[#ECB122] text-black":"bg-white/15 border border-white/25 text-white opacity-60")}><Camera size={20} className="inline ml-2"/> {hit&&guide.next?"ثبت این جهت":"فلش را دنبال کنید"}</button>
+            {guide.next?<button type="button" disabled={busy||!recording||!hit||!aim} onClick={()=>{if(!guide.next||!hit)return;forceCaptureRef.current=true;setStatus("در حال ثبت عکس این جهت...");}} className={"flex-1 min-h-[54px] rounded-2xl font-black "+(hit?"bg-[#ECB122] text-black":"bg-white/15 border border-white/25 text-white opacity-60")}><Camera size={20} className="inline ml-2"/> {hit?"ثبت این جهت":"فلش را دنبال کنید"}</button>:<button type="button" disabled={busy||!recording||(currentRoom.positions||[]).length>=3} onClick={()=>void addNextPosition()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40"><ArrowRight size={20} className="inline ml-2"/> {(currentRoom.positions||[]).length>=3?"حداکثر ۳ نقطه ثبت شد":"ثبت نقطه بعدی"}</button>}
            <button type="button" disabled={busy||doorSaving} onClick={()=>void finish()} className="flex-1 min-h-[54px] rounded-2xl bg-[#ECB122] text-black font-black"><Square size={18} className="inline ml-2"/> پایان و ذخیره ({frames.length})</button>
          </div>
       </footer>
