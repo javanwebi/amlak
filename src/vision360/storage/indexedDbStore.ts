@@ -248,6 +248,23 @@ export class IndexedDbVisionStore implements VisionStorageAdapter {
     }
   }
 
+  /** Commit media and its manifest/pointer together so a partial write never replaces a recoverable draft. */
+  async saveBlobAssets(records: BlobAssetRecord[]): Promise<void> {
+    const db = await openVisionDb();
+    try {
+      const tx = db.transaction(STORE_BLOBS, 'readwrite');
+      const completion = waitTx(tx);
+      try {
+        for (const record of records) tx.objectStore(STORE_BLOBS).put(record);
+      } catch (error) {
+        tx.abort();
+        await completion.catch(() => undefined);
+        throw error;
+      }
+      await completion;
+    } finally { db.close(); }
+  }
+
   async saveBlobAsset(record: BlobAssetRecord): Promise<void> {
     const db = await openVisionDb();
     try {

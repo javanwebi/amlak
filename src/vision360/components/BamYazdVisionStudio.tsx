@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -68,6 +68,7 @@ import {
   SmartWalkCameraStudio,
 } from './SmartWalkCameraStudio';
 import { RoomPresetIcon, VisionTourViewer } from './VisionTourViewer';
+const OneTakeTourStudio = lazy(() => import('./OneTakeTourStudio').then(m=>({default:m.OneTakeTourStudio})));
 
 export interface VisionStudioSummary {
   projectId: string;
@@ -154,6 +155,8 @@ export function BamYazdVisionStudio({
     nextDestinationLabel?: string;
   } | null>(null);
 
+  const [oneTakeOpen,setOneTakeOpen]=useState(false);
+  const [legacyOpen,setLegacyOpen]=useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerEditable, setViewerEditable] = useState(false);
   const [viewerInitialNodeId, setViewerInitialNodeId] = useState<string | undefined>(undefined);
@@ -990,7 +993,7 @@ export function BamYazdVisionStudio({
           </div>
           <p className="text-xs text-[#666B75] mt-0.5 leading-relaxed">
             {tourEnabled
-              ? 'از نمای بیرونی درب شروع کنید؛ اسکن ۳۶۰ هر فضا و ثبت مسیر بین فضاها به‌صورت خودکار انجام می‌شود.'
+              ? 'با یک فیلم‌برداری پیوسته، بدون انتخاب دستی اتاق‌ها، کل مسیر خانه را ثبت کنید.'
               : 'اختیاری — می‌توانید فقط با عکس‌های معمولی آگهی را ثبت کنید.'}
           </p>
         </div>
@@ -1029,8 +1032,16 @@ export function BamYazdVisionStudio({
         </div>
       )}
 
-      {/* When Tour Is Enabled — Streamlined Charcoal Smart Walk Flow */}
       {tourEnabled && project && (
+        <section className="rounded-3xl bg-[#141416] text-white p-5 space-y-4" data-testid="one-take-tour-entry">
+          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">تور مجازی با یک برداشت</h3><p className="text-xs text-stone-400 mt-1">بدون انتخاب اتاق · ثبت خودکار تصویر</p></div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>شروع فیلم</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>راه بروید</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ذخیره مسیر</div></div>
+          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>شروع / ادامه اسکن یکپارچه</button>
+          <button type="button" className="w-full text-xs text-stone-400 py-2" onClick={()=>setLegacyOpen(v=>!v)}>{legacyOpen?'بستن':'نمایش'} اسکن ۳۶۰ و تورهای قبلی</button>
+        </section>
+      )}
+      {/* Existing panorama authoring flow is preserved as an optional fallback. */}
+      {tourEnabled && project && legacyOpen && (
         <div className="rounded-2xl bg-[#141416] text-white p-4 sm:p-5 space-y-4 shadow-sm">
           {/* Header + Storage Line */}
           <div className="flex items-start justify-between gap-3">
@@ -1507,6 +1518,8 @@ export function BamYazdVisionStudio({
           </div>
         </div>
       )}
+
+      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)}/></Suspense>}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
