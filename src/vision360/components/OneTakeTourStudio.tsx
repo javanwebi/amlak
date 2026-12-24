@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, ChevronDown, ChevronUp, Download, Film, Footprints, Play, Square, X } from 'lucide-react';
 import JSZip from 'jszip';
 import { visionDb, createDefaultVisionProject, createSpaceWithDefaultNode } from '../storage/indexedDbStore';
+import { createDefaultCaptureNode } from '../cv/navigationGraph';
 import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
@@ -14,15 +15,26 @@ import { guideState, targetAligned, guideInstruction, wrap180 } from '../cv/guid
 import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
 type Chunk = { key:string; mime:string };
-type Room = {id:string;name:string;preset:VisionSpacePreset;enteredAt:number};
+type RoomPosition = {id:string;name:string;orderIndex:number;headingYaw?:number};
+type Room = {id:string;name:string;preset:VisionSpacePreset;enteredAt:number;positions?:RoomPosition[];activePositionId?:string};
 type Door = {id:string;sourceId:string;targetId:string;anchorKey:string;time:number;arrivalTime?:number;x:number;y:number;yaw:number|null;pitch:number|null};
 type DoorDraft = {blob:Blob;url:string;x:number;y:number;time:number;sourceId:string;yaw:number|null;pitch:number|null};
-type RoomFrame = SpatialFrame & {roomId?:string;transition?:boolean;roll?:number;metrics?:VisionFrameMetrics;targetId?:string;guideYaw?:number};
-type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:RoomFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null;rooms?:Room[];doors?:Door[];activeRoomId?:string;roomViewProjectId?:string;captureMode?:'guided-photo' };
+type RoomFrame = SpatialFrame & {roomId?:string;positionId?:string;transition?:boolean;roll?:number;metrics?:VisionFrameMetrics;targetId?:string;guideYaw?:number};
+type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:RoomFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null;rooms?:Room[];doors?:Door[];activeRoomId?:string;activePositionId?:string;roomViewProjectId?:string;captureMode?:'guided-photo' };
 const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTourViewer})));
 const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
-const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
-function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
+const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0,positions:[{id:'entry-position-1',name:'نقطه ۱',orderIndex:0,headingYaw:0}],activePositionId:'entry-position-1'};
+const positionKey=(roomId:string,positionId:string)=>roomId+'::'+positionId;
+function normalizeDraft(m:Manifest):Manifest{
+  const rooms=(m.rooms?.length?m.rooms:[ROOT_ROOM]).map(room=>{
+    const positions=room.positions?.length?room.positions:[{id:room.id+'-position-1',name:'نقطه ۱',orderIndex:0,headingYaw:0}];
+    return {...room,positions,activePositionId:room.activePositionId||positions[0].id};
+  });
+  const activeRoomId=m.activeRoomId||rooms[0].id,activeRoom=rooms.find(room=>room.id===activeRoomId)||rooms[0];
+  const activePositionId=m.activePositionId||activeRoom.activePositionId||activeRoom.positions![0].id;
+  const frames=m.frames.map(frame=>({...frame,positionId:frame.positionId||rooms.find(room=>room.id===(frame.roomId||ROOT_ROOM.id))?.positions?.[0]?.id}));
+  return {...m,frames,rooms,doors:m.doors||[],activeRoomId,activePositionId};
+}
 type Props={projectId:string; title:string; propertyDraftKey:string; propertyType?:VisionProject['propertyType']; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onRoomViewsBuilt?:(project:VisionProject)=>Promise<void>|void};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
@@ -98,6 +110,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const [roomViewOpen,setRoomViewOpen]=useState(false);
   const pendingRef=useRef<Door|null>(null);
   const activeRoomRef=useRef('entry');
+  const activePositionRef=useRef('entry-position-1');
   const entryMotionRef=useRef({seen:false,stillAt:0,last:null as Uint8Array|null});
   const stitchRef=useRef<RunningStitchJob|null>(null);
   const transitionEndRef=useRef<number|null>(null);
