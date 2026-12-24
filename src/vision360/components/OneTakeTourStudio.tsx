@@ -23,7 +23,7 @@ const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTou
 const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
 function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
-type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void};
+type Props={projectId:string; title:string; propertyDraftKey:string; propertyType?:VisionProject['propertyType']; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onRoomViewsBuilt?:(project:VisionProject)=>Promise<void>|void};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -68,7 +68,7 @@ function CloudView({cloud}:{cloud:LocalCloud}){
     <p className="text-xs text-stone-400">ابرنقاط رنگی از تطبیق واقعی دو تصویر؛ مقیاس نسبی و بدون اندازه‌گیری متریک. با کشیدن تصویر بچرخانید.</p>
   </div>;
 }
-export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Props){
+export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType,onClose,onLocalDraftSaved,onRoomViewsBuilt}:Props){
   const [stage,setStage]=useState<'loading'|'start'|'capture'|'review'>('loading');
   const [manifest,setManifest]=useState<Manifest|null>(null);
   const [status,setStatus]=useState('در حال بررسی اسکن قبلی...');
@@ -397,8 +397,10 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     setBusy(true);setError('');setStatus('در حال ساخت نمای فضاها...');
     try{
       const rooms=source.rooms!,buildId=freshId();
-      let project=createDefaultVisionProject({id:'walkview-'+source.id+'-'+buildId,title,minimal:true});
-      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:room.id,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
+      let project=createDefaultVisionProject({id:'walkview-'+source.id+'-'+buildId,propertyDraftKey,propertyType,title,minimal:true});
+      // The public tour API requires the canonical entry scene ID. Keep the local capture manifest IDs untouched.
+      const roomSceneIds=new Map(rooms.map((room,i)=>[room.id,i===0?'front_door':room.id]));
+      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:roomSceneIds.get(room.id)!,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
       project={...project,spaces,activeSpaceId:spaces[0].id,activeNodeId:spaces[0].nodes[0].id,hotspots:[]};
       let ready=0,complete=0;
       for(const [index,room] of rooms.entries()){
@@ -417,26 +419,30 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
           const direction=findNearestDirectionForPose(f.yaw!,f.pitch!);
           const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':f.pitch!>22?'upper':f.pitch!< -22?'lower':'horizon';
           const metrics=f.metrics||{sharpnessScore:f.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
-          inputs.push({record:{id:f.key,projectId:project.id,spaceId:room.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
+          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
         }
         if(inputs.length<3)continue;
         const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:e=>setStatus('ساخت '+room.name+' · '+e.stageLabelFa+' '+Math.round(e.percent)+'٪')});
         stitchRef.current=task;
         let result;try{result=await task.promise;}catch{continue;}finally{stitchRef.current=null;}
-        const panoKey=project.id+':'+room.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
-        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:room.id,nodeId:node.id,kind:'thumbnail'}]);
+        const panoKey=project.id+':'+space.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
+        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:space.id,nodeId:node.id,kind:'thumbnail'}]);
         const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:result.coverage.isComplete360};
-        project={...project,spaces:project.spaces.map(sp=>sp.id===room.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
+        project={...project,spaces:project.spaces.map(sp=>sp.id===space.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
         ready++;if(result.coverage.isComplete360)complete++;
       }
       if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('برای ساخت نمای ۳۶۰، در یک نقطه ثابت به اطراف، کف و سقف بچرخید و حسگر را فعال کنید. عکس‌های اصلی محفوظ هستند.');
       for(const door of source.doors||[]){
-        const a=project.spaces.find(s=>s.id===door.sourceId),b=project.spaces.find(s=>s.id===door.targetId);
+        const sourceSceneId=roomSceneIds.get(door.sourceId)||door.sourceId,targetSceneId=roomSceneIds.get(door.targetId)||door.targetId;
+        const a=project.spaces.find(s=>s.id===sourceSceneId),b=project.spaces.find(s=>s.id===targetSceneId);
         if(door.arrivalTime===undefined||door.yaw===null||door.pitch===null||!a?.nodes[0]?.panoramaBlobKey||!b?.nodes[0]?.panoramaBlobKey)continue;
         project=attachBidirectionalWalkEdge({project,sourceSpaceId:a.id,sourceNodeId:a.nodes[0].id,targetSpaceId:b.id,targetNodeId:b.nodes[0].id,sourceLabelFa:a.name,targetLabelFa:b.name,forwardYawDeg:door.yaw});
         project={...project,hotspots:project.hotspots.map(h=>h.sourceNodeId===a.nodes[0].id&&h.targetNodeId===b.nodes[0].id?{...h,yaw:door.yaw!,pitch:door.pitch!}:h)};
       }
-      await visionDb.saveProject(project);await enqueue(m=>({...m,roomViewProjectId:project.id}));
+      await visionDb.saveProject(project);
+      await enqueue(m=>({...m,roomViewProjectId:project.id}));
+      // Local IndexedDB is the recovery copy; upload the completed scenes through the configured Cloudflare API.
+      await onRoomViewsBuilt?.(project);
       setViewProject(project);setRoomViewOpen(true);setStatus(complete+' از '+rooms.length+' فضا پوشش کامل ۳۶۰ دارند. '+(complete===rooms.length?'تور تصویری آماده بازبینی است.':'پوشش ناقص است؛ نمایش فقط پیش‌نمایش است و برای انتشار آماده نیست.'));
     }catch(err){setError(err instanceof Error?err.message:'ساخت نمای فضاها ناموفق بود.');}finally{setBusy(false);}
   };
