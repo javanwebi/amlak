@@ -7,6 +7,7 @@ import {
   guideInstruction,
   type GuideTarget,
 } from './guidedPhotoPlan';
+import { mergeRelativeClouds, type LocalCloud } from './localSpatialPreview';
 
 const fov={hfov:65,vfov:50};
 
@@ -61,4 +62,32 @@ test('guidance tells the user which way to correct the phone',()=>{
   const target:GuideTarget={id:'upper-right',yaw:30,pitch:20,section:'upper',yawTolerance:8,pitchTolerance:6};
   assert.equal(guideInstruction(target,0,0),'گوشی را کمی بالا بگیرید');
   assert.equal(guideInstruction(target,30,20),'جهت درست است؛ گوشی را ثابت نگه دارید تا عکس خودکار ثبت شود');
+});
+
+test('sequential pair clouds merge into one shared relative coordinate frame',()=>{
+  const makeSegment=(firstKey:string,secondKey:string,translation:[number,number,number],offset=0):LocalCloud=>({
+    firstKey,secondKey,translation,inliers:12,scale:'relative',
+    points:Array.from({length:12},(_,i)=>({x:offset+i*.08,y:0,z:1,color:'rgb(20,30,40)'})),
+  });
+  const merged=mergeRelativeClouds([
+    makeSegment('a','b',[1,0,0]),
+    makeSegment('b','c',[0,0,1]),
+  ]);
+  assert.ok(merged);
+  assert.equal(merged.pairCount,2);
+  assert.equal(merged.firstKey,'a');
+  assert.equal(merged.secondKey,'c');
+  assert.ok(merged.points.some(point=>point.x>=1&&point.z>=1));
+  assert.ok(merged.points.length>=24);
+});
+
+test('cloud merge stops at the first segment without a translation',()=>{
+  const points=Array.from({length:12},(_,i)=>({x:i*.1,y:0,z:1,color:'rgb(1,2,3)'}));
+  const merged=mergeRelativeClouds([
+    {points,firstKey:'a',secondKey:'b',inliers:12,translation:[1,0,0],scale:'relative'},
+    {points,firstKey:'b',secondKey:'c',inliers:12,scale:'relative'},
+  ]);
+  assert.ok(merged);
+  assert.equal(merged.pairCount,1);
+  assert.equal(merged.secondKey,'b');
 });
