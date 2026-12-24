@@ -408,7 +408,7 @@ export interface BlobAssetRecord {
   projectId: string;
   spaceId: string;
   nodeId?: string;
-  kind: 'frame' | 'panorama' | 'panorama_preview' | 'thumbnail' | 'transition_video';
+  kind: 'frame' | 'panorama' | 'panorama_preview' | 'thumbnail' | 'transition_video' | 'walkthrough_asset';
   mimeType: string;
   sizeBytes: number;
   blob: Blob;
