@@ -351,18 +351,10 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       if((manifestRef.current?.frames.length||0)>=900||time>30*60*1000){running.current=false;setStatus('حد ثبت این برداشت رسید؛ در حال ذخیره...');void finishRef.current();return;}
       const run=async()=>{
         const v=video.current;if(!v||!running.current)return;
-        const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
         const active=manifestRef.current;if(!active||pendingRef.current||doorBusyRef.current)return;
-        const roomId=activeRoomRef.current,positionId=activePositionRef.current;
-        if(!currentPose){stableAt.current=0;setStatus('حسگر جهت در دسترس نیست؛ اجازه حرکت و جهت گوشی را فعال کنید.');return;}
-        if(guideOrigins.current[positionKey(roomId,positionId)]===undefined)guideOrigins.current[positionKey(roomId,positionId)]=currentPose.yaw;
-        const positionFrames=active.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||active.rooms?.find(r=>r.id===roomId)?.positions?.[0]?.id)===positionId);
-        const g=guideState(positionFrames,guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg});
-        if(!g.next){stableAt.current=0;setStatus('این موقعیت کامل شد؛ ۱ تا ۲ متر جابه‌جا شوید و نقطه بعدی همین فضا را ثبت کنید.');return;}
-        if(!targetAligned(g.next,currentPose.yaw,currentPose.pitch,currentPose.velocity)){stableAt.current=0;setStatus(guideInstruction(g.next,currentPose.yaw,currentPose.pitch));return;}
-        if(!stableAt.current){stableAt.current=nowMs;setStatus('ثابت نگه دارید...');return;}
-        if(nowMs-stableAt.current<380)return;
-        const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
+        // Photo capture must never depend on a gyroscope. Orientation is optional metadata only.
+        const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
+        const scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
         c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
         const ctx=c.getContext('2d');if(!ctx||!c.width||!c.height)return;
@@ -374,19 +366,21 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         bc.drawImage(c,0,0,b.width,b.height);
         const rgba=bc.getImageData(0,0,b.width,b.height).data;
         const {metrics}=analyzeFrameQuality(rgba,b.width,b.height,currentPose?.velocity||0);
-        if(metrics.sharpnessScore<18){stableAt.current=0;setStatus('تصویر تار است؛ یک لحظه گوشی را ثابت نگه دارید.');return;}
-        if(metrics.underexposedRatio>0.48||metrics.overexposedRatio>0.45){stableAt.current=0;setStatus('نور تصویر مناسب نیست؛ چراغ اتاق را روشن کنید یا از نور مستقیم دور شوید.');return;}
-        const angle=currentPose&&lastPose.current?angularDistanceSphericalDeg(currentPose.yaw,currentPose.pitch,lastPose.current.yaw,lastPose.current.pitch):0;
-        const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>5;
-        if(!changed&&angle<10&&lastPose.current){stableAt.current=0;setStatus('زاویه جدید را دنبال کنید.');return;}
-        if(time-lastCaptured.current<430)return;
+        if(metrics.sharpnessScore<10){setStatus('تصویر تار است؛ گوشی را کمی ثابت‌تر نگه دارید.');return;}
+        if(metrics.underexposedRatio>0.62||metrics.overexposedRatio>0.58){setStatus('نور تصویر مناسب نیست؛ کمی نور محیط را بیشتر کنید.');return;}
+        const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>3;
+        if(!changed&&lastHash.current){setStatus('آرام حرکت کنید تا بخش بعدی فضا دیده شود.');return;}
+        if(nowMs-lastCaptured.current<900)return;
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
         const key='one-take:'+m.id+':frame:'+freshId();
-        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,metrics,targetId:g.next.id,guideYaw:g.origin};
+        const roomId=activeRoomRef.current;
+        const positionId=activePositionRef.current;
+        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,positionId,transition:false,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
-        lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
-        stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},380);if(!pendingRef.current&&!doorBusyRef.current)setStatus('✓ عکس ذخیره شد؛ جهت بعدی را دنبال کنید.');
+        lastHash.current=metrics.dHash||'';lastPose.current=currentPose?{yaw:currentPose.yaw,pitch:currentPose.pitch}:null;lastCaptured.current=nowMs;
+        stableAt.current=0;setSavedFlash(true);window.setTimeout(()=>{if(mounted.current)setSavedFlash(false);},500);
+        if(!pendingRef.current&&!doorBusyRef.current)setStatus('عکس ذخیره شد · '+(manifestRef.current?.frames.length||0)+' عکس');
       };
       frameTask.current=run().catch(err=>{setError(err instanceof Error?err.message:'ذخیره فریم ناموفق بود.');}).finally(()=>{frameTask.current=null;});
     },480);
