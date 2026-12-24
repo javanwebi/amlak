@@ -297,7 +297,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     if(!current||busy||pendingRef.current)return;
     const room=current.rooms?.find(r=>r.id===roomId);if(!room||room.scanPhase!=='walls')return;
     const positions=room.positions||[];
-    const complete=guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===positionId),guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},'walls');
+    const complete=guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===positionId),guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},'walls',positions.find(p=>p.id===positionId)?.orderIndex||0);
     if(complete.next)return;
     if(positions.length>=8){setStatus('حداکثر ۸ موقعیت ثبت شد؛ اگر دور دیوارها کامل است، اسکن کف را شروع کنید.');return;}
     const id=roomId+'-position-'+(positions.length+1)+'-'+freshId().slice(0,6);
@@ -305,7 +305,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     try{
       await enqueue(m=>({...m,activePositionId:id,rooms:(m.rooms||[]).map(r=>r.id===roomId?{...r,activePositionId:id,positions:[...(r.positions||[]),{id,name:'نقطه '+(positions.length+1),orderIndex:positions.length,headingYaw}]}:r)}));
       activePositionRef.current=id;guideOrigins.current[positionKey(roomId,id)]=headingYaw;stableAt.current=0;
-      setStatus('در امتداد دیوارها به سمت راست حرکت کنید؛ حدود ۱ تا ۱٫۵ متر جلوتر بایستید و گوشی را ثابت نگه دارید. نقطه بعدی خودکار راهنمایی می‌شود.');
+      setStatus('در امتداد دیوارها به سمت راست حرکت کنید؛ حدود ۱ تا ۱٫۵ متر جلوتر بایستید، دوربین را رو به مرکز اتاق بگیرید و نقطه بعدی را ثبت کنید. فقط سه عکس هم‌پوشان از این موقعیت لازم است.');
     }catch(err){setError(err instanceof Error?err.message:'ثبت موقعیت جدید ناموفق بود.');}
   };
   const finishWallPass=async()=>{
@@ -314,7 +314,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const room=current.rooms?.find(r=>r.id===roomId);if(!room||room.scanPhase!=='walls')return;
     const positions=room.positions||[];
     if(positions.length<2){setStatus('برای بازسازی فضایی، حداقل دو موقعیت با فاصله در همین اتاق لازم است.');return;}
-    const allWallsDone=positions.every(position=>!guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===position.id),guideOrigins.current[positionKey(roomId,position.id)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},'walls').next);
+    const allWallsDone=positions.every(position=>!guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===position.id),guideOrigins.current[positionKey(roomId,position.id)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},'walls',position.orderIndex).next);
     if(!allWallsDone){setStatus('ابتدا چرخش دیوارها را در آخرین موقعیت کامل کنید.');return;}
     const first=positions[0];
     try{
@@ -330,7 +330,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     const positions=room.positions||[],index=positions.findIndex(p=>p.id===positionId);
     if(index<0)return;
     const phase=room.scanPhase;
-    const complete=guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===positionId),guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},phase);
+    const complete=guideState(current.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===roomId&&(f.positionId||positions[0]?.id)===positionId),guideOrigins.current[positionKey(roomId,positionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},phase,index);
     if(complete.next)return;
     const next=positions[index+1];
     try{
@@ -401,7 +401,8 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const originKey=positionKey(room.id,guidePositionId);
         if(guideOrigins.current[originKey]===undefined)guideOrigins.current[originKey]=currentPose.yaw;
         const positionFrames=active.frames.filter(frame=>(frame.roomId||ROOT_ROOM.id)===room.id&&(frame.positionId||room.positions?.[0]?.id)===guidePositionId&&!frame.transition);
-        const plan=guideState(positionFrames,guideOrigins.current[originKey],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},room.scanPhase||'walls');
+        const position=room.positions?.find(item=>item.id===guidePositionId);
+        const plan=guideState(positionFrames,guideOrigins.current[originKey],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},room.scanPhase||'walls',position?.orderIndex||0);
         const target=plan.next;
         if(!target){setStatus(room.scanPhase==='walls'?'چرخش این موقعیت کامل شد؛ برای ادامه در امتداد دیوار حرکت کنید یا اسکن دیوارها را پایان دهید.':room.scanPhase==='floor'?'کف این موقعیت کامل شد؛ دکمه موقعیت بعدی را بزنید.':room.scanPhase==='ceiling'?'سقف این موقعیت کامل شد؛ دکمه موقعیت بعدی را بزنید.':'این اتاق کامل شد؛ روی درگاه اتاق بعدی بزنید.');return;}
         if(!targetAligned(target,currentPose.yaw,currentPose.pitch,currentPose.velocity)){stableAt.current=0;setStatus(guideInstruction(target,currentPose.yaw,currentPose.pitch));return;}
@@ -571,7 +572,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   const currentPosition=(currentRoom.positions||[]).find(position=>position.id===activePositionId);
   const roomFrames=frames.filter(f=>(f.roomId||ROOT_ROOM.id)===currentRoom.id&&(f.positionId||currentRoom.positions?.[0]?.id)===activePositionId&&!f.transition);
   const currentPhase=currentRoom.scanPhase||'walls';
-  const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},currentPhase);
+  const guide=guideState(roomFrames,guideOrigins.current[positionKey(currentRoom.id,activePositionId)],{hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg},currentPhase,currentPosition?.orderIndex||0);
   const allComplete=rooms.every(r=>r.scanPhase==='complete'&&(r.positions||[]).length>=2)&&(manifest?.doors||[]).every(d=>d.arrivalTime!==undefined);
   const spatialReady=rooms.some(r=>(r.positions||[]).filter(p=>frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id&&(f.positionId||r.positions?.[0]?.id)===p.id&&f.rotation).length>=4).length>=2);
   const direction=guide.next?(aim?guideInstruction(guide.next,aim.yaw,aim.pitch):'حسگر جهت گوشی را فعال کنید تا فلش راهنما نمایش داده شود.'):currentPhase==='walls'?'چرخش این نقطه کامل شد؛ به نقطه بعدی در امتداد دیوار بروید یا اسکن دیوارها را پایان دهید.':currentPhase==='floor'?'کف این نقطه کامل شد؛ به موقعیت بعدی بروید.':currentPhase==='ceiling'?'سقف این نقطه کامل شد؛ به موقعیت بعدی بروید.':'این فضا کامل شد؛ درگاه اتاق بعدی را انتخاب کنید.';
