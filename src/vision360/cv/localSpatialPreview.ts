@@ -1,9 +1,57 @@
 import { analyzeFrameQuality, matchFeatureSets, type FeatureSet } from './featureVision';
 import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
-export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; doorway?: { x: number; y: number; width: number; height: number; score: number } };
+export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
+
+/**
+ * Select temporally distributed, orientation-calibrated frames without mixing
+ * rooms or doorway-transition footage. Round-robin room sampling prevents the
+ * first room from consuming the entire on-device processing budget.
+ */
+export function selectSpatialPreviewFrames<T extends SpatialFrame>(
+  frames: readonly T[],
+  maxPerRoom = 10,
+  maxTotal = 40
+): T[] {
+  const groups = new Map<string, T[]>();
+  for (const frame of frames) {
+    if (
+      frame.transition ||
+      !frame.rotation ||
+      frame.yaw === null ||
+      frame.pitch === null ||
+      !Number.isFinite(frame.timestampMs)
+    ) continue;
+    const roomId = frame.roomId || 'entry';
+    const group = groups.get(roomId) || [];
+    group.push(frame);
+    groups.set(roomId, group);
+  }
+
+  const sampledGroups = Array.from(groups.values()).map((group) => {
+    const ordered = [...group].sort((a, b) => a.timestampMs - b.timestampMs);
+    if (ordered.length <= maxPerRoom) return ordered;
+    return Array.from({ length: maxPerRoom }, (_, i) =>
+      ordered[Math.round(i * (ordered.length - 1) / Math.max(1, maxPerRoom - 1))]
+    );
+  });
+
+  const selected: T[] = [];
+  for (let index = 0; selected.length < maxTotal; index++) {
+    let added = false;
+    for (const group of sampledGroups) {
+      if (index < group.length && selected.length < maxTotal) {
+        selected.push(group[index]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return selected.sort((a, b) => a.timestampMs - b.timestampMs);
+}
+
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a: Vec3,b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm = (a: Vec3) => Math.hypot(...a);

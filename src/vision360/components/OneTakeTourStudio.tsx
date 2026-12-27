@@ -10,7 +10,7 @@ import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
 import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
-import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
+import { findOpeningCandidate, selectSpatialPreviewFrames, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
 type Chunk = { key:string; mime:string };
 type Room = {id:string;name:string;preset:VisionSpacePreset;enteredAt:number};
@@ -384,10 +384,8 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     if(busy||!manifest)return;
     setBusy(true);setError('');setStatus('در حال تطبیق تصاویر و بازسازی ابرنقاط...');
     try{
-      const valid=manifest.frames.filter(f=>f.rotation);
-      if(valid.length<3)throw new Error('برای بازسازی فضایی به فریم‌های دارای داده حسگر نیاز است؛ اجازه حسگر گوشی را فعال کنید.');
-      const limit=Math.min(valid.length,24);
-      const picks=Array.from({length:limit},(_,i)=>valid[Math.round(i*(valid.length-1)/Math.max(1,limit-1))]);
+      const picks=selectSpatialPreviewFrames(manifest.frames,10,40);
+      if(picks.length<3)throw new Error('برای پیش‌نمایش فضایی، حداقل سه فریم هم‌پوشان و دارای حسگر در یک فضا لازم است. اجازه حسگر گوشی را فعال کنید و همان فضا را با حرکت آرام دوباره ثبت کنید.');
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
       for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta,blob:asset.blob});}
       if(frames.length<3)throw new Error('تصاویر کافی در حافظه یافت نشد.');

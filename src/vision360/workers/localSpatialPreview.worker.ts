@@ -5,7 +5,7 @@ self.onmessage=async(e:MessageEvent<{frames:Array<{meta:SpatialFrame;blob:Blob}>
     let best:LocalCloud|null=null;
     for(let i=0;i<frames.length-1;i++){
       const a=frames[i],b=frames[i+1];
-      if(!a.meta.rotation||!b.meta.rotation)continue;
+      if(!a.meta.rotation||!b.meta.rotation||a.meta.transition||b.meta.transition||(a.meta.roomId||'entry')!==(b.meta.roomId||'entry'))continue;
       const af=await decodeFeatures(a.blob),bf=await decodeFeatures(b.blob);
       const result=reconstructPair(a.meta,b.meta,af.features,bf.features,af.rgba);
       if(result&&(!best||result.inliers>best.inliers))best=result;
