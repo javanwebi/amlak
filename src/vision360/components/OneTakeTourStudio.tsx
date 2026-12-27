@@ -412,7 +412,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         if(!currentPose){setPoseAvailable(false);setStatus('حسگر جهت در دسترس نیست؛ اجازه حسگر را فعال کنید. ویدیو محفوظ است.');return;}
         setPoseAvailable(true);
         if(currentPose&&currentPose.velocity>55){setStatus('آرام‌تر بچرخانید تا تصویر تار نشود.');return;}
-        const roomId=activeRoomRef.current,transition=Boolean(pendingRef.current||doorBusyRef.current||arrivingRef.current),targetSet=capturedTargetsRef.current;
+        const roomId=activeRoomRef.current,transition=Boolean(pendingRef.current&&!doorBusyRef.current&&!arrivingRef.current),targetSet=capturedTargetsRef.current;if(doorBusyRef.current||arrivingRef.current)return;
         const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
         c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
@@ -434,7 +434,17 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         const directionKey=!transition&&currentPose&&target&&Math.abs(signedAngle(localYaw-target.yawDeg))<=12&&Math.abs(currentPose.pitch-target.pitchDeg)<=12&&currentPose.velocity<=18?target.id:'unknown';
         const newTarget=directionKey!=='unknown'&&!targetSet.has(directionKey);
         const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>5;
-        if(transition)return;
+        if(transition){
+          if(time-lastCaptured.current<900||!changed)return;
+          const m=manifestRef.current;if(!m)return;
+          const image=await jpeg(c);
+          const key='one-take:'+m.id+':transition:'+freshId();
+          const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,roomId,transition:true,metrics};
+          await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
+          lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
+          setStatus('در حال عبور از درگاه؛ فریم‌های مسیر برای بررسی اتصال دو فضا ذخیره می‌شوند.');
+          return;
+        }
         if(currentPose&&!newTarget)return;
         if(!newTarget&&!changed&&angle<10){setStatus('آرام حرکت کنید؛ این تصویر قبلاً ثبت شده.');return;}
         if(time-lastCaptured.current<430)return;
@@ -457,7 +467,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
     if(busy||!manifest)return;
     setBusy(true);setError('');setStatus('در حال تطبیق تصاویر و بازسازی ابرنقاط...');
     try{
-      const picks=selectSpatialPreviewFrames(manifest.frames,24,96);
+      const sampled=selectSpatialPreviewFrames(manifest.frames,24,96);const transitionPicks=manifest.frames.filter(frame=>frame.transition).slice(-20);const picks=[...new Map([...sampled,...transitionPicks].map(frame=>[frame.key,frame])).values()].sort((a,b)=>a.timestampMs-b.timestampMs);
       if(picks.length<3)throw new Error('برای پیش‌نمایش فضایی، تصاویر متمایز و دارای هم‌پوشانی از چند موقعیت لازم است. تور تصویری شما محفوظ است.');
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
       for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta,blob:asset.blob});}
@@ -475,7 +485,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       });
       if(!cloud)throw new Error('هیچ توالی چندفریمی قابل اعتماد برای بازسازی اتاق‌ها پیدا نشد. تور تصویری شما محفوظ است.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');const links=cloud.frameLinks||[];const strong=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const weak=links.filter(link=>link.decision==='disconnected').length;setStatus((cloud.roomClouds?.length||1)+' اتاق · هم‌پوشانی فریم‌ها: قوی '+strong+'، نامطمئن '+uncertain+'، ضعیف '+weak+'؛ فاصله متریک ایستگاه‌ها هنوز محاسبه نمی‌شود و مقیاس مدل نسبی است.');
+      setMode('cloud');const links=cloud.frameLinks||[];const strong=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const weak=links.filter(link=>link.decision==='disconnected').length;const boundaries=links.filter(link=>link.boundary);const linkedRooms=boundaries.filter(link=>link.decision==='connected').length;setStatus((cloud.roomClouds?.length||1)+' اتاق · هم‌پوشانی فریم‌ها: قوی '+strong+'، نامطمئن '+uncertain+'، ضعیف '+weak+' · پیوند تصویری مسیر بین فضاها: '+linkedRooms+'/'+boundaries.length+'؛ فاصله متریک هنوز محاسبه نمی‌شود.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
