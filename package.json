@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:tour": "tsx --test src/vision360/cv/guidedPhotoPlan.test.ts"
+    "test:tour": "tsx --test src/vision360/cv/guidedPhotoPlan.test.ts src/vision360/cv/stationOverlap.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

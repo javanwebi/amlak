@@ -54,7 +54,7 @@ export function guideInstruction(target:GuideTarget,yaw:number,pitch:number){
   const dy=wrap180(target.yaw-yaw),dp=target.pitch-pitch;
   if(Math.abs(dp)>target.pitchTolerance)return dp>0?'گوشی را کمی بالا بگیرید':'گوشی را کمی پایین بگیرید';
   if(Math.abs(dy)>target.yawTolerance)return dy>0?'آرام به راست بچرخید':'آرام به چپ بچرخید';
-  return 'جهت درست است؛ آرام حرکت کنید تا فریم ویدیو ثبت شود';
+  return 'جهت درست است؛ گوشی را ثابت نگه دارید تا تصویر ثبت شود';
 }
 
 /** Keep the goal near the centre, with a saturating rather than off-screen marker. */

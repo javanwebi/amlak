@@ -96,7 +96,7 @@ test('target alignment checks both angle and movement stability',()=>{
 test('guidance tells the user which way to correct the phone',()=>{
   const target:GuideTarget={id:'upper-right',yaw:30,pitch:20,section:'upper',yawTolerance:8,pitchTolerance:6};
   assert.equal(guideInstruction(target,0,0),'گوشی را کمی بالا بگیرید');
-  assert.equal(guideInstruction(target,30,20),'جهت درست است؛ آرام حرکت کنید تا فریم ویدیو ثبت شود');
+  assert.equal(guideInstruction(target,30,20),'جهت درست است؛ گوشی را ثابت نگه دارید تا تصویر ثبت شود');
 });
 
 test('sequential pair clouds merge into one shared relative coordinate frame',()=>{
