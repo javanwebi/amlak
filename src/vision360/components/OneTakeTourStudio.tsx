@@ -469,7 +469,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     if(busy||!manifest)return;
     setBusy(true);setError('');setStatus('در حال تطبیق تصاویر و بازسازی ابرنقاط...');
     try{
-      const picks=selectSpatialPreviewFrames(manifest.frames,10,40);
+      const picks=selectSpatialPreviewFrames(manifest.frames,24,96);
       if(picks.length<3)throw new Error('برای پیش‌نمایش فضایی، حداقل سه فریم هم‌پوشان و دارای حسگر در یک فضا لازم است. اجازه حسگر گوشی را فعال کنید و همان فضا را با حرکت آرام دوباره ثبت کنید.');
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
       for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta,blob:asset.blob});}

@@ -114,3 +114,28 @@ test('fusion starts a new segment after a sampled doorway boundary', () => {
   assert.equal(cloud.firstKey, 'b');
   assert.equal(cloud.lastKey, 'c');
 });
+
+
+test('spatial preview keeps contiguous parallax windows instead of distant uniform samples', () => {
+  const frames = Array.from({ length: 72 }, (_, i) => frame('f' + i, i * 480, 'living'));
+  const selected = selectSpatialPreviewFrames(frames, 24, 96);
+  assert.equal(selected.length, 24);
+  const gaps = selected.slice(1).map((item, index) => item.timestampMs - selected[index].timestampMs);
+  assert.equal(gaps.filter(gap => gap === 480).length, 21);
+  assert.ok(gaps.some(gap => gap > 1600));
+  assert.equal(selected.filter(item => item.breakBefore).length, 2);
+});
+
+test('spatial preview starts a new clip after long capture gaps and room transitions', () => {
+  const selected = selectSpatialPreviewFrames([
+    frame('a', 0, 'living'),
+    frame('b', 480, 'living'),
+    frame('c', 6000, 'living'),
+    frame('d', 6480, 'living'),
+    frame('door', 7000, 'living', { transition: true }),
+    frame('e', 7200, 'living'),
+  ], 24, 96);
+  assert.deepEqual(selected.map(item => item.key), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(selected[2].breakBefore, true);
+  assert.equal(selected[4].breakBefore, true);
+});
