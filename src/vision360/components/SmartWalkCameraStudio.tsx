@@ -149,7 +149,7 @@ export function SmartWalkCameraStudio({
     focusDirections?.[0] || 'front'
   );
   const [liveHintFa, setLiveHintFa] = useState(
-    'شروع را بزنید و آرام در اتاق حرکت کنید؛ دوربین را نرم به چپ، راست، بالا و پایین بچرخانید. لازم نیست سر جای خود ثابت بمانید.'
+    'نقطه زرد را به مرکز نزدیک کنید؛ هر عکس فقط پس از واضح‌شدن تصویر و ۹۰۰ میلی‌ثانیه ثابت‌ماندن خودکار ثبت می‌شود.'
   );
   const [liveIssueType, setLiveIssueType] = useState<'ok' | 'warn'>('ok');
   const [flashTick, setFlashTick] = useState(false);
@@ -227,14 +227,14 @@ export function SmartWalkCameraStudio({
       const videoConstraint: MediaTrackConstraints = lens?.deviceId
         ? {
             deviceId: { exact: lens.deviceId },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
             frameRate: { ideal: 30 },
           }
         : {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
             frameRate: { ideal: 30 },
           };
       const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
@@ -256,6 +256,7 @@ export function SmartWalkCameraStudio({
         await video.play();
         if (!mountedRef.current || requestId !== cameraRequestRef.current) return;
         const track = stream.getVideoTracks()[0];
+        try { await track?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet] }); } catch { /* Continuous autofocus is not exposed by every mobile browser. */ }
         const s = (track?.getSettings?.() || {}) as MediaTrackSettings & { zoom?: number };
         const w = video.videoWidth || Number(s.width) || 1280;
         const h = video.videoHeight || Number(s.height) || 720;
@@ -409,7 +410,7 @@ export function SmartWalkCameraStudio({
       try {
 
         // Freeze one exact video frame, then analyze and encode that same image.
-        const maxDim = perfProfile.tier === 'low' ? 960 : 1280;
+        const maxDim = perfProfile.tier === 'low' ? 960 : 1600;
         const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
         const cW = Math.round(video.videoWidth * scale);
         const cH = Math.round(video.videoHeight * scale);
@@ -441,7 +442,7 @@ export function SmartWalkCameraStudio({
             setLiveHintFa(`هدف زرد «${opts.targetSlot.labelFa}» را دنبال کنید؛ گوشی را به‌آرامی بچرخانید.`);
             return;
           }
-          if (pose.angVel > 12) {
+          if (pose.angVel > 8.5) {
             targetStableSinceRef.current = null;
             setLiveIssueType('warn');
             setLiveHintFa('به هدف رسیدید؛ گوشی را ثابت نگه دارید تا عکس واضح ثبت شود.');
@@ -449,10 +450,10 @@ export function SmartWalkCameraStudio({
           }
           if (targetStableSinceRef.current === null) {
             targetStableSinceRef.current = performance.now();
-            setLiveHintFa('عالی است؛ همین‌جا ثابت بمانید…');
+            setLiveHintFa('هدف درست است؛ ۹۰۰ میلی‌ثانیه ثابت بمانید تا عکس ذخیره شود…');
             return;
           }
-          if (performance.now() - targetStableSinceRef.current < 550) return;
+          if (performance.now() - targetStableSinceRef.current < 900) return;
           targetStableSinceRef.current = null;
         }
         const activeDir = opts.overrideDir || (opts.targetSlot
@@ -488,12 +489,12 @@ export function SmartWalkCameraStudio({
         );
 
         {
-          if (metrics.sharpnessScore < 18) {
+          if (metrics.sharpnessScore < 25) {
             setLiveIssueType('warn');
-            setLiveHintFa('حرکت کمی تند است؛ نرم‌تر حرکت کنید تا فریم واضح بعدی خودکار ثبت شود.');
+            setLiveHintFa('تصویر هنوز واضح نیست یا گوشی حرکت دارد؛ ثابت بمانید تا عکس واضح خودکار ثبت شود.');
             return;
           }
-          if (metrics.overexposedRatio > 0.45 || metrics.underexposedRatio > 0.5) {
+          if (metrics.overexposedRatio > 0.42 || metrics.underexposedRatio > 0.45) {
             setLiveIssueType('warn');
             setLiveHintFa('نور محیط نامتعادل است؛ مستقیم رو به پنجره نگیرید.');
             return;
@@ -676,7 +677,7 @@ export function SmartWalkCameraStudio({
     });
   };
 
-  const startWalkClipRecording = () => {
+  const startWalkToNextStation = () => {
     if (captureBusyRef.current || finishOnceRef.current || recordingWalk) return;
     finishOnceRef.current = true;
     setScanning(false);
@@ -695,7 +696,7 @@ export function SmartWalkCameraStudio({
   // Once all six coverage sectors are genuinely captured, begin the doorway transition automatically.
   useEffect(() => {
     if (!automaticWholeHome || !scanning || !allSectorsCovered || phase !== 'sector_scan' || processingFrame) return;
-    startWalkClipRecording();
+    startWalkToNextStation();
   }, [allSectorsCovered, automaticWholeHome, phase, scanning, processingFrame]);
 
   const handleStopWalkClip = () => finishWalkTransition('stitch_and_walk_next');
@@ -1030,7 +1031,7 @@ export function SmartWalkCameraStudio({
               className="flex-1 min-h-[52px] rounded-2xl bg-[#DC2626] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2"
             >
               <Square className="w-4 h-4 fill-white" />
-              <span>{automaticWholeHome ? 'ثبت مقصد (در صورت نیاز)' : `رسیدم · پایان حرکت (${walkElapsedSec}ث)`}</span>
+              <span>{automaticWholeHome ? 'ثبت مقصد (در صورت نیاز)' : `رسیدم · ثبت رسیدن به مقصد (${walkElapsedSec}ث)`}</span>
             </button>
           </div>
         )}
