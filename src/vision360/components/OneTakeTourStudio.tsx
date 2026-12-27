@@ -475,7 +475,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       });
       if(!cloud)throw new Error('هیچ توالی چندفریمی قابل اعتماد برای بازسازی اتاق‌ها پیدا نشد. تور تصویری شما محفوظ است.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');setStatus((cloud.roomClouds?.length||1)+' اتاق با ادغام چندفریمی بازسازی شد؛ مقیاس مدل نسبی است.');
+      setMode('cloud');const links=cloud.frameLinks||[];const strong=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const weak=links.filter(link=>link.decision==='disconnected').length;setStatus((cloud.roomClouds?.length||1)+' اتاق · هم‌پوشانی فریم‌ها: قوی '+strong+'، نامطمئن '+uncertain+'، ضعیف '+weak+'؛ فاصله متریک ایستگاه‌ها هنوز محاسبه نمی‌شود و مقیاس مدل نسبی است.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
