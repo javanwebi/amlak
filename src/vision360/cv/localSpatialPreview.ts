@@ -13,8 +13,8 @@ export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: st
  */
 export function selectSpatialPreviewFrames<T extends SpatialFrame>(
   frames: readonly T[],
-  maxPerRoom = 10,
-  maxTotal = 40
+  maxPerRoom = 24,
+  maxTotal = 96
 ): T[] {
   const allGroups = new Map<string, T[]>();
   const validGroups = new Map<string, T[]>();
@@ -32,19 +32,49 @@ export function selectSpatialPreviewFrames<T extends SpatialFrame>(
 
   const sampledGroups = Array.from(validGroups.entries()).map(([roomId, group]) => {
     const ordered = [...group].sort((a, b) => a.timestampMs - b.timestampMs);
-    const sampled = ordered.length <= maxPerRoom
-      ? ordered
-      : Array.from({ length: maxPerRoom }, (_, i) =>
-          ordered[Math.round(i * (ordered.length - 1) / Math.max(1, maxPerRoom - 1))]
-        );
-    const transitions = (allGroups.get(roomId) || []).filter(frame => frame.transition);
-    return sampled.map((frame, index) => {
-      const previous = sampled[index - 1];
+    const transitions = (allGroups.get(roomId) || []).filter(frame => frame.transition).sort((a, b) => a.timestampMs - b.timestampMs);
+    const runs: T[][] = [];
+    let run: T[] = [];
+    for (const frame of ordered) {
+      const previous = run[run.length - 1];
       const crossedTransition = Boolean(previous && transitions.some(
         transition => transition.timestampMs > previous.timestampMs && transition.timestampMs < frame.timestampMs
       ));
-      return crossedTransition ? ({ ...frame, breakBefore: true } as T) : frame;
+      const temporalGap = Boolean(previous && frame.timestampMs - previous.timestampMs > 1600);
+      if (previous && (crossedTransition || temporalGap)) {
+        runs.push(run);
+        run = [];
+      }
+      run.push(frame);
+    }
+    if (run.length) runs.push(run);
+
+    // Keep short, contiguous clips instead of sparsely sampling an entire long
+    // recording. Adjacent frames preserve parallax for two-view reconstruction.
+    const windowSize = Math.min(8, Math.max(3, maxPerRoom));
+    const maxWindows = Math.max(1, Math.floor(maxPerRoom / windowSize));
+    const candidates = runs.flatMap((items, runIndex) => {
+      if (items.length <= windowSize) return [{ items, runIndex, start: 0 }];
+      const count = Math.min(maxWindows, Math.max(1, Math.floor(items.length / windowSize)));
+      return Array.from({ length: count }, (_, index) => {
+        const start = count === 1 ? Math.floor((items.length - windowSize) / 2)
+          : Math.round(index * (items.length - windowSize) / (count - 1));
+        return { items: items.slice(start, start + windowSize), runIndex, start };
+      });
     });
+    const selected: T[] = [];
+    for (const candidate of candidates) {
+      if (selected.length >= maxPerRoom) break;
+      for (let index = 0; index < candidate.items.length && selected.length < maxPerRoom; index++) {
+        const frame = candidate.items[index];
+        const previous = selected[selected.length - 1];
+        const startsNewClip = index === 0 && Boolean(previous) &&
+          (candidate.runIndex !== candidates[0]?.runIndex ||
+            frame.timestampMs - previous.timestampMs > 1600);
+        selected.push(startsNewClip ? ({ ...frame, breakBefore: true } as T) : frame);
+      }
+    }
+    return selected;
   });
 
   const selected: T[] = [];
