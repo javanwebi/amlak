@@ -22,6 +22,7 @@ function fuseRoom(roomId: string, frames: InputFrame[], decoded: Map<string, Awa
     });
     frameLinks.push({
       fromKey: a.meta.key, toKey: b.meta.key,
+      fromRoomId: a.meta.roomId || 'entry', toRoomId: b.meta.roomId || 'entry', boundary: false,
       decision: evidence.decision, confidence: evidence.confidence,
       matchedFeatures: evidence.matchedFeatures, inliers: evidence.inliers,
       meanAngularErrorDeg: evidence.meanAngularErrorDeg,
@@ -68,6 +69,30 @@ self.onmessage = async (e: MessageEvent<{ frames: InputFrame[] }>) => {
         completedPairs += result.cloud.pairCount;
       }
       self.postMessage({ type: 'progress', stage: 'fuse', done: completedPairs, total: totalPairs });
+    }
+    // Analyze the doorway walk itself without mixing transition frames into room panoramas.
+    const orderedAll = [...input].sort((a, b) => a.meta.timestampMs - b.meta.timestampMs);
+    for (let i = 0; i < orderedAll.length - 1; i++) {
+      const a = orderedAll[i], b = orderedAll[i + 1];
+      const fromRoomId = a.meta.roomId || 'entry';
+      const toRoomId = b.meta.roomId || 'entry';
+      const boundary = Boolean(a.meta.transition || b.meta.transition || fromRoomId !== toRoomId);
+      if (!boundary || !a.meta.rotation || !b.meta.rotation) continue;
+      const af = decoded.get(a.meta.key), bf = decoded.get(b.meta.key);
+      if (!af || !bf) continue;
+      const evidence = evaluateStationLink({
+        previous: af.features, next: bf.features,
+        previousRotation: a.meta.rotation, nextRotation: b.meta.rotation,
+        previousHfovDeg: a.meta.hfov, nextHfovDeg: b.meta.hfov,
+      });
+      allLinks.push({
+        fromKey: a.meta.key, toKey: b.meta.key, fromRoomId, toRoomId, boundary: true,
+        decision: evidence.decision, confidence: evidence.confidence,
+        matchedFeatures: evidence.matchedFeatures, inliers: evidence.inliers,
+        meanAngularErrorDeg: evidence.meanAngularErrorDeg,
+        parallaxScore: evidence.parallaxScore, spatialCoverage: evidence.spatialCoverage,
+        reason: evidence.reason,
+      });
     }
     roomClouds.sort((a, b) => b.points.length - a.points.length);
     const primary = roomClouds[0];
