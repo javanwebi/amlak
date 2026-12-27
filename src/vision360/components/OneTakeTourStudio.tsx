@@ -404,7 +404,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       });
       if(!cloud)throw new Error('جفت تصویر قابل اعتماد برای مدل فضایی پیدا نشد. تور تصویری شما محفوظ است.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');setStatus('پیش‌نمایش فضایی محدود ساخته شد.');
+      setMode('cloud');const links=cloud.frameLinks||[];const strong=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const weak=links.filter(link=>link.decision==='disconnected').length;setStatus('پیش‌نمایش فضایی محدود ساخته شد؛ هم‌پوشانی فریم‌ها: قوی '+strong+'، نامطمئن '+uncertain+'، ضعیف '+weak+'. این شاخص هنوز فاصله متریک ایستگاه‌ها را اندازه نمی‌گیرد.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
