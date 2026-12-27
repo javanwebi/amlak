@@ -368,7 +368,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       const door:Door={id,sourceId:doorDraft.sourceId,targetId:roomId,anchorKey,time:doorDraft.time,ground:sameSpace,x:doorDraft.x,y:doorDraft.y,yaw:doorDraft.yaw,pitch:doorDraft.pitch};
       await enqueue(old=>({...old,rooms:[...(old.rooms||[ROOT_ROOM]),room],doors:[...(old.doors||[]),door]}),record(projectId,anchorKey,doorDraft.blob));
       pendingRef.current=door;setPendingEntry(door);
-      discardDoor();setStatus('به ایستگاه بعدی بروید، ثابت بایستید و دکمه «رسیدم» را بزنید.');
+      discardDoor();setStatus('آرام از درگاه عبور کنید؛ برای اتصال تصویری، دست‌کم دو فریم واضح از مسیر لازم است.');
     }catch(err){setError(err instanceof Error?err.message:'درگاه ذخیره نشد.');}finally{setDoorSaving(false);}
   };
   const arrive=async()=>{
@@ -411,8 +411,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
         if(!currentPose){setPoseAvailable(false);setStatus('حسگر جهت در دسترس نیست؛ اجازه حسگر را فعال کنید. ویدیو محفوظ است.');return;}
         setPoseAvailable(true);
-        if(currentPose&&currentPose.velocity>55){setStatus('آرام‌تر بچرخانید تا تصویر تار نشود.');return;}
-        const roomId=activeRoomRef.current,transition=Boolean(pendingRef.current&&!doorBusyRef.current&&!arrivingRef.current),targetSet=capturedTargetsRef.current;if(doorBusyRef.current||arrivingRef.current)return;
+        const transitionPending=Boolean(pendingRef.current&&!doorBusyRef.current&&!arrivingRef.current);
+        if(currentPose&&currentPose.velocity>(transitionPending?85:55)){setStatus(transitionPending?'آرام‌تر از درگاه عبور کنید تا تصاویر مسیر واضح بمانند.':'آرام‌تر بچرخانید تا تصویر تار نشود.');return;}
+        const roomId=activeRoomRef.current,transition=transitionPending,targetSet=capturedTargetsRef.current;if(doorBusyRef.current||arrivingRef.current)return;
         const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
         const c=captureCanvas.current||document.createElement('canvas');captureCanvas.current=c;
         c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
@@ -625,7 +626,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           <div className="rounded-xl bg-white/10 p-2 flex flex-col items-center gap-1"><Footprints size={18}/><span>ایستگاه‌ها · {rooms.length}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(floor?'bg-green-800':'bg-white/10')}><ChevronDown size={18}/><span>کف {floor?'✓':'در انتظار'}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(ceiling?'bg-green-800':'bg-white/10')}><ChevronUp size={18}/><span>سقف {ceiling?'✓':'در انتظار'}</span></div>
-        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&<button type="button" onClick={()=>void arrive()} className="w-full p-3 rounded-xl bg-green-700 font-bold text-sm">رسیدم · ثبت ایستگاه جدید</button>}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[56px] bg-[#ECB122] text-black font-black flex items-center justify-center gap-2"><Square size={20}/>{busy?'در حال ذخیره...':'پایان و ذخیره اسکن'}</button>
+        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;const ready=transitionCount>=2;return <div className="space-y-2"><div className="text-center text-xs text-stone-200 rounded-xl bg-white/10 p-2">فریم‌های واضح مسیر: {transitionCount} از ۲ · {ready?'اتصال مسیر قابل بررسی است':'آرام عبور کنید و چند لحظه صبر کنید'}</div><button type="button" disabled={!ready||arrivingRef.current} onClick={()=>void arrive()} className="w-full p-3 rounded-xl bg-green-700 font-bold text-sm disabled:opacity-40">{ready?'رسیدم · ثبت ایستگاه جدید':'در حال ثبت مسیر...'}</button></div>;})()}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[56px] bg-[#ECB122] text-black font-black flex items-center justify-center gap-2"><Square size={20}/>{busy?'در حال ذخیره...':'پایان و ذخیره اسکن'}</button>
       </footer>
     </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
       <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} {manifest?.stopped?'':'ویدیوی کامل ممکن است قابل پخش نباشد؛ تصاویر حفظ شده‌اند.'}</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
