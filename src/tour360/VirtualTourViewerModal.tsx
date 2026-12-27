@@ -563,10 +563,10 @@ export function VirtualTourViewerModal({
       aria-label={`بازدید مجازی ۳۶۰ درجه ${propertyTitle}`}
       data-testid="virtual-tour-viewer"
       data-current-scene={currentScene?.id || ''}
-      className="fixed inset-0 z-[90] bg-[#F7F2E9] text-[#55534E] flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 z-[90] bg-[#07090D] text-white flex flex-col select-none overflow-hidden"
     >
       {/* Full-Viewport Panorama Canvas Stage */}
-      <div className="relative flex-1 w-full h-full bg-[#F7F2E9] overflow-hidden">
+      <div className="relative flex-1 w-full h-full bg-[#07090D] overflow-hidden">
         {loadingTourData ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#F7F2E9] p-6 text-center">
             <div className="w-14 h-14 rounded-2xl bg-[#ECB122]/20 border border-[#ECB122] flex items-center justify-center">
@@ -584,7 +584,7 @@ export function VirtualTourViewerModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-11 px-6 rounded-full bg-[#ECB122] text-[#2C2118] font-extrabold text-sm shadow-sm"
+              className="h-11 px-6 rounded-full bg-[#E56B1E] text-white font-extrabold text-sm shadow-sm"
             >
               بازگشت به صفحه ملک
             </button>
@@ -637,7 +637,7 @@ export function VirtualTourViewerModal({
         )}
 
         {/* Top Floating Warm-Cream Control Bar (Non-intrusive, Mobile Thumb-Friendly) */}
-        <header className="pointer-events-none absolute top-0 inset-x-0 z-20 p-3 sm:p-4 flex items-start justify-between gap-2">
+        <header className="pointer-events-none absolute top-0 inset-x-0 z-20 p-3 sm:p-5 flex items-start justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent">
           {/* Right side (RTL start): Current Room Identity + Back Button */}
           <div className="pointer-events-auto flex items-center gap-2 min-w-0">
             {historyStack.length > 0 && (
@@ -646,25 +646,25 @@ export function VirtualTourViewerModal({
                 onClick={handleGoBackRoom}
                 data-testid="tour-back-room-btn"
                 aria-label="بازگشت به فضای قبلی"
-                className="min-h-[44px] min-w-[44px] px-3 rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#F7F2E9] text-[#2C2118] border border-[#E2D4BF] shadow-[0_6px_20px_-6px_rgba(85,83,78,0.3)] backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition-all"
+                className="min-h-[44px] min-w-[44px] px-3 rounded-2xl bg-[#090D12]/78 hover:bg-[#171D25] text-white border border-white/15 shadow-2xl backdrop-blur-2xl inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition-all"
               >
                 <ArrowRight className="w-4 h-4 text-[#C68914]" />
                 <span className="hidden sm:inline">فضای قبل</span>
               </button>
             )}
 
-            <div className="min-h-[44px] px-3.5 py-1.5 rounded-2xl bg-[#F7F2E9]/94 border border-[#E2D4BF] shadow-[0_6px_20px_-6px_rgba(85,83,78,0.28)] backdrop-blur-md flex items-center gap-2.5 min-w-0">
-              <span className="w-7 h-7 rounded-xl bg-[#ECB122]/22 border border-[#ECB122]/60 flex items-center justify-center shrink-0">
-                <Navigation className="w-3.5 h-3.5 text-[#9C6C0F]" />
+            <div className="min-h-[44px] px-3.5 py-1.5 rounded-2xl bg-[#090D12]/78 border border-white/15 shadow-2xl backdrop-blur-2xl flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-xl bg-[#E56B1E]/20 border border-[#E56B1E]/50 flex items-center justify-center shrink-0">
+                <Navigation className="w-3.5 h-3.5 text-[#E56B1E]" />
               </span>
               <div className="min-w-0">
                 <div
                   data-testid="tour-current-room-title"
-                  className="text-xs sm:text-sm font-extrabold text-[#2C2118] truncate"
+                  className="text-xs sm:text-sm font-black text-white truncate"
                 >
                   {currentScene?.title || 'درب ورودی'}
                 </div>
-                <div className="text-[10px] text-[#55534E] truncate max-w-[160px] sm:max-w-[260px]">
+                <div className="text-[10px] text-white/55 truncate max-w-[160px] sm:max-w-[260px]">
                   {propertyTitle}
                   {tour ? ` · ${toPersianDigits(tour.scenes.length)} فضا` : ''}
                 </div>
@@ -678,7 +678,7 @@ export function VirtualTourViewerModal({
               <button
                 type="button"
                 onClick={() => setViewEngine((v) => (v === 'panorama' ? 'spatial3d' : 'panorama'))}
-                className="min-h-[44px] px-3 rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#ECB122] text-[#2C2118] border border-[#E2D4BF] shadow-sm backdrop-blur-md text-xs font-extrabold"
+                className="min-h-[44px] px-3 rounded-2xl bg-[#090D12]/78 hover:bg-[#E56B1E] text-white border border-white/15 shadow-xl backdrop-blur-2xl text-xs font-extrabold"
               >
                 {viewEngine === 'panorama' ? 'نمای سه‌بعدی (3DGS)' : 'پانوراما (جایگزین)'}
               </button>
@@ -687,7 +687,7 @@ export function VirtualTourViewerModal({
               type="button"
               onClick={handleToggleFullscreen}
               aria-label={isFullscreen ? 'خروج از تمام‌صفحه' : 'نمایش تمام‌صفحه'}
-              className="hidden sm:inline-flex min-h-[44px] min-w-[44px] rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#F7F2E9] text-[#55534E] border border-[#E2D4BF] shadow-sm backdrop-blur-md items-center justify-center"
+              className="hidden sm:inline-flex min-h-[44px] min-w-[44px] rounded-2xl bg-[#090D12]/78 hover:bg-[#171D25] text-white border border-white/15 shadow-xl backdrop-blur-2xl items-center justify-center"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -697,7 +697,7 @@ export function VirtualTourViewerModal({
               onClick={onClose}
               data-testid="tour-exit-btn"
               aria-label="خروج از بازدید مجازی"
-              className="min-h-[44px] px-3.5 rounded-2xl bg-[#F7F2E9]/94 hover:bg-[#ECB122] text-[#2C2118] border border-[#E2D4BF] shadow-[0_6px_20px_-6px_rgba(85,83,78,0.28)] backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition-colors"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-[#090D12]/78 hover:bg-[#E56B1E] text-white border border-white/15 shadow-xl backdrop-blur-2xl inline-flex items-center justify-center gap-1.5 text-xs font-extrabold transition-colors"
             >
               <X className="w-4 h-4" />
               <span>خروج</span>
@@ -912,7 +912,7 @@ export function VirtualTourViewerModal({
 
         {/* Bottom Thumb-Zone Navigation Dock */}
         {!loadingTourData && tour && currentScene && (
-          <footer className="pointer-events-none absolute bottom-0 inset-x-0 z-20 p-3 sm:p-4 flex flex-col items-center gap-2.5">
+          <footer className="pointer-events-none absolute bottom-0 inset-x-0 z-20 p-3 sm:p-5 flex flex-col items-center gap-3 bg-gradient-to-t from-black/75 via-black/35 to-transparent">
             {/* Mandatory Front-Door Primary CTA: "ورود به خانه" */}
             {isAtFrontDoor && (
               <div className="pointer-events-auto flex flex-col items-center gap-1.5">
@@ -920,19 +920,19 @@ export function VirtualTourViewerModal({
                   type="button"
                   onClick={handleEnterHouse}
                   data-testid="enter-house-cta"
-                  className="min-h-[48px] px-7 rounded-full bg-[#ECB122] hover:bg-[#DFA314] active:scale-[0.98] text-[#2C2118] font-extrabold text-sm shadow-[0_12px_30px_-6px_rgba(236,177,34,0.65)] border-2 border-[#FFF4D1] inline-flex items-center gap-2.5 transition-all"
+                  className="min-h-[52px] px-8 rounded-full bg-[#E56B1E] hover:bg-[#CF5C17] active:scale-[0.98] text-white font-black text-sm shadow-[0_14px_36px_-8px_rgba(229,107,30,.7)] border border-white/25 inline-flex items-center gap-2.5 transition-all"
                 >
                   <DoorOpen className="w-5 h-5" />
                   <span>ورود به خانه</span>
                 </button>
-                <span className="px-3 py-0.5 rounded-full bg-[#F7F2E9]/90 text-[10.5px] font-bold text-[#55534E] border border-[#E2D4BF]">
+                <span className="px-3 py-1 rounded-full bg-[#090D12]/75 text-[10.5px] font-bold text-white/75 border border-white/15 backdrop-blur-xl">
                   برای دیدن اطراف صفحه را بکشید یا برای ورود روی درب بزنید
                 </span>
               </div>
             )}
 
             {/* Compact Warm-Cream Bottom Action Strip */}
-            <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#F7F2E9]/94 border border-[#E2D4BF] shadow-[0_10px_28px_-10px_rgba(85,83,78,0.34)] backdrop-blur-md px-2.5 py-2 flex items-center justify-between gap-2">
+            <div className="pointer-events-auto w-full max-w-3xl rounded-[26px] bg-[#090D12]/82 border border-white/15 shadow-2xl backdrop-blur-2xl px-2.5 py-2.5 flex items-center justify-between gap-2">
               {/* Room Map Toggle */}
               <button
                 type="button"
@@ -942,7 +942,7 @@ export function VirtualTourViewerModal({
                 className={`min-h-[42px] px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
                   mapOpen
                     ? 'bg-[#ECB122] text-[#2C2118]'
-                    : 'bg-[#EDE3D3] hover:bg-[#E4D6C0] text-[#2C2118]'
+                    : 'bg-white/10 hover:bg-white/15 text-white'
                 }`}
               >
                 <MapIcon className="w-4 h-4 text-[#9C6C0F]" />
@@ -959,7 +959,7 @@ export function VirtualTourViewerModal({
                     onClick={() =>
                       navigateToScene(dest.scene.id, { yaw: dest.yaw, pitch: dest.pitch })
                     }
-                    className="min-h-[38px] px-3 rounded-xl bg-white hover:bg-[#ECB122]/25 border border-[#DFCEB5] text-[#2C2118] text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-[#E56B1E]/20 border border-white/10 text-white text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
                   >
                     <span className="w-2 h-2 rounded-full bg-[#ECB122]" />
                     <span>{dest.label}</span>
