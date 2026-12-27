@@ -3,7 +3,8 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
+export type FrameLinkRecord = { fromKey: string; toKey: string; decision: 'connected' | 'uncertain' | 'disconnected'; confidence: number; matchedFeatures: number; inliers: number; meanAngularErrorDeg: number; parallaxScore: number; spatialCoverage: number; reason: string };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; frameLinks?: FrameLinkRecord[] };
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a: Vec3,b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm = (a: Vec3) => Math.hypot(...a);
