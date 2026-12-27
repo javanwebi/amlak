@@ -409,6 +409,8 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       const run=async()=>{
         const v=video.current;if(!v||!running.current)return;
         const currentPose=pose.current&&nowMs-pose.current.time<1800?pose.current:null;
+        if(!currentPose){setPoseAvailable(false);setStatus('حسگر جهت در دسترس نیست؛ اجازه حسگر را فعال کنید. ویدیو محفوظ است.');return;}
+        setPoseAvailable(true);
         if(currentPose&&currentPose.velocity>55){setStatus('آرام‌تر بچرخانید تا تصویر تار نشود.');return;}
         const roomId=activeRoomRef.current,transition=Boolean(pendingRef.current||doorBusyRef.current||arrivingRef.current),targetSet=capturedTargetsRef.current;
         const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
@@ -493,7 +495,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         const space=project.spaces[index],node=space.nodes[0];
         const candidates=source.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===room.id&&!f.transition&&f.rotation&&f.yaw!==null&&f.pitch!==null);
         const selected:RoomFrame[]=[];
-        for(const candidate of candidates){
+        for(const candidate of [...candidates].sort((a,b)=>b.sharpness-a.sharpness)){
           const same=selected.some(f=>Math.abs(signedAngle(f.yaw!-candidate.yaw!))<8&&Math.abs(f.pitch!-candidate.pitch!)<8);
           if(!same)selected.push(candidate);
           if(selected.length>=64)break;
@@ -505,7 +507,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           const direction=findNearestDirectionForPose(f.yaw!,f.pitch!);
           const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':f.pitch!>22?'upper':f.pitch!< -22?'lower':'horizon';
           const metrics=f.metrics||{sharpnessScore:f.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
-          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
+          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.slotId||f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
         }
         if(inputs.length<8)continue;
         const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:e=>setStatus('ساخت '+room.name+' · '+e.stageLabelFa+' '+Math.round(e.percent)+'٪')});
@@ -543,7 +545,8 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
     try{
       const id=manifestRef.current?.roomViewProjectId;
       const p=viewProject?.id===id?viewProject:id?await visionDb.getProject(id):null;
-      if(!p||!p.spaces.every(sp=>sp.nodes.every(n=>n.panoramaBlobKey&&n.coverage?.isComplete360)))throw new Error('تمام ایستگاه‌ها باید پوشش ۳۶۰ کامل داشته باشند. ابتدا خروجی را بررسی و بخش ناقص را دوباره ثبت کنید.');
+      if(!p||!p.spaces.length||!p.spaces.every(sp=>sp.nodes.length>0&&sp.nodes.every(n=>n.panoramaBlobKey&&n.coverage?.isComplete360)))throw new Error('تمام ایستگاه‌ها باید پوشش ۳۶۰ کامل داشته باشند. ابتدا خروجی را بررسی و بخش ناقص را دوباره ثبت کنید.');
+      if(manifestRef.current?.doors?.some(door=>door.arrivalTime===undefined))throw new Error('یک مسیر نیمه‌تمام در برداشت وجود دارد؛ مقصد آن ثبت نشده است. این برداشت فعلاً فقط پیش‌نویس است.');
       const visited=new Set<string>([p.spaces[0].nodes[0].id]);
       for(let changed=true;changed;){changed=false;for(const h of p.hotspots){if(h.sourceNodeId&&h.targetNodeId&&visited.has(h.sourceNodeId)&&!visited.has(h.targetNodeId)){visited.add(h.targetNodeId);changed=true;}}}
       if(p.spaces.some(sp=>sp.nodes.some(n=>!visited.has(n.id))))throw new Error('تمام ایستگاه‌ها باید از ورودی قابل دسترسی باشند.');
