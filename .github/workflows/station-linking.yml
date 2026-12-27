@@ -1,0 +1,32 @@
+name: Station linking verification
+
+on:
+  pull_request:
+    paths:
+      - "src/vision360/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/station-linking.yml"
+  push:
+    branches:
+      - "feature/automatic-station-linking"
+    paths:
+      - "src/vision360/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/station-linking.yml"
+
+jobs:
+  station-linking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:station-linking
+      - run: npm run lint
+      - run: npm run build
