@@ -9,22 +9,22 @@ import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
 import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
-import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
+import { angularDistanceSphericalDeg,generateTargetSlots,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
 import { findOpeningCandidate, selectSpatialPreviewFrames, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
 type Chunk = { key:string; mime:string };
 type Room = {id:string;name:string;preset:VisionSpacePreset;enteredAt:number};
-type Door = {id:string;sourceId:string;targetId:string;anchorKey:string;time:number;arrivalTime?:number;x:number;y:number;yaw:number|null;pitch:number|null};
+type Door = {id:string;sourceId:string;targetId:string;anchorKey:string;time:number;arrivalTime?:number;ground?:boolean;x:number;y:number;yaw:number|null;pitch:number|null};
 type DoorDraft = {blob:Blob;url:string;x:number;y:number;time:number;sourceId:string;yaw:number|null;pitch:number|null};
-type RoomFrame = SpatialFrame & {roomId?:string;transition?:boolean;roll?:number;metrics?:VisionFrameMetrics};
+type RoomFrame = SpatialFrame & {roomId?:string;transition?:boolean;slotId?:string;roll?:number;metrics?:VisionFrameMetrics};
 type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:RoomFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null;rooms?:Room[];doors?:Door[];activeRoomId?:string;roomViewProjectId?:string };
 const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTourViewer})));
-const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
+const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'هال ورودی / راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
 function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
-type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void};
+type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject)=>Promise<string>};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -153,7 +153,7 @@ function CloudView({cloud,rooms}:{cloud:LocalCloud;rooms?:Room[]}){
     {activeRoom&&<p className="text-[11px] text-stone-500">{activeRoom.pairCount} جفت فریم ادغام‌شده · {activeRoom.inliers.toLocaleString('fa-IR')} نقطه بازسازی‌شده</p>}
   </div>;
 }
-export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Props){
+export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onTourApproved}:Props){
   const [stage,setStage]=useState<'loading'|'start'|'capture'|'review'>('loading');
   const [manifest,setManifest]=useState<Manifest|null>(null);
   const [status,setStatus]=useState('در حال بررسی اسکن قبلی...');
@@ -172,11 +172,12 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const guideOrigin=useRef<number|null>(null);
   const arrivingRef=useRef(false);
   const capturedTargetsRef=useRef<Set<string>>(new Set());
-  const targetNames=['جلو','راست جلو','راست','راست عقب','پشت','چپ عقب','چپ','چپ جلو'];
+  const [slots,setSlots]=useState(()=>generateTargetSlots('other_space'));
+  const slotsRef=useRef(slots);
   const [mode,setMode]=useState<'route'|'cloud'>('route');
   const [doorDraft,setDoorDraft]=useState<DoorDraft|null>(null);
   const [targetPreset,setTargetPreset]=useState<VisionSpacePreset>('bedroom');
-  const [targetRoomId,setTargetRoomId]=useState<string|null>(null);
+  const [sameSpace,setSameSpace]=useState(false);
   const [doorSaving,setDoorSaving]=useState(false);
   const [pendingEntry,setPendingEntry]=useState<Door|null>(null);
   const [selectedRoom,setSelectedRoom]=useState('entry');
@@ -184,7 +185,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const [roomViewOpen,setRoomViewOpen]=useState(false);
   const pendingRef=useRef<Door|null>(null);
   const activeRoomRef=useRef('entry');
-  const entryMotionRef=useRef({seen:false,stillAt:0,last:null as Uint8Array|null});
+
   const stitchRef=useRef<RunningStitchJob|null>(null);
   const transitionEndRef=useRef<number|null>(null);
   const doorBusyRef=useRef(false);
@@ -300,6 +301,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       const track=cam.getVideoTracks()[0],settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
+      const nextSlots=generateTargetSlots('other_space',cal.hfovDeg,cal.vfovDeg);slotsRef.current=nextSlots;setSlots(nextSlots);
       let rec:MediaRecorder|null=null;
       if(typeof MediaRecorder!=='undefined'){
         try{const mime=['video/webm;codecs=vp8','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));rec=new MediaRecorder(cam,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:1800000});}catch{/* still take frames */}
@@ -333,11 +335,12 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     void video.current.play().catch(()=>setError('نمایش دوربین ممکن نشد.'));
   },[stage]);
   const discardDoor=()=>{if(doorDraft)URL.revokeObjectURL(doorDraft.url);setDoorDraft(null);doorBusyRef.current=false;};
-  const markDoor=async(e:MouseEvent<HTMLVideoElement>)=>{
+  const markDoor=async(e?:MouseEvent<HTMLVideoElement>)=>{
     if(!running.current||pendingRef.current||doorBusyRef.current||!video.current||video.current.readyState<2)return;
+    if(capturedTargetsRef.current.size<slotsRef.current.length){setStatus('ابتدا ثبت تمام جهت‌های این ایستگاه را کامل کنید.');return;}
     const v=video.current,rect=v.getBoundingClientRect();
     const displayScale=Math.max(rect.width/v.videoWidth,rect.height/v.videoHeight),width=v.videoWidth*displayScale,height=v.videoHeight*displayScale;
-    const point=imagePoint(e.clientX,e.clientY,{left:rect.left+(rect.width-width)/2,top:rect.top+(rect.height-height)/2,width,height},v.videoWidth,v.videoHeight);
+    const point=imagePoint(e?.clientX??rect.left+rect.width/2,e?.clientY??rect.top+rect.height/2,{left:rect.left+(rect.width-width)/2,top:rect.top+(rect.height-height)/2,width,height},v.videoWidth,v.videoHeight);
     if(!point)return;
     const {x,y}=point;
     doorBusyRef.current=true;
@@ -351,21 +354,21 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       const blob=await jpeg(c);
       if(!running.current){doorBusyRef.current=false;return;}
       setDoorDraft({blob,url:URL.createObjectURL(blob),x,y,time:Math.round(performance.now()-elapsedStart.current),sourceId:activeRoomRef.current,yaw:heading?.yaw??null,pitch:heading?.pitch??null});
-      setTargetPreset('bedroom');setTargetRoomId(null);
+      setTargetPreset(activeRoomRef.current===ROOT_ROOM.id?'hallway':'bedroom');setSameSpace(!e);
     }catch{doorBusyRef.current=false;setError('ثبت درگاه ممکن نشد؛ دوباره روی درب بزنید.');}
   };
   const createDoor=async()=>{
     if(!doorDraft||doorSaving||!manifestRef.current)return;
     setDoorSaving(true);setError('');
     try{
-      const m=manifestRef.current,existing=(m.rooms||[]).find(r=>r.id===targetRoomId&&r.id!==doorDraft.sourceId),roomId=existing?.id||'room-'+freshId(),id='door-'+freshId(),anchorKey='one-take:'+m.id+':door:'+id;
+      const m=manifestRef.current,sourceRoom=(m.rooms||[]).find(r=>r.id===doorDraft.sourceId)||ROOT_ROOM,roomId='station-'+freshId(),id='door-'+freshId(),anchorKey='one-take:'+m.id+':door:'+id;
       const choice=ROOM_CHOICES.find(c=>c.preset===targetPreset)||ROOM_CHOICES[0];
       const same=(m.rooms||[]).filter(r=>r.preset===choice.preset).length;
-      const room:Room=existing||{id:roomId,name:choice.name+(same?' '+(same+1):''),preset:choice.preset,enteredAt:doorDraft.time};
-      const door:Door={id,sourceId:doorDraft.sourceId,targetId:roomId,anchorKey,time:doorDraft.time,x:doorDraft.x,y:doorDraft.y,yaw:doorDraft.yaw,pitch:doorDraft.pitch};
-      await enqueue(old=>({...old,rooms:existing?(old.rooms||[ROOT_ROOM]):[...(old.rooms||[ROOT_ROOM]),room],doors:[...(old.doors||[]),door]}),record(projectId,anchorKey,doorDraft.blob));
-      pendingRef.current=door;setPendingEntry(door);entryMotionRef.current={seen:false,stillAt:0,last:null};
-      discardDoor();setStatus('به فضای جدید بروید؛ پس از رسیدن چند لحظه مکث کنید.');
+      const room:Room={id:roomId,name:sameSpace?sourceRoom.name.split(' · ')[0]+' · ایستگاه '+((m.rooms||[]).length+1):choice.name+(same?' '+(same+1):''),preset:sameSpace?sourceRoom.preset:choice.preset,enteredAt:doorDraft.time};
+      const door:Door={id,sourceId:doorDraft.sourceId,targetId:roomId,anchorKey,time:doorDraft.time,ground:sameSpace,x:doorDraft.x,y:doorDraft.y,yaw:doorDraft.yaw,pitch:doorDraft.pitch};
+      await enqueue(old=>({...old,rooms:[...(old.rooms||[ROOT_ROOM]),room],doors:[...(old.doors||[]),door]}),record(projectId,anchorKey,doorDraft.blob));
+      pendingRef.current=door;setPendingEntry(door);
+      discardDoor();setStatus('به ایستگاه بعدی بروید، ثابت بایستید و دکمه «رسیدم» را بزنید.');
     }catch(err){setError(err instanceof Error?err.message:'درگاه ذخیره نشد.');}finally{setDoorSaving(false);}
   };
   const arrive=async()=>{
@@ -380,25 +383,6 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       setStatus('فضای جدید ثبت شد؛ در مرکز اتاق بایستید، گوشی را در همان نقطه آرام ۳۶۰ درجه بچرخانید و سپس کف و سقف را بگیرید.');
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}finally{arrivingRef.current=false;}
   };
-  const arriveRef=useRef(arrive);arriveRef.current=arrive;
-  useEffect(()=>{
-    if(stage!=='capture'||!pendingEntry)return;
-    const c=document.createElement('canvas');c.width=32;c.height=24;
-    const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return;
-    const timer=window.setInterval(()=>{
-      const v=video.current;if(!v||v.readyState<2||!pendingRef.current)return;
-      ctx.drawImage(v,0,0,c.width,c.height);
-      const rgba=ctx.getImageData(0,0,c.width,c.height).data,luma=new Uint8Array(c.width*c.height);
-      for(let i=0;i<luma.length;i++)luma[i]=Math.round(rgba[4*i]*.299+rgba[4*i+1]*.587+rgba[4*i+2]*.114);
-      const motion=entryMotionRef.current,prev=motion.last;motion.last=luma;if(!prev)return;
-      let diff=0;for(let i=0;i<luma.length;i++)diff+=Math.abs(luma[i]-prev[i]);diff/=luma.length;
-      const t=performance.now();
-      if(diff>6){motion.seen=true;motion.stillAt=0;}
-      else if(motion.seen&&diff<2.8){if(!motion.stillAt)motion.stillAt=t;if(t-motion.stillAt>2100)void arriveRef.current();}
-      else motion.stillAt=0;
-    },360);
-    return()=>window.clearInterval(timer);
-  },[stage,pendingEntry]);
   const finish=async()=>{
     if(busy)return;
     setBusy(true);running.current=false;setRecording(false);setStatus('در حال ذخیره آخرین تصاویر...');
@@ -444,16 +428,18 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
         const angle=currentPose&&lastPose.current?angularDistanceSphericalDeg(currentPose.yaw,currentPose.pitch,lastPose.current.yaw,lastPose.current.pitch):0;
         if(currentPose&&guideOrigin.current===null&&!transition)guideOrigin.current=currentPose.yaw;
         const localYaw=currentPose?signedAngle(currentPose.yaw-(guideOrigin.current??currentPose.yaw)):0;
-        const sector=(Math.round(localYaw/45)+8)%8;
-        const directionKey=!transition&&currentPose?(currentPose.pitch>48?'ceiling':currentPose.pitch< -48?'floor':Math.abs(currentPose.pitch)<=20&&Math.abs(signedAngle(localYaw-sector*45))<=15?String(sector):'unknown'):'unknown';
+        const target=slotsRef.current.find(slot=>!targetSet.has(slot.id));
+        const directionKey=!transition&&currentPose&&target&&Math.abs(signedAngle(localYaw-target.yawDeg))<=12&&Math.abs(currentPose.pitch-target.pitchDeg)<=12&&currentPose.velocity<=18?target.id:'unknown';
         const newTarget=directionKey!=='unknown'&&!targetSet.has(directionKey);
         const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>5;
+        if(transition)return;
+        if(currentPose&&!newTarget)return;
         if(!newTarget&&!changed&&angle<10){setStatus('آرام حرکت کنید؛ این تصویر قبلاً ثبت شده.');return;}
         if(time-lastCaptured.current<430)return;
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
         const key='one-take:'+m.id+':frame:'+freshId();
-        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,transition,metrics};
+        const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,transition,slotId:newTarget?directionKey:undefined,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         if(targetSet===capturedTargetsRef.current){
           lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
@@ -470,7 +456,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     setBusy(true);setError('');setStatus('در حال تطبیق تصاویر و بازسازی ابرنقاط...');
     try{
       const picks=selectSpatialPreviewFrames(manifest.frames,24,96);
-      if(picks.length<3)throw new Error('برای پیش‌نمایش فضایی، حداقل هشت جهت متمایز و دارای حسگر از یک نقطه ثابت در هر فضا لازم است. اجازه حسگر گوشی را فعال کنید و همان فضا را با حرکت آرام دوباره ثبت کنید.');
+      if(picks.length<3)throw new Error('برای پیش‌نمایش فضایی، تصاویر متمایز و دارای هم‌پوشانی از چند موقعیت لازم است. تور تصویری شما محفوظ است.');
       const frames:Array<{meta:SpatialFrame;blob:Blob}>=[];
       for(const meta of picks){const asset=await visionDb.getBlobAsset(meta.key);if(asset)frames.push({meta,blob:asset.blob});}
       if(frames.length<3)throw new Error('تصاویر کافی در حافظه یافت نشد.');
@@ -496,9 +482,11 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     const source=normalizeDraft(manifestRef.current);
     setBusy(true);setError('');setStatus('در حال ساخت نمای فضاها...');
     try{
-      const rooms=source.rooms!,buildId=freshId();
+      const rooms=source.rooms!.filter(room=>room.id===ROOT_ROOM.id||(source.doors||[]).some(door=>door.targetId===room.id&&door.arrivalTime!==undefined)),buildId=freshId();
       let project=createDefaultVisionProject({id:'walkview-'+source.id+'-'+buildId,title,minimal:true});
-      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:room.id,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
+      const entryHall=(source.doors||[]).find(d=>d.sourceId===ROOT_ROOM.id&&d.arrivalTime!==undefined&&rooms.some(r=>r.id===d.targetId&&r.preset==='hallway'))?.targetId;
+      const sceneId=(roomId:string)=>roomId===ROOT_ROOM.id?'front_door':roomId===entryHall?'entrance_hall':roomId;
+      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:sceneId(room.id),projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
       project={...project,spaces,activeSpaceId:spaces[0].id,activeNodeId:spaces[0].nodes[0].id,hotspots:[]};
       let ready=0;
       for(const [index,room] of rooms.entries()){
@@ -506,9 +494,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
         const candidates=source.frames.filter(f=>(f.roomId||ROOT_ROOM.id)===room.id&&!f.transition&&f.rotation&&f.yaw!==null&&f.pitch!==null);
         const selected:RoomFrame[]=[];
         for(const candidate of candidates){
-          const same=selected.some(f=>angularDistanceSphericalDeg(f.yaw!,f.pitch!,candidate.yaw!,candidate.pitch!)<10);
+          const same=selected.some(f=>Math.abs(signedAngle(f.yaw!-candidate.yaw!))<8&&Math.abs(f.pitch!-candidate.pitch!)<8);
           if(!same)selected.push(candidate);
-          if(selected.length>=40)break;
+          if(selected.length>=64)break;
         }
         if(selected.length<8)continue;
         const inputs:Array<{record:VisionFrameRecord;blob:Blob}>=[];
@@ -517,24 +505,29 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
           const direction=findNearestDirectionForPose(f.yaw!,f.pitch!);
           const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':f.pitch!>22?'upper':f.pitch!< -22?'lower':'horizon';
           const metrics=f.metrics||{sharpnessScore:f.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
-          inputs.push({record:{id:f.key,projectId:project.id,spaceId:room.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
+          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
         }
         if(inputs.length<8)continue;
         const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:e=>setStatus('ساخت '+room.name+' · '+e.stageLabelFa+' '+Math.round(e.percent)+'٪')});
         stitchRef.current=task;
         let result;try{result=await task.promise;}catch{continue;}finally{stitchRef.current=null;}
         const panoKey=project.id+':'+room.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
-        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:room.id,nodeId:node.id,kind:'thumbnail'}]);
-        const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:result.coverage.isComplete360};
-        project={...project,spaces:project.spaces.map(sp=>sp.id===room.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
+        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:space.id,nodeId:node.id,kind:'thumbnail'}]);
+        const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:false};
+        project={...project,spaces:project.spaces.map(sp=>sp.id===space.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
         ready++;
       }
-      if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('برای ساخت تور ۳۶۰، در هر اتاق حداقل ۸ جهت متمایز را از یک نقطه ثابت ثبت کنید؛ اطراف، کف و سقف را بپوشانید و اجازه حسگر را فعال کنید. تور ویدیویی محفوظ است.');
+      if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('ساخت تور از ایستگاه ورودی ممکن نشد. همه جهت‌ها را در یک نقطه ثابت ثبت کنید و اجازه حسگر را فعال کنید. تصاویر و ویدیو محفوظ هستند.');
       for(const door of source.doors||[]){
-        const a=project.spaces.find(s=>s.id===door.sourceId),b=project.spaces.find(s=>s.id===door.targetId);
+        const a=project.spaces.find(s=>s.id===sceneId(door.sourceId)),b=project.spaces.find(s=>s.id===sceneId(door.targetId));
         if(door.arrivalTime===undefined||door.yaw===null||door.pitch===null||!a?.nodes[0]?.panoramaBlobKey||!b?.nodes[0]?.panoramaBlobKey)continue;
         project=attachBidirectionalWalkEdge({project,sourceSpaceId:a.id,sourceNodeId:a.nodes[0].id,targetSpaceId:b.id,targetNodeId:b.nodes[0].id,sourceLabelFa:a.name,targetLabelFa:b.name,forwardYawDeg:door.yaw});
-        project={...project,hotspots:project.hotspots.map(h=>h.sourceNodeId===a.nodes[0].id&&h.targetNodeId===b.nodes[0].id?{...h,yaw:door.yaw!,pitch:door.pitch!}:h)};
+        project={...project,hotspots:project.hotspots.map(h=>{
+          const forward=h.sourceNodeId===a.nodes[0].id&&h.targetNodeId===b.nodes[0].id;
+          const reverse=h.sourceNodeId===b.nodes[0].id&&h.targetNodeId===a.nodes[0].id;
+          if(!forward&&!reverse)return h;
+          return {...h,...(forward?{yaw:door.yaw!,pitch:door.pitch!}:{}),...(door.ground?{kind:'ground_step' as const,pitch:-18,preserveHeading:true}:{} )};
+        })};
       }
       await visionDb.saveProject(project);await enqueue(m=>({...m,roomViewProjectId:project.id}));
       setViewProject(project);setRoomViewOpen(true);setStatus(ready+' از '+rooms.length+' فضا دارای نمای تصویری است؛ بخش‌های ناقص نیازمند اسکن بیشتر هستند.');
@@ -543,6 +536,21 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const openRoomViews=async()=>{
     const id=manifestRef.current?.roomViewProjectId;if(!id)return;
     try{const p=viewProject?.id===id?viewProject:await visionDb.getProject(id);if(!p)throw new Error('نمای ذخیره‌شده در حافظه یافت نشد.');setViewProject(p);setRoomViewOpen(true);}catch(e){setError(e instanceof Error?e.message:'باز کردن تور ناموفق بود.');}
+  };
+  const approveTour=async()=>{
+    if(busy||!onTourApproved)return;
+    setBusy(true);setError('');
+    try{
+      const id=manifestRef.current?.roomViewProjectId;
+      const p=viewProject?.id===id?viewProject:id?await visionDb.getProject(id):null;
+      if(!p||!p.spaces.every(sp=>sp.nodes.every(n=>n.panoramaBlobKey&&n.coverage?.isComplete360)))throw new Error('تمام ایستگاه‌ها باید پوشش ۳۶۰ کامل داشته باشند. ابتدا خروجی را بررسی و بخش ناقص را دوباره ثبت کنید.');
+      const visited=new Set<string>([p.spaces[0].nodes[0].id]);
+      for(let changed=true;changed;){changed=false;for(const h of p.hotspots){if(h.sourceNodeId&&h.targetNodeId&&visited.has(h.sourceNodeId)&&!visited.has(h.targetNodeId)){visited.add(h.targetNodeId);changed=true;}}}
+      if(p.spaces.some(sp=>sp.nodes.some(n=>!visited.has(n.id))))throw new Error('تمام ایستگاه‌ها باید از ورودی قابل دسترسی باشند.');
+      if(!window.confirm('کیفیت همه صحنه‌ها را بررسی کرده‌اید؟ تور این ملک برای ذخیره و در صورت اعتبارسنجی، انتشار عمومی ارسال می‌شود.'))return;
+      const accepted:VisionProject={...p,ownerPublishApproved:true,status:'ready',spaces:p.spaces.map(sp=>({...sp,confirmed:true,nodes:sp.nodes.map(n=>({...n,confirmed:true}))}))};
+      const message=await onTourApproved(accepted);await visionDb.saveProject(accepted);setViewProject(accepted);setStatus(message);
+    }catch(e){setError(e instanceof Error?e.message:'ذخیره تور ناموفق بود.');}finally{setBusy(false);}
   };
   const exportZip=async()=>{
     if(!manifest||busy)return;setBusy(true);setError('');
@@ -561,10 +569,10 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const rooms=manifest?.rooms?.length?manifest.rooms:[ROOT_ROOM],currentRoom=rooms.find(r=>r.id===(manifest?.activeRoomId||ROOT_ROOM.id))||rooms[0];
   const roomFrames=frames.filter(f=>(f.roomId||ROOT_ROOM.id)===currentRoom.id&&!f.transition);
   const floor=roomFrames.some(f=>f.pitch!==null&&f.pitch< -45),ceiling=roomFrames.some(f=>f.pitch!==null&&f.pitch>45);
-  const nextTarget=[...targetNames.map((_,i)=>String(i)),'floor','ceiling'].find(key=>!capturedTargets.includes(key));
-  const targetYaw=nextTarget==='floor'||nextTarget==='ceiling'?guidePose.yaw:Number(nextTarget??0)*45;
-  const yawDelta=signedAngle(targetYaw-guidePose.yaw),pitchDelta=(nextTarget==='floor'?-65:nextTarget==='ceiling'?65:0)-guidePose.pitch;
-  const nextLabel=nextTarget==='floor'?'کف':nextTarget==='ceiling'?'سقف':nextTarget!==undefined?targetNames[Number(nextTarget)]:'';
+  const nextSlot=slots.find(slot=>!capturedTargets.includes(slot.id));
+  const nextTarget=nextSlot?.id;
+  const yawDelta=signedAngle((nextSlot?.yawDeg??guidePose.yaw)-guidePose.yaw),pitchDelta=(nextSlot?.pitchDeg??guidePose.pitch)-guidePose.pitch;
+  const nextLabel=nextSlot?.labelFa||'';
   const confirmedDoors=(manifest?.doors||[]).filter(d=>d.arrivalTime!==undefined);
   const seek=(ms:number)=>{const v=playback.current;if(!v)return;try{v.currentTime=Number.isFinite(v.duration)?Math.min(v.duration,ms/1000):ms/1000;}catch{}};
   const go=(i:number)=>{const index=Math.min(frames.length-1,Math.max(0,i));if(index<0)return;transitionEndRef.current=null;setSelected(index);setSelectedRoom(frames[index].roomId||ROOT_ROOM.id);seek(frames[index].timestampMs);};
@@ -575,36 +583,36 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     <header className="absolute top-0 inset-x-0 z-40 flex items-center justify-between px-4 pt-[max(14px,env(safe-area-inset-top))] pb-8 gap-4 bg-gradient-to-b from-black/85 via-black/45 to-transparent"><div><h2 className="font-black text-lg">اسکن یکپارچه ملک</h2><p className="text-xs text-stone-400 truncate">{title}</p></div><button disabled={busy} onClick={()=>{if(stage==='capture'){void finish();}else onClose();}} className="p-3 rounded-full bg-white/10" aria-label="بستن"><X size={20}/></button></header>
     {stage==='loading'||stage==='start'?<main className="flex-1 overflow-y-auto flex flex-col justify-center items-center text-center p-6 gap-5">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
-      <h3 className="text-2xl font-black">یک بار شروع کن، کل خانه را بگیر</h3>
-      <p className="text-stone-300 leading-7 text-sm max-w-xs">از ورودی شروع کنید. در هر اتاق در یک نقطه ثابت بایستید و گوشی را آرام ۳۶۰ درجه بچرخانید؛ سپس کف و سقف را ثبت کنید. برای رفتن به اتاق بعد روی در آن بزنید. فیلم‌برداری قطع نمی‌شود.</p>
+      <h3 className="text-2xl font-black">تور ملک، ایستگاه به ایستگاه</h3>
+      <p className="text-stone-300 leading-7 text-sm max-w-xs">از ورودی شروع کنید. در هر ایستگاه ثابت بمانید و نقطه زرد را به مرکز برسانید تا اطراف، بالا و پایین ثبت شود. سپس به ایستگاه نزدیک بعدی بروید. فیلم‌برداری قطع نمی‌شود.</p>
       {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
       <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="w-full max-w-sm py-4 rounded-2xl bg-[#ECB122] text-[#121216] font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={22}/>{busy?'آماده‌سازی...':'شروع فیلم‌برداری تور'}</button>
-      <p className="text-xs text-stone-500">روی درب بزنید، نام فضا را انتخاب کنید و وارد شوید. ذخیره روی همین دستگاه.</p>
+      <p className="text-xs text-stone-500">ایستگاه بعد را در همان فضا یا پشت یک درب اضافه کنید. ذخیره روی همین دستگاه.</p>
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 bg-black">
-        <video ref={video} onClick={e=>void markDoor(e)} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover cursor-crosshair" aria-label="برای افزودن فضای جدید روی درب در تصویر دوربین بزنید"/>
+        <video ref={video} onClick={e=>void markDoor(e)} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover cursor-crosshair" aria-label="پس از تکمیل ایستگاه، روی درب برای حرکت به اتاق بعد بزنید"/>
         {!pendingEntry&&!doorDraft&&<div dir="ltr" className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="w-16 h-16 rounded-full border-2 border-white/65 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"/>
           {poseAvailable&&nextTarget!==undefined&&<div className="absolute flex items-center justify-center w-10 h-10 rounded-full bg-[#F5B82E] border-2 border-white shadow-[0_0_24px_rgba(245,184,46,.7)] text-black font-black -translate-x-1/2 -translate-y-1/2" style={{left:(50+Math.max(-29,Math.min(29,yawDelta*.7)))+'%',top:(50-Math.max(-20,Math.min(20,pitchDelta*.6)))+'%'}}>{Math.abs(yawDelta)>15?(yawDelta>0?'→':'←'):Math.abs(pitchDelta)>15?(pitchDelta>0?'↑':'↓'):'•'}</div>}
-          <div dir="rtl" className="absolute top-[62%] left-1/2 -translate-x-1/2 text-center w-max max-w-[88%]"><span className="inline-block rounded-full bg-black/80 border border-white/20 px-4 py-2 text-sm font-bold">{!poseAvailable?'حسگر جهت فعال نیست؛ آرام اطراف را بگیرید':nextTarget===undefined?'پوشش این فضا کامل شد':Math.abs(yawDelta)<=15&&Math.abs(pitchDelta)<=20?'گوشی را ثابت نگه دارید':('نقطه زرد را به مرکز برسانید · '+nextLabel)}</span><div className="mt-2 flex justify-center gap-1">{[...targetNames.map((_,i)=>String(i)),'floor','ceiling'].map(key=><span key={key} className={'w-2.5 h-2.5 rounded-full '+(capturedTargets.includes(key)?'bg-emerald-400':key===nextTarget?'bg-[#F5B82E]':'bg-white/35')}/>)}</div><div className="mt-1 text-xs bg-black/50 rounded-full px-2 py-1 inline-block">{capturedTargets.length} از ۱۰ جهت ثبت شده</div></div>
+          <div dir="rtl" className="absolute top-[62%] left-1/2 -translate-x-1/2 text-center w-max max-w-[88%]"><span className="inline-block rounded-full bg-black/80 border border-white/20 px-4 py-2 text-sm font-bold">{!poseAvailable?'حسگر جهت گوشی را فعال کنید':nextTarget===undefined?'تصاویر این ایستگاه ثبت شد؛ آماده بررسی':Math.abs(yawDelta)<=12&&Math.abs(pitchDelta)<=12?'گوشی را ثابت نگه دارید':('نقطه زرد را به مرکز برسانید · '+nextLabel)}</span><div className="mt-2 flex justify-center gap-1 flex-wrap max-w-[240px] mx-auto">{slots.map(slot=>slot.id).map(key=><span key={key} className={'w-2.5 h-2.5 rounded-full '+(capturedTargets.includes(key)?'bg-emerald-400':key===nextTarget?'bg-[#F5B82E]':'bg-white/35')}/>)}</div><div className="mt-1 text-xs bg-black/50 rounded-full px-2 py-1 inline-block">{capturedTargets.length} از {slots.length} جهت ثبت شده</div></div>
         </div>}
         <div className="pointer-events-none absolute inset-x-3 top-24 flex items-center justify-between"><span className="px-3 py-2 bg-black/75 rounded-full text-sm font-bold tabular-nums"><span className={'inline-block w-2 h-2 rounded-full ml-2 '+(recording?'bg-red-500':'bg-stone-500')}/>{formatTime(elapsed)}</span><span className="px-3 py-2 bg-black/75 rounded-full text-xs">{currentRoom.name} · {roomFrames.length} تصویر</span></div>
         <div className="pointer-events-none absolute inset-x-3 bottom-36 sm:bottom-32 bg-black/65 backdrop-blur-xl border border-white/15 rounded-2xl p-3 text-center"><div className="font-bold text-sm">{error||status}</div><div className="text-xs text-stone-300 mt-2">{!poseAvailable?'حسگر جهت در دسترس نیست؛ ثبت تصویر ادامه دارد.':scanDir==='floor'?'در حال مشاهده کف':scanDir==='ceiling'?'در حال مشاهده سقف':'در همان نقطه ثابت، اطراف، کف و سقف را کامل ثبت کنید.'}</div></div>
-        {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-x-5 top-36 text-center"><span className="bg-[#ECB122] text-black rounded-full px-4 py-2 text-xs font-black">برای فضای بعد روی درب بزنید</span></div>}
+        {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-x-5 top-36 text-center"><span className="bg-[#ECB122] text-black rounded-full px-4 py-2 text-xs font-black">{nextTarget?'در همین ایستگاه ثابت بمانید':'برای اتاق بعد روی درب بزنید یا ایستگاه بعد را اضافه کنید'}</span></div>}
         {doorDraft&&<div className="absolute inset-0 z-50 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
-          <div className="flex items-center justify-between"><h3 className="font-black text-lg">این درب به کجا می‌رود؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
+          <div className="flex items-center justify-between"><h3 className="font-black text-lg">ایستگاه بعد کجاست؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
           <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#ECB122] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
-          <div className="grid grid-cols-2 gap-2">{ROOM_CHOICES.map(room=><button type="button" key={room.preset} onClick={()=>{setTargetPreset(room.preset);setTargetRoomId(null);}} className={'p-3 rounded-xl text-sm font-bold '+(!targetRoomId&&targetPreset===room.preset?'bg-[#ECB122] text-black':'bg-white/10')}>{room.name}</button>)}</div>
-          {rooms.filter(r=>r.id!==doorDraft.sourceId).length>0&&<div className="space-y-1"><p className="text-xs text-stone-400">اتصال به فضای ثبت‌شده</p><div className="flex gap-2 overflow-x-auto">{rooms.filter(r=>r.id!==doorDraft.sourceId).map(r=><button key={r.id} onClick={()=>setTargetRoomId(r.id)} className={'shrink-0 p-3 rounded-xl text-xs '+(targetRoomId===r.id?'bg-[#ECB122] text-black':'bg-white/10')}>{r.name}</button>)}</div></div>}
-          <button onClick={()=>void createDoor()} disabled={doorSaving} className="w-full rounded-xl bg-[#ECB122] text-black font-black p-4">{doorSaving?'در حال ثبت...':'ورود و ادامه فیلم‌برداری'}</button>
+          <div className="grid grid-cols-2 gap-2">{ROOM_CHOICES.map(room=><button type="button" key={room.preset} onClick={()=>{setTargetPreset(room.preset);setSameSpace(false);}} className={'p-3 rounded-xl text-sm font-bold '+(!sameSpace&&targetPreset===room.preset?'bg-[#ECB122] text-black':'bg-white/10')}>{room.name}</button>)}</div>
+          <button type="button" onClick={()=>setSameSpace(true)} className={'p-3 rounded-xl font-bold text-sm '+(sameSpace?'bg-[#ECB122] text-black':'bg-white/10')}>ایستگاه جدید در همین فضا</button>
+          <button onClick={()=>void createDoor()} disabled={doorSaving} className="w-full rounded-xl bg-[#ECB122] text-black font-black p-4">{doorSaving?'در حال ثبت...':'حرکت به ایستگاه بعد'}</button>
         </div>}
       </main>
       <footer className="absolute bottom-0 inset-x-0 z-40 p-3 pt-10 space-y-2 pb-[max(12px,env(safe-area-inset-bottom))] bg-gradient-to-t from-black via-black/90 to-transparent">
         <div className="grid grid-cols-3 gap-2 text-center text-xs">
-          <div className="rounded-xl bg-white/10 p-2 flex flex-col items-center gap-1"><Footprints size={18}/><span>فضاها · {rooms.length}</span></div>
+          <div className="rounded-xl bg-white/10 p-2 flex flex-col items-center gap-1"><Footprints size={18}/><span>ایستگاه‌ها · {rooms.length}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(floor?'bg-green-800':'bg-white/10')}><ChevronDown size={18}/><span>کف {floor?'✓':'در انتظار'}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(ceiling?'bg-green-800':'bg-white/10')}><ChevronUp size={18}/><span>سقف {ceiling?'✓':'در انتظار'}</span></div>
-        </div>{pendingEntry&&<button type="button" onClick={()=>void arrive()} className="w-full p-3 rounded-xl bg-green-700 font-bold text-sm">رسیدم · ثبت فضای جدید</button>}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[56px] bg-[#ECB122] text-black font-black flex items-center justify-center gap-2"><Square size={20}/>{busy?'در حال ذخیره...':'پایان و ذخیره اسکن'}</button>
+        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&<button type="button" onClick={()=>void arrive()} className="w-full p-3 rounded-xl bg-green-700 font-bold text-sm">رسیدم · ثبت ایستگاه جدید</button>}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[56px] bg-[#ECB122] text-black font-black flex items-center justify-center gap-2"><Square size={20}/>{busy?'در حال ذخیره...':'پایان و ذخیره اسکن'}</button>
       </footer>
     </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
       <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} {manifest?.stopped?'':'ویدیوی کامل ممکن است قابل پخش نباشد؛ تصاویر حفظ شده‌اند.'}</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
@@ -612,13 +620,14 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud} rooms={manifest.rooms}/>:<>
         {videoUrl?<video ref={playback} src={videoUrl} controls playsInline onTimeUpdate={()=>{const v=playback.current,end=transitionEndRef.current;if(v&&end!==null&&v.currentTime*1000>=end){v.pause();transitionEndRef.current=null;}}} className="w-full rounded-2xl bg-black max-h-[45vh]"/>:previewUrl?<img src={previewUrl} className="w-full rounded-2xl max-h-[45vh] object-contain bg-black" alt="فریم واقعی مسیر"/>:<p className="text-sm text-stone-400">هنوز فریمی ثبت نشده است.</p>}
         {frames.length>0&&<div className="flex items-center gap-3"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowRight size={20}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#ECB122]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowLeft size={20}/></button></div>}
-        {frames.length>0&&<div className="text-center text-xs text-stone-400">ایستگاه {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
+        {frames.length>0&&<div className="text-center text-xs text-stone-400">تصویر {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
         {rooms.length>0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">فضاهای ملک</h3><div className="flex gap-2 overflow-x-auto">{rooms.map(r=><button onClick={()=>goRoom(r.id)} key={r.id} className={'shrink-0 p-3 rounded-xl text-xs font-bold '+(selectedRoom===r.id?'bg-[#ECB122] text-black':'bg-white/10')}>{r.name}</button>)}</div></div>}
         {confirmedDoors.length>0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">روی درب بزنید و وارد فضای بعد شوید</h3><div className="flex gap-2 overflow-x-auto">{confirmedDoors.filter(d=>d.sourceId===selectedRoom).map(d=><DoorThumbnail key={d.id} door={d} label={rooms.find(r=>r.id===d.targetId)?.name||'فضای بعد'} onEnter={()=>enterDoor(d)}/>)}{confirmedDoors.filter(d=>d.targetId===selectedRoom).map(d=><button key={d.id+'-back'} className="shrink-0 px-4 rounded-xl bg-white/10 text-xs" onClick={()=>goRoom(d.sourceId)}>بازگشت به {rooms.find(r=>r.id===d.sourceId)?.name}</button>)}</div></div>}
         {openings.length>0&&confirmedDoors.length===0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">درگاه‌های احتمالی در مسیر</h3><div className="flex gap-2 overflow-x-auto">{openings.map((i,n)=><button key={frames[i].key} onClick={()=>go(i)} className="shrink-0 rounded-xl bg-white/10 px-4 py-3 text-xs">درگاه {n+1} · {formatTime(frames[i].timestampMs)}</button>)}</div><p className="text-xs text-stone-400">پیشنهاد تصویری است؛ برای بررسی هر درگاه روی آن بزنید.</p></div>}
       </>}
       <button disabled={busy||frames.length<3} onClick={()=>void buildRoomViews()} className="w-full py-4 rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40">{busy?'در حال پردازش...':'ساخت تور ۳۶۰ متصل به درگاه‌ها'}</button>
       {manifest?.roomViewProjectId&&<button disabled={busy} onClick={()=>void openRoomViews()} className="w-full p-3 rounded-xl bg-green-800 font-bold">بازدید از تور ذخیره‌شده</button>}
+      {manifest?.roomViewProjectId&&onTourApproved&&<button disabled={busy} onClick={()=>void approveTour()} className="w-full p-4 rounded-xl bg-[#ECB122] text-black font-black">تأیید و ذخیره تور ملک</button>}
       <button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="w-full p-3 rounded-xl border border-white/15 text-sm font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>
       <p className="text-xs text-stone-400 leading-6">تور ۳۶۰ از تصاویر واقعی هر اتاق ساخته می‌شود. برای جلوگیری از اعوجاج، هنگام ثبت پانوراما در یک نقطه ثابت بچرخید؛ سپس با انتخاب درگاه به اتاق بعد بروید. بخش ناقص باید دوباره اسکن شود. بازسازی حجم کامل سه‌بعدی هنوز آزمایشی است.</p>
       <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> خروجی تصاویر، ویدیو و داده‌ها</button>

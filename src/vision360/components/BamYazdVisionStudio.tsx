@@ -949,6 +949,35 @@ export function BamYazdVisionStudio({
     }
   };
 
+  const approveStationTour = async (captured: VisionProject): Promise<string> => {
+    if (!project || !isAuthenticated) throw new Error('برای ذخیره تور ملک ابتدا وارد حساب کاربری شوید.');
+    const next: VisionProject = {
+      ...project,
+      spaces: captured.spaces.map(space => ({
+        ...space, projectId: project.id,
+        nodes: space.nodes.map(node => ({ ...node, projectId: project.id })),
+      })),
+      hotspots: captured.hotspots.map(h => ({ ...h, projectId: project.id })),
+      activeSpaceId: captured.activeSpaceId, activeNodeId: captured.activeNodeId,
+      ownerPublishApproved: true, status: 'ready',
+    };
+    setSyncingCloud(true);
+    try {
+      const result = await syncVisionProjectToCloud({
+        project: next, targetPropertyId: project.propertyDraftKey || `draft-${project.id}`,
+        publishIfValid: true,
+      });
+      const meta = { tourId: result.tour.propertyId, syncedAt: new Date().toISOString(), published: result.publishedOnServer };
+      const updated = await persistProject({ ...next, cloudSyncedTourId: meta.tourId, cloudLastSyncedAt: meta.syncedAt, ownerPublishApproved: result.publishedOnServer });
+      cloudMetaRef.current = meta;
+      setCloudMeta(meta);
+      setTourEnabled(true);
+      try { localStorage.setItem(`${TOUR_ENABLED_STORAGE_PREFIX}${propertyDraftKey}`, '1'); } catch { /* optional persistence */ }
+      emitSummary(updated, true, meta);
+      return result.publishedOnServer ? 'تور ملک روی سرور منتشر شد.' : 'تور روی سرور به صورت پیش‌نویس ذخیره شد؛ اعتبارسنجی انتشار کامل نیست.';
+    } finally { setSyncingCloud(false); }
+  };
+
   const handleCloudSync = async () => {
     if (!project || syncingCloud) return;
     if (!isAuthenticated) {
@@ -1037,8 +1066,8 @@ export function BamYazdVisionStudio({
 
       {project && (
         <section className="rounded-3xl bg-[#141416] text-white p-5 space-y-4" data-testid="one-take-tour-entry">
-          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">تور مجازی با درگاه‌های قابل لمس</h3><p className="text-xs text-stone-400 mt-1">یک فیلم پیوسته · انتخاب درب در تصویر زنده</p></div></div>
-          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>شروع فیلم</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>روی درب بزنید</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ورود و ثبت فضا</div></div>
+          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">تور مجازی با درگاه‌های قابل لمس</h3><p className="text-xs text-stone-400 mt-1">ثبت ایستگاه‌های ۳۶۰ مستقل · مسیر متصل</p></div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ثبت ۳۶۰</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ایستگاه بعد</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>بررسی تور</div></div>
           <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع ثبت تور مجازی'}</button>
           {localWalkthrough&&<p className="text-xs text-stone-300 text-center">{localWalkthrough.rooms} فضا · {localWalkthrough.frames} تصویر روی این دستگاه؛ هنوز انتشار عمومی نشده.</p>}
           <button type="button" className="w-full text-xs text-stone-400 py-2" onClick={()=>setLegacyOpen(v=>!v)}>{legacyOpen?'بستن':'نمایش'} اسکن ۳۶۰ و تورهای قبلی</button>
@@ -1523,7 +1552,7 @@ export function BamYazdVisionStudio({
         </div>
       )}
 
-      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
+      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onTourApproved={approveStationTour} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
