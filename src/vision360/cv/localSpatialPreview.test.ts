@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { selectSpatialPreviewFrames, type SpatialFrame } from './localSpatialPreview';
 import type { Mat3 } from './captureMath';
 
-const rotation = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Mat3;
+const rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1] as Mat3;
 function frame(key: string, timestampMs: number, roomId: string, extra: Partial<SpatialFrame> = {}): SpatialFrame {
   return {
     key, timestampMs, roomId, width: 640, height: 480, hfov: 65, vfov: 50,
