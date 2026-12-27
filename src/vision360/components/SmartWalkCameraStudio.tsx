@@ -32,7 +32,7 @@ import {
 } from '../cv/captureMath';
 import { analyzeFrameQuality, type FeatureSet } from '../cv/featureVision';
 import { createDefaultDirectionsMap, findNearestDirectionForPose } from '../cv/navigationGraph';
-import { getMobileRuntimeProfile, pickSupportedTransitionMimeType } from '../mobilePerfManager';
+import { getMobileRuntimeProfile } from '../mobilePerfManager';
 import { visionDb } from '../storage/indexedDbStore';
 
 export type SmartWalkCaptureFinishMode = 'stitch_only' | 'stitch_and_walk_next' | 'finish_tour';
@@ -118,8 +118,8 @@ export function SmartWalkCameraStudio({
   const walkMotionSeenRef = useRef(false);
   const walkStillSinceRef = useRef<number | null>(null);
   const walkPreviousLumaRef = useRef<Uint8Array | null>(null);
-  const walkFinishModeRef = useRef<SmartWalkCaptureFinishMode>('stitch_and_walk_next');
   const walkTransitionDoneRef = useRef(false);
+  const walkMaxHintShownRef = useRef(false);
 
   const [phase, setPhase] = useState<'sector_scan' | 'walk_photo'>('sector_scan');
   const [cameraState, setCameraState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -618,7 +618,10 @@ export function SmartWalkCameraStudio({
       const sec = Math.floor((performance.now() - walkStartMsRef.current) / 1000);
       setWalkElapsedSec(sec);
       if (sec >= Math.max(automaticWholeHome ? 45 : 18, perfProfile.maxTransitionDurationSec)) {
-        setLiveHintFa('حرکت ادامه دارد؛ برای ثبت مقصد در فضای بعدی مکث کنید.');
+        if (!walkMaxHintShownRef.current) {
+          walkMaxHintShownRef.current = true;
+          setLiveHintFa('هنوز حرکت تشخیص داده می‌شود؛ به مقصد برسید و گوشی را ثابت نگه دارید تا خودکار ادامه دهیم.');
+        }
       }
     }, 250);
     return () => window.clearInterval(id);
@@ -660,7 +663,6 @@ export function SmartWalkCameraStudio({
   const finishWalkTransition = (mode: SmartWalkCaptureFinishMode = 'stitch_and_walk_next') => {
     if (walkTransitionDoneRef.current || !recordingWalk) return;
     walkTransitionDoneRef.current = true;
-    walkFinishModeRef.current = mode;
     setRecordingWalk(false);
     setPhase('sector_scan');
     setLiveHintFa(mode === 'finish_tour'
@@ -687,7 +689,7 @@ export function SmartWalkCameraStudio({
     walkStillSinceRef.current = null;
     walkPreviousLumaRef.current = null;
     walkTransitionDoneRef.current = false;
-    walkFinishModeRef.current = 'stitch_and_walk_next';
+    walkMaxHintShownRef.current = false;
     forwardYawRef.current = poseRef.current.yaw;
     setWalkElapsedSec(0);
     setRecordingWalk(true);
@@ -699,7 +701,7 @@ export function SmartWalkCameraStudio({
     startWalkToNextStation();
   }, [allSectorsCovered, automaticWholeHome, phase, scanning, processingFrame]);
 
-  const handleStopWalkClip = () => finishWalkTransition('stitch_and_walk_next');
+  const handleConfirmArrival = () => finishWalkTransition('stitch_and_walk_next');
 
   const handleFinishWholeHomeTour = () => {
     if (recordingWalk) { finishWalkTransition('finish_tour'); return; }
@@ -736,7 +738,7 @@ export function SmartWalkCameraStudio({
         const firstMotion = !walkMotionSeenRef.current;
         walkMotionSeenRef.current = true;
         walkStillSinceRef.current = null;
-        if (firstMotion) setLiveHintFa('حرکت شما ثبت می‌شود؛ پس از رسیدن به فضای بعدی چند لحظه مکث کنید.');
+        if (firstMotion) setLiveHintFa('حرکت تشخیص داده شد؛ وقتی به فضای بعد رسیدید گوشی را ثابت نگه دارید.');
       } else if (walkMotionSeenRef.current && diff <= 2.8) {
         if (walkStillSinceRef.current === null) walkStillSinceRef.current = now;
         if (now - walkStillSinceRef.current >= 1900) finishWalkTransition('stitch_and_walk_next');
@@ -986,9 +988,9 @@ export function SmartWalkCameraStudio({
 
                 </>
               ) : automaticWholeHome ? (
-                <button type="button" onClick={startWalkClipRecording} disabled={processingFrame} className="flex-1 min-h-[48px] rounded-xl bg-[#1F3A2B] text-[#BBF7D0] text-xs font-bold flex items-center justify-center gap-2">
+                <button type="button" onClick={startWalkToNextStation} disabled={processingFrame} className="flex-1 min-h-[48px] rounded-xl bg-[#1F3A2B] text-[#BBF7D0] text-xs font-bold flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>پوشش کامل شد؛ حرکت به فضای بعدی</span>
+                  <span>پوشش کامل شد؛ رفتن به ایستگاه بعد</span>
                 </button>
               ) : (
                 <>
@@ -1003,7 +1005,7 @@ export function SmartWalkCameraStudio({
 
                   <button
                     type="button"
-                    onClick={startWalkClipRecording}
+                    onClick={startWalkToNextStation}
                     className="min-h-[52px] px-3.5 rounded-2xl bg-[#1F3A2B] text-[#4ADE80] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Footprints className="w-4 h-4" />
@@ -1017,7 +1019,7 @@ export function SmartWalkCameraStudio({
           <div className="flex items-center gap-2.5">
             {automaticWholeHome && (
               <div className="flex-1 text-center text-xs text-[#BBF7D0] leading-5">
-                آرام حرکت کنید؛ پس از مکث در فضای بعدی، ثبت خودکار ادامه پیدا می‌کند.
+                ویدیو ضبط نمی‌شود؛ آرام حرکت کنید و در ایستگاه بعد مکث کنید تا ثبت عکس‌ها خودکار ادامه یابد.
               </div>
             )}
             {guidedWholeHome && (
@@ -1027,11 +1029,11 @@ export function SmartWalkCameraStudio({
             )}
             <button
               type="button"
-              onClick={handleStopWalkClip}
+              onClick={handleConfirmArrival}
               className="flex-1 min-h-[52px] rounded-2xl bg-[#DC2626] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2"
             >
               <Square className="w-4 h-4 fill-white" />
-              <span>{automaticWholeHome ? 'ثبت مقصد (در صورت نیاز)' : `رسیدم · ثبت رسیدن به مقصد (${walkElapsedSec}ث)`}</span>
+              <span>{automaticWholeHome ? 'ثبت مقصد (در صورت نیاز)' : `رسیدم · تأیید رسیدن به مقصد (${walkElapsedSec}ث)`}</span>
             </button>
           </div>
         )}
