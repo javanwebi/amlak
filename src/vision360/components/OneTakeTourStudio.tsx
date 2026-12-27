@@ -29,7 +29,7 @@ const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
 const textBlob=(value:unknown)=>new Blob([JSON.stringify(value)],{type:'application/json'});
-const jpeg=(canvas:HTMLCanvasElement)=>new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('ذخیره فریم ممکن نشد.')),'image/jpeg',0.84));
+const jpeg=(canvas:HTMLCanvasElement)=>new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('ذخیره فریم ممکن نشد.')),'image/jpeg',0.9));
 const sec=(ms:number)=>Math.floor(ms/1000);
 const signedAngle=(angle:number)=>((angle+180)%360+360)%360-180;
 const formatTime=(ms:number)=>String(Math.floor(sec(ms)/60)).padStart(2,'0')+':'+String(sec(ms)%60).padStart(2,'0');
@@ -158,7 +158,6 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const [manifest,setManifest]=useState<Manifest|null>(null);
   const [status,setStatus]=useState('در حال بررسی اسکن قبلی...');
   const [error,setError]=useState('');
-  const [elapsed,setElapsed]=useState(0);
   const [selected,setSelected]=useState(0);
   const [previewUrl,setPreviewUrl]=useState('');
   const [busy,setBusy]=useState(false);
@@ -202,7 +201,6 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const pose=useRef<{rotation:Mat3;yaw:number;pitch:number;roll:number;velocity:number;time:number}|null>(null);
   const yawZero=useRef<number|undefined>(undefined);
   const lastHash=useRef('');
-  const lastPose=useRef<{yaw:number;pitch:number}|null>(null);
   const lastCaptured=useRef(0);
   const stableTarget=useRef<{id:string;since:number}|null>(null);
   const lens=useRef({hfovDeg:65,vfovDeg:50});
@@ -277,10 +275,12 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         try{await orient.requestPermission();}catch{/* quality capture still available */}
       }
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
-      const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
+      const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:false});
       if(!mounted.current){cam.getTracks().forEach(t=>t.stop());return;}
-      stream.current=cam;storageFailed.current=false;lastHash.current='';lastPose.current=null;lastCaptured.current=0;stableTarget.current=null;guideOrigin.current=null;arrivingRef.current=false;setGuidePose({yaw:0,pitch:0});capturedTargetsRef.current=new Set();setCapturedTargets([]);
-      const track=cam.getVideoTracks()[0],settings=track.getSettings();
+      stream.current=cam;storageFailed.current=false;lastHash.current='';lastCaptured.current=0;stableTarget.current=null;guideOrigin.current=null;arrivingRef.current=false;setGuidePose({yaw:0,pitch:0});capturedTargetsRef.current=new Set();setCapturedTargets([]);
+      const track=cam.getVideoTracks()[0];
+      try{await track.applyConstraints({advanced:[{focusMode:'continuous'} as unknown as MediaTrackConstraintSet]});}catch{/* continuous autofocus is optional on browsers that expose it */}
+      const settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
       const nextSlots=generateTargetSlots('other_space',cal.hfovDeg,cal.vfovDeg);slotsRef.current=nextSlots;setSlots(nextSlots);
@@ -310,7 +310,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
     doorBusyRef.current=true;
     const p=pose.current&&performance.now()-pose.current.time<1800?pose.current:null;
     const heading=p?doorDirection(x,y,p.rotation,lens.current.hfovDeg,lens.current.vfovDeg):null;
-    const c=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
+    const c=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
     c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
     const ctx=c.getContext('2d');if(!ctx){doorBusyRef.current=false;return;}
     ctx.drawImage(v,0,0,c.width,c.height);
@@ -342,7 +342,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
     const time=Math.round(performance.now()-elapsedStart.current);
     try{
       await enqueue(old=>({...old,activeRoomId:door.targetId,rooms:(old.rooms||[]).map(r=>r.id===door.targetId&&r.enteredAt===door.time?{...r,enteredAt:time}:r),doors:(old.doors||[]).map(d=>d.id===door.id?{...d,arrivalTime:time}:d)}));
-      activeRoomRef.current=door.targetId;pendingRef.current=null;setPendingEntry(null);lastHash.current='';lastPose.current=null;
+      activeRoomRef.current=door.targetId;pendingRef.current=null;setPendingEntry(null);lastHash.current='';
       guideOrigin.current=null;setGuidePose({yaw:0,pitch:0});capturedTargetsRef.current=new Set();setCapturedTargets([]);stableTarget.current=null;
       setStatus('فضای جدید ثبت شد؛ در مرکز اتاق بایستید، گوشی را در همان نقطه آرام ۳۶۰ درجه بچرخانید و سپس کف و سقف را بگیرید.');
     }catch(err){pendingRef.current=door;setError(err instanceof Error?err.message:'ثبت مقصد ناموفق بود.');}finally{arrivingRef.current=false;}
@@ -429,7 +429,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           const key='one-take:'+m.id+':transition:'+freshId();
           const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,roomId,transition:true,metrics};
           await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
-          lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;stableTarget.current=null;
+          lastHash.current=metrics.dHash||'';lastCaptured.current=time;stableTarget.current=null;
           setStatus('عکس واضح مسیر ذخیره شد؛ برای عکس بعدی کمی جلوتر مکث کنید.');
           return;
         }
@@ -457,7 +457,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,transition:false,slotId:directionKey,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         if(targetSet===capturedTargetsRef.current){
-          lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;stableTarget.current=null;
+          lastHash.current=metrics.dHash||'';lastCaptured.current=time;stableTarget.current=null;
           targetSet.add(directionKey);setCapturedTargets(Array.from(targetSet));
           if(!pendingRef.current&&!doorBusyRef.current)setStatus('عکس واضح با موفقیت ذخیره شد؛ نقطه بعدی را دنبال کنید.');
         }
