@@ -84,6 +84,24 @@ export const LAST_USERNAME_KEY = 'bamyazd_last_username_v1';
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function asStringIds(value: unknown): string[] {
+  return asArray<unknown>(value).filter((item): item is string => typeof item === 'string');
+}
+
+function normalizeProperties(value: unknown): PublicProperty[] {
+  return asArray<PublicProperty>(value)
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      ...item,
+      images: Array.isArray(item.images) ? item.images : [],
+      amenities: Array.isArray(item.amenities) ? item.amenities : [],
+    }));
+}
+
 function readLocalIds(key: string): string[] {
   try {
     const raw = localStorage.getItem(key);
@@ -170,9 +188,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshBootstrap = useCallback(async () => {
     try {
       const data = await api.getBootstrap();
-      setAdvisors(data.advisors);
-      setNeighborhoods(data.neighborhoods);
-      setHeroSlides(data.heroSlides);
+      setAdvisors(asArray<AdvisorRecord>(data?.advisors));
+      setNeighborhoods(asArray<NeighborhoodRecord>(data?.neighborhoods));
+      setHeroSlides(asArray<HeroSlideRecord>(data?.heroSlides));
       setAdminSetupRequired(data.adminSetupRequired);
       setAdminPasscodeEnabled(data.adminPasscodeEnabled);
     } catch {
@@ -185,7 +203,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPropertiesError(null);
     try {
       const data = await api.getProperties();
-      setProperties(data.properties);
+      setProperties(normalizeProperties(data?.properties));
     } catch (err) {
       setPropertiesError(err instanceof Error ? err.message : 'خطا در دریافت فهرست املاک.');
     } finally {
@@ -213,7 +231,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           api
             .getMyDashboard()
             .then((dash) => {
-              if (active) setFavoriteIds(dash.favoriteIds);
+              if (active) setFavoriteIds(asStringIds(dash?.favoriteIds));
             })
             .catch(() => {});
         }
@@ -242,7 +260,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         api
           .getMyDashboard()
           .then((dash) => {
-            setFavoriteIds(dash.favoriteIds);
+            setFavoriteIds(asStringIds(dash?.favoriteIds));
           })
           .catch(() => {});
       } else {
