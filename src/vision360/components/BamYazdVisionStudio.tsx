@@ -86,7 +86,7 @@ export interface VisionStudioSummary {
   cloudSyncedTourId?: string;
   cloudSyncedAt?: string;
   cloudPublished?: boolean;
-  localWalkthrough?: { rooms: number; frames: number };
+  localWalkthrough?: { rooms: number; frames: number; stations?: number };
 }
 
 export interface BamYazdVisionStudioProps {
@@ -158,8 +158,8 @@ export function BamYazdVisionStudio({
   } | null>(null);
 
   const [oneTakeOpen,setOneTakeOpen]=useState(false);
-  const [localWalkthrough,setLocalWalkthrough]=useState<{rooms:number;frames:number}|undefined>();
-  const localWalkthroughRef=useRef<{rooms:number;frames:number}|undefined>(undefined);
+  const [localWalkthrough,setLocalWalkthrough]=useState<{rooms:number;frames:number;stations?:number}|undefined>();
+  const localWalkthroughRef=useRef<{rooms:number;frames:number;stations?:number}|undefined>(undefined);
   const [legacyOpen,setLegacyOpen]=useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerEditable, setViewerEditable] = useState(false);
@@ -261,7 +261,7 @@ export function BamYazdVisionStudio({
         const ptr=await visionDb.getBlobAsset('one-take:'+proj.id+':latest');
         const id=ptr?(JSON.parse(await ptr.blob.text()) as {id:string}).id:null;
         const ref=id?await visionDb.getBlobAsset('one-take:'+id+':manifest'):null;
-        if(ref){const m=JSON.parse(await ref.blob.text()) as {rooms?:unknown[];frames?:unknown[]};if(m.frames?.length){localWalkthroughRef.current={rooms:m.rooms?.length||1,frames:m.frames.length};setLocalWalkthrough(localWalkthroughRef.current);}}
+        if(ref){const m=JSON.parse(await ref.blob.text()) as {rooms?:Array<{positions?:unknown[]}>;frames?:unknown[];captureMode?:string};if(m.frames?.length){localWalkthroughRef.current={rooms:m.rooms?.length||1,frames:m.frames.length,stations:m.captureMode==='station-video'?m.rooms?.reduce((n,r)=>n+(r.positions?.length||0),0):undefined};setLocalWalkthrough(localWalkthroughRef.current);}}
       }catch{/* preserve existing tour on unavailable local draft */}
       const urls: Record<string, string> = {};
       for (const sp of proj.spaces) {
@@ -1072,10 +1072,10 @@ export function BamYazdVisionStudio({
 
       {project && (
         <section className="rounded-3xl bg-[#141416] text-white p-5 space-y-4" data-testid="one-take-tour-entry">
-          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">ثبت هوشمند تور ملک</h3><p className="text-xs text-stone-400 mt-1">فیلم‌برداری پیوسته · راهنمای نقطه‌به‌نقطه</p></div></div>
-          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>دنبال کردن نشانگر</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ثبت کامل فضا</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ورود به اتاق بعد</div></div>
-          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع فیلم‌برداری تور'}</button>
-          {localWalkthrough&&<p className="text-xs text-stone-300 text-center">{localWalkthrough.rooms} فضا · {localWalkthrough.frames} تصویر روی این دستگاه؛ هنوز انتشار عمومی نشده.</p>}
+          <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">ثبت هوشمند تور ملک</h3><p className="text-xs text-stone-400 mt-1">ثبت ایستگاه‌به‌ایستگاه · اتصال تصویری خودکار</p></div></div>
+          <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>دنبال کردن نشانگر</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>تکمیل ایستگاه</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>اتصال خودکار</div></div>
+          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع ثبت ایستگاهی'}</button>
+          {localWalkthrough&&<p className="text-xs text-stone-300 text-center">{localWalkthrough.stations!==undefined?localWalkthrough.stations+' ایستگاه':localWalkthrough.rooms+' فضا'} · {localWalkthrough.frames} تصویر روی این دستگاه؛ هنوز انتشار عمومی نشده.</p>}
           <button type="button" className="w-full text-xs text-stone-400 py-2" onClick={()=>setLegacyOpen(v=>!v)}>{legacyOpen?'بستن':'نمایش'} اسکن ۳۶۰ و تورهای قبلی</button>
         </section>
       )}

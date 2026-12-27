@@ -5,6 +5,7 @@ import type { TourScene, VirtualTourRecord } from '../tour360/types';
 import { makeDemoFrames, makeDemoPanorama, type DemoRoom } from '../vision360/demoFixture';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../vision360/workers/stitchClient';
 import type { StitchProgressEvent } from '../vision360/types';
+import type { StationOverlapResult } from '../vision360/workers/stationOverlap.worker';
 import { visionDb } from '../vision360/storage/indexedDbStore';
 
 const Studio = lazy(() => import('../vision360/components/BamYazdVisionStudio').then(m=>({default:m.BamYazdVisionStudio})));
@@ -33,6 +34,7 @@ export function TourDemoPage(){
   const [running,setRunning]=useState(false);
   const [progress,setProgress]=useState<StitchProgressEvent|null>(null);
   const [result,setResult]=useState<{url:string;coverage:number;verified:boolean;frames:number;issues:string[];size:number;stored:boolean;milliseconds:number}|null>(null);
+  const [stationTest,setStationTest]=useState<'idle'|'running'|'pass'|'fail'>('idle');
   const [savedUrl,setSavedUrl]=useState<string|null>(null);
   const [error,setError]=useState('');
   const urls=useRef<string[]>([]);
@@ -82,6 +84,24 @@ export function TourDemoPage(){
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:'پردازش آزمایشی ناموفق بود.');}
     finally{jobRef.current=null;if(alive.current)setRunning(false);}
   };
+  const testStationWorker=async()=>{
+    setStationTest('running');
+    const width=360,height=300;
+    function texture(seed:number){const rgba=new Uint8ClampedArray(width*height*4);for(let i=0;i<rgba.length;i+=4){seed=(Math.imul(seed,1664525)+1013904223)>>>0;rgba[i]=rgba[i+1]=rgba[i+2]=20+(seed>>>24)*.8;rgba[i+3]=255;}return rgba;}
+    const original=texture(123),translated=new Uint8ClampedArray(original.length);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;if(x>=13&&y>=9){const j=((y-9)*width+x-13)*4;translated.set(original.subarray(j,j+4),i);}else translated[i+3]=255;}
+    const matcher=new Worker(new URL('../vision360/workers/stationOverlap.worker.ts',import.meta.url),{type:'module'});
+    try{
+      const run=(rgba:Uint8ClampedArray)=>new Promise<StationOverlapResult|null>((resolve,reject)=>{
+        const timer=window.setTimeout(()=>reject(new Error('timeout')),10000);
+        matcher.onmessage=(event:MessageEvent<{best?:StationOverlapResult;error?:string}>)=>{window.clearTimeout(timer);event.data.error?reject(new Error(event.data.error)):resolve(event.data.best||null);};
+        matcher.onerror=()=>{window.clearTimeout(timer);reject(new Error('worker'));};
+        matcher.postMessage({current:{rgba,width,height},candidates:[{rgba:original,width,height,key:'synthetic-previous',yaw:0}]});
+      });
+      const same=await run(translated),different=await run(texture(12345));
+      if(alive.current)setStationTest(same?.evidence.verified&&!different?'pass':'fail');
+    }catch{if(alive.current)setStationTest('fail');}finally{matcher.terminate();}
+  };
   const btn='inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition disabled:opacity-50';
   return <main dir="rtl" className="min-h-screen bg-[#f7f3eb] text-[#29241e] px-4 py-8 sm:py-12">
     <div className="mx-auto max-w-4xl space-y-5">
@@ -114,6 +134,13 @@ export function TourDemoPage(){
           <a download="bamyazd-stitch-test.jpg" href={result.url} className="text-sm font-bold text-[#86601c]">دریافت تصویر دوخته‌شده</a>
         </div>}
         {!result&&savedUrl&&<div className="rounded-xl text-sm space-y-2"><p className="flex items-center gap-2"><CircleCheck size={16}/> آخرین خروجی ذخیره‌شده دوباره از حافظه خوانده شد.</p><img src={savedUrl} alt="آخرین پانورامای ذخیره شده" className="w-full aspect-[2/1] rounded-xl object-contain"/></div>}
+      </section>
+      <section className="rounded-2xl bg-white border border-[#e5ded2] p-5 space-y-3">
+        <h2 className="text-xl font-black">آزمون اتصال خودکار ایستگاه‌ها</h2>
+        <p className="text-sm leading-7 text-[#6a6356]">پردازشگر اصلی اتصال را با دو تصویر مصنوعی دارای هم‌پوشانی و یک تصویر نامرتبط آزمایش کنید.</p>
+        <button type="button" disabled={stationTest==='running'} onClick={()=>void testStationWorker()} className={btn+' bg-[#292724] text-white'}>{stationTest==='running'?'در حال بررسی...':'اجرای آزمون اتصال'}</button>
+        {stationTest==='pass'&&<p role="status" className="text-green-700 font-bold">تأیید شد: تصویر مشترک پذیرفته و تصویر نامرتبط رد شد.</p>}
+        {stationTest==='fail'&&<p role="alert" className="text-red-700 font-bold">آزمون اتصال موفق نبود.</p>}
       </section>
       <section className="rounded-2xl bg-white border border-[#e5ded2] p-5 space-y-4">
         <h2 className="text-xl font-black">ساخت تور با دوربین گوشی</h2>

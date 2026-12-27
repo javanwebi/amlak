@@ -7,7 +7,8 @@ import { attachBidirectionalWalkEdge, createDefaultCaptureNode, findNearestDirec
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
 import { analyzeFrameQuality } from '../cv/featureVision';
-import { assessStationOverlap, stationFrameFeatures, stationsConnected, type StationEvidence } from '../cv/stationOverlap';
+import { stationsConnected, type StationEvidence } from '../cv/stationOverlap';
+import type { StationOverlapResult } from '../workers/stationOverlap.worker';
 import { angularDistanceSphericalDeg,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
@@ -37,7 +38,7 @@ function normalizeDraft(m:Manifest):Manifest{
   const frames=m.frames.map(frame=>({...frame,positionId:frame.positionId||rooms.find(room=>room.id===(frame.roomId||ROOT_ROOM.id))?.positions?.[0]?.id}));
   return {...m,frames,rooms,doors:m.doors||[],activeRoomId,activePositionId};
 }
-type Props={projectId:string; title:string; propertyDraftKey:string; propertyType?:VisionProject['propertyType']; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onRoomViewsBuilt?:(project:VisionProject)=>Promise<void>|void};
+type Props={projectId:string; title:string; propertyDraftKey:string; propertyType?:VisionProject['propertyType']; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number;stations?:number})=>void;onRoomViewsBuilt?:(project:VisionProject)=>Promise<void>|void};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -106,15 +107,23 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx||!canvas.width||!canvas.height)throw new Error('تصویر دوربین آماده نیست.');
         ctx.drawImage(v,0,0,canvas.width,canvas.height);
         const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
-        const current=stationFrameFeatures(rgba,canvas.width,canvas.height);
+        const current={rgba,width:canvas.width,height:canvas.height};
         const evidenceImage=await jpeg(canvas);
         const candidates=m.frames.filter(f=>f.positionId===position.previousId&&!f.transition&&f.yaw!==null&&f.pitch!==null&&Math.abs(f.pitch)<18).sort((a,b)=>Math.abs(wrap180(a.yaw!-p.yaw))-Math.abs(wrap180(b.yaw!-p.yaw))).slice(0,5);
-        let best:{evidence:StationEvidence;yaw:number;frameKey:string}|undefined;
+        const samples:Array<{rgba:Uint8ClampedArray;width:number;height:number;key:string;yaw:number}>=[];
         for(const candidate of candidates){
           const asset=await visionDb.getBlobAsset(candidate.key);if(!asset)continue;
-          const bmp=await createImageBitmap(asset.blob);try{const r=Math.min(1,360/Math.max(bmp.width,bmp.height));canvas.width=Math.round(bmp.width*r);canvas.height=Math.round(bmp.height*r);ctx.drawImage(bmp,0,0,canvas.width,canvas.height);const previous=stationFrameFeatures(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height);const evidence=assessStationOverlap(previous,current);if(evidence.verified&&(!best||evidence.score>best.evidence.score))best={evidence,yaw:candidate.yaw!,frameKey:candidate.key};}finally{bmp.close();}
-          if(best&&best.evidence.inliers>=24)break;
+          const bmp=await createImageBitmap(asset.blob);try{const r=Math.min(1,360/Math.max(bmp.width,bmp.height));canvas.width=Math.round(bmp.width*r);canvas.height=Math.round(bmp.height*r);ctx.drawImage(bmp,0,0,canvas.width,canvas.height);samples.push({rgba:ctx.getImageData(0,0,canvas.width,canvas.height).data,width:canvas.width,height:canvas.height,key:candidate.key,yaw:candidate.yaw!});}finally{bmp.close();}
         }
+        if(!running.current)return;
+        const best=await new Promise<StationOverlapResult|null>((resolve,reject)=>{
+          const matcher=new Worker(new URL('../workers/stationOverlap.worker.ts',import.meta.url),{type:'module'});
+          const timer=window.setTimeout(()=>{matcher.terminate();reject(new Error('بررسی ارتباط زمان‌بر شد؛ دوباره تلاش کنید.'));},15000);
+          const cleanup=()=>{window.clearTimeout(timer);matcher.terminate();};
+          matcher.onmessage=(event:MessageEvent<{best?:StationOverlapResult|null;error?:string}>)=>{cleanup();if(event.data.error)reject(new Error(event.data.error));else resolve(event.data.best||null);};
+          matcher.onerror=()=>{cleanup();reject(new Error('پردازش تصویر انجام نشد؛ مرورگر را به‌روز کنید.'));};
+          matcher.postMessage({current,candidates:samples},[current.rgba.buffer as ArrayBuffer,...samples.map(x=>x.rgba.buffer as ArrayBuffer)]);
+        });
         if(!best){setStatus('ارتباط تصویری کافی نیست؛ به ایستگاه قبلی نزدیک‌تر شوید یا دوربین را به سمت فضای مشترک بگیرید و دوباره بررسی کنید.');return;}
         if(!running.current)return;
         const confirmed=best,evidenceKey='one-take:'+m.id+':station-evidence:'+position.id;await enqueue(old=>({...old,rooms:old.rooms?.map(r=>r.id===room?.id?{...r,positions:r.positions?.map(x=>x.id===position.id?{...x,overlap:confirmed.evidence,matchedYaw:confirmed.yaw,matchedFrameKey:confirmed.frameKey,evidenceKey}:x)}:r)}),record(projectId,evidenceKey,evidenceImage));
@@ -185,7 +194,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       await visionDb.saveBlobAssets([...(asset?[asset]:[]),record(projectId,manifestKey(next.id),textBlob(next))]);
       if(asset){const check=await visionDb.getBlobAsset(asset.key);if(!check||check.blob.size!==asset.blob.size)throw new Error('عکس در حافظه دستگاه تأیید نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.');}
        publish(next);
-       onLocalDraftSaved?.({rooms:next.rooms?.length||1,frames:next.frames.length});
+       onLocalDraftSaved?.({rooms:next.rooms?.length||1,frames:next.frames.length,stations:next.captureMode==='station-video'?next.rooms?.reduce((n,r)=>n+(r.positions?.length||0),0):undefined});
     });
     writeQueue.current=task.catch(err=>{storageFailed.current=true;running.current=false;if(mounted.current){setError(err instanceof Error?err.message:'حافظه دستگاه در دسترس نیست.');if(recorder.current?.state==='recording')recorder.current.stop();}});
     return task;
@@ -203,7 +212,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
         if(saved){
           const m=JSON.parse(await saved.blob.text()) as Manifest;
           if(m.version===1&&m.projectId===projectId&&Array.isArray(m.frames)&&Array.isArray(m.chunks)){
-            const restored=normalizeDraft(m);activeRoomRef.current=restored.activeRoomId!;activePositionRef.current=restored.activePositionId!;publish(restored);setSelectedRoom(restored.rooms![0].id);onLocalDraftSaved?.({rooms:restored.rooms!.length,frames:restored.frames.length});setStage('review');setStatus(m.stopped?'اسکن ذخیره‌شده آماده است.':'اسکن ناتمام بازیابی شد؛ فریم‌های ثبت‌شده حفظ شده‌اند.');return;
+            const restored=normalizeDraft(m);activeRoomRef.current=restored.activeRoomId!;activePositionRef.current=restored.activePositionId!;publish(restored);setSelectedRoom(restored.rooms![0].id);onLocalDraftSaved?.({rooms:restored.rooms!.length,frames:restored.frames.length,stations:restored.captureMode==='station-video'?restored.rooms?.reduce((n,r)=>n+(r.positions?.length||0),0):undefined});setStage('review');setStatus(m.stopped?'اسکن ذخیره‌شده آماده است.':'اسکن ناتمام بازیابی شد؛ فریم‌های ثبت‌شده حفظ شده‌اند.');return;
           }
         }
         setStage('start');setStatus('از ورودی خانه شروع کنید.');
@@ -457,7 +466,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
       await frameTask.current?.catch(()=>{});
       await writeQueue.current;
       if(!storageFailed.current)await enqueue(m=>({...m,stopped:true,durationMs:Math.round(performance.now()-elapsedStart.current)}));
-      const final=manifestRef.current;if(final)onLocalDraftSaved?.({rooms:final.rooms?.length||1,frames:final.frames.length});
+      const final=manifestRef.current;if(final)onLocalDraftSaved?.({rooms:final.rooms?.length||1,frames:final.frames.length,stations:final.captureMode==='station-video'?final.rooms?.reduce((n,r)=>n+(r.positions?.length||0),0):undefined});
       setStatus(storageFailed.current?'فریم‌های ذخیره‌شده بازیابی می‌شوند.':'فیلم و فریم‌ها روی همین دستگاه ذخیره شدند.');
       if(build&&!storageFailed.current&&(final?.captureMode==='guided-video'||final?.captureMode==='station-video'))setAutoBuild(true);
     }catch(err){setError(err instanceof Error?err.message:'ذخیره نهایی ناموفق بود.');}
@@ -670,6 +679,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
     if(!manifest||busy)return;setBusy(true);setError('');
     try{
       const zip=new JSZip();zip.file('manifest.json',JSON.stringify(manifest,null,2));
+      for(const room of manifest.rooms||[])for(const position of room.positions||[]){if(position.evidenceKey){const asset=await visionDb.getBlobAsset(position.evidenceKey);if(asset)zip.file('station-evidence/'+position.id+'.jpg',asset.blob);}}
       for(const door of manifest.doors||[]){const asset=await visionDb.getBlobAsset(door.anchorKey);if(asset)zip.file('doors/'+door.id+'.jpg',asset.blob);}
       for(let i=0;i<manifest.frames.length;i++){const asset=await visionDb.getBlobAsset(manifest.frames[i].key);if(asset)zip.file('frames/'+String(i+1).padStart(4,'0')+'.jpg',asset.blob);}
       const segments=new Map<string,{parts:Blob[];mime:string}>();for(const chunk of manifest.chunks){const asset=await visionDb.getBlobAsset(chunk.key);if(!asset)continue;const id=chunk.segment||'legacy';const group=segments.get(id)||{parts:[],mime:chunk.mime};group.parts.push(asset.blob);segments.set(id,group);}
@@ -702,7 +712,7 @@ export function OneTakeTourStudio({projectId,title,propertyDraftKey,propertyType
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
   return createPortal(<div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] text-white bg-[#101115] flex flex-col overflow-hidden">
     <header className={stage==='capture'?"absolute z-20 inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(12px,env(safe-area-inset-top))] gap-3 bg-gradient-to-b from-black/80 to-transparent":"shrink-0 flex items-center justify-between p-4 border-b border-white/10 gap-4"}><div><h2 className="font-black text-lg">ثبت تور ملک</h2><p className="text-xs text-stone-300 truncate">{title}</p></div><button disabled={busy} onClick={()=>{if(stage==='capture'){void finish();}else onClose();}} className="p-3 rounded-full bg-white/10" aria-label="بستن"><X size={20}/></button></header>
-    {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col justify-center items-center text-center p-6 gap-5">
+    {stage==='loading'||stage==='start'?<main className="flex-1 flex flex-col items-center text-center p-5 gap-4 overflow-y-auto justify-safe-center">
       <div className="w-24 h-24 bg-[#ECB122]/15 border border-[#ECB122]/30 rounded-3xl flex items-center justify-center"><Camera size={42} className="text-[#ECB122]"/></div>
       <h3 className="text-2xl font-black">ثبت ایستگاهی ملک</h3>
       <p className="text-stone-300 leading-7 text-sm max-w-xs">از ورودی شروع کنید. دوربین روشن می‌ماند و مسیر را قدم‌به‌قدم نشان می‌دهد.</p>

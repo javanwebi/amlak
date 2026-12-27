@@ -16,3 +16,13 @@ test('visual overlap rejects unrelated descriptors',()=>assert.equal(assessStati
 test('visual overlap rejects geometrically inconsistent matches',()=>assert.equal(assessStationOverlap(fixture('same'),fixture('wrongGeometry')).verified,false));
 test('visual overlap rejects localized repeated features',()=>assert.equal(assessStationOverlap(fixture('cluster'),fixture('cluster')).verified,false));
 test('verified station links connect the entrance to every station',()=>{assert.equal(stationsConnected(['a','b','c'],[{from:'a',to:'b',verified:true},{from:'b',to:'c',verified:true}]),true);assert.equal(stationsConnected(['a','b','c'],[{from:'a',to:'b',verified:true},{from:'b',to:'c',verified:false}]),false);assert.equal(stationsConnected(['a'],[]),true);assert.equal(stationsConnected(['a','a'],[]),false);});
+
+test('image pipeline matches overlapping translated camera-like texture and rejects unrelated pixels',async()=>{
+  const {stationFrameFeatures}=await import('./stationOverlap');
+  const width=360,height=300;
+  function texture(seed:number){const img=new Uint8ClampedArray(width*height*4);for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;seed=(Math.imul(seed,1664525)+1013904223)>>>0;const shade=20+(seed>>>24)*.8;img[i]=shade;img[i+1]=shade;img[i+2]=shade;img[i+3]=255;}return img;}
+  const image=texture(123),translated=new Uint8ClampedArray(image.length);for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;const ax=x-13,ay=y-9;if(ax>=0&&ay>=0){const j=(ay*width+ax)*4;translated.set(image.subarray(j,j+4),i);}else{translated[i+3]=255;}}
+  const a=stationFrameFeatures(image,width,height),b=stationFrameFeatures(translated,width,height),unrelated=stationFrameFeatures(texture(12345),width,height);
+  assert.equal(assessStationOverlap(a,b).verified,true);
+  assert.equal(assessStationOverlap(a,unrelated).verified,false);
+});
