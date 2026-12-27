@@ -25,6 +25,9 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bunx tsx --test src/vision360/cv/localSpatialPreview.test.ts
-      - run: bun run build
+      - name: Spatial preview regression tests
+        run: bunx tsx --test src/vision360/cv/localSpatialPreview.test.ts
+      - name: Production build
+        run: bun run build
+      - name: TypeScript validation
+        run: bun run lint
