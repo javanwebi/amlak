@@ -475,7 +475,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       });
       if(!cloud)throw new Error('هیچ توالی چندفریمی قابل اعتماد برای بازسازی اتاق‌ها پیدا نشد. تور تصویری شما محفوظ است.');
       await enqueue(m=>({...m,cloud}));
-      setMode('cloud');const links=cloud.stationLinks||[];const connected=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const disconnected=links.filter(link=>link.decision==='disconnected').length;setStatus((cloud.roomClouds?.length||1)+' اتاق · اتصال تصویری تأییدشده '+connected+' · نامطمئن '+uncertain+' · جدا '+disconnected+'؛ مقیاس مدل نسبی است.');
+      setMode('cloud');const links=cloud.frameLinks||[];const connected=links.filter(link=>link.decision==='connected').length;const uncertain=links.filter(link=>link.decision==='uncertain').length;const disconnected=links.filter(link=>link.decision==='disconnected').length;setStatus((cloud.roomClouds?.length||1)+' اتاق · هم‌پوشانی فریم‌ها: قوی '+connected+' · نامطمئن '+uncertain+' · ضعیف '+disconnected+'؛ این گزارش هنوز تشخیص فاصله متریک ایستگاه‌ها نیست و مقیاس مدل نسبی است.');
     }catch(err){setError(err instanceof Error?err.message:'بازسازی ناموفق بود.');}
     finally{setBusy(false);}
   };
