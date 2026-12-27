@@ -826,10 +826,10 @@ export function SmartWalkCameraStudio({
     <div
       dir="rtl"
       data-testid="smart-walk-camera-studio"
-      className="fixed inset-0 z-[9990] bg-[#141416] text-white flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 z-[9990] bg-black text-white select-none overflow-hidden"
     >
-      {/* Slim Top Bar */}
-      <header className="shrink-0 z-20 px-3 py-2.5 bg-[#141416]/90 flex items-center justify-between gap-2">
+      {/* Floating top controls */}
+      <header className="absolute top-0 inset-x-0 z-30 px-3 pt-[max(.75rem,env(safe-area-inset-top))] pb-3 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-extrabold truncate">{space.name}</div>
           <div className="text-[11px] text-[#C4C4CE] tabular-nums">
@@ -875,14 +875,14 @@ export function SmartWalkCameraStudio({
         </div>
       </header>
 
-      {/* Fullscreen Live Camera Viewport */}
-      <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+      {/* True edge-to-edge camera viewport */}
+      <div className="absolute inset-0 bg-black overflow-hidden">
         <video
           ref={videoRef}
           playsInline
           muted
           autoPlay
-          className="w-full h-full object-contain"
+          className="absolute inset-0 w-full h-full object-cover"
         />
 
         {/* Subtle accept flash */}
@@ -914,7 +914,7 @@ export function SmartWalkCameraStudio({
             left: `${Math.max(8, Math.min(92, 50 + (wrapDeg180(nextTargetSlot.yawDeg - livePoseDisplay.yaw) / calibration.hfovDeg) * 100))}%`,
             top: `${Math.max(10, Math.min(90, 50 - ((nextTargetSlot.pitchDeg - livePoseDisplay.pitch) / calibration.vfovDeg) * 100))}%`,
           }}>
-            <div className="w-9 h-9 rounded-full border-[3px] border-[#F5B82E] bg-[#F5B82E]/20 shadow-[0_0_22px_rgba(245,184,46,.8)] flex items-center justify-center"><div className="w-2.5 h-2.5 rounded-full bg-[#F5B82E]" /></div>
+            <div className="w-12 h-12 rounded-full border-[3px] border-[#F5B82E] bg-[#F5B82E]/20 shadow-[0_0_22px_rgba(245,184,46,.8)] flex items-center justify-center"><div className="w-2.5 h-2.5 rounded-full bg-[#F5B82E]" /></div>
           </div>
         )}
 
@@ -963,12 +963,12 @@ export function SmartWalkCameraStudio({
         )}
       </div>
 
-      {/* Bottom Thumb-Zone Control Dock */}
-      <footer className="shrink-0 bg-[#141416] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-3 border-t border-white/10">
+      {/* Floating thumb-zone dock; live camera remains full-bleed behind it */}
+      <footer className="absolute bottom-0 inset-x-0 z-30 px-3 pt-8 pb-[max(.85rem,env(safe-area-inset-bottom))] space-y-2.5 bg-gradient-to-t from-black via-black/90 to-transparent border-0">
         {phase === 'sector_scan' ? (
           <>
             {/* 6-Sector Dome Indicator Grid (Green when truly covered) */}
-            <div className="mb-2 rounded-xl bg-[#24242B] border border-[#ECB122]/25 px-3 py-2 text-center text-xs text-[#FDE68A]" data-testid="guided-target-progress">
+            <div className="mb-1 rounded-xl bg-black/55 backdrop-blur-xl border border-white/15 px-3 py-2 text-center text-xs text-[#FDE68A]" data-testid="guided-target-progress">
               {nextTargetSlot ? `هدف ${capturedTargetIds.size + 1} از ${targetSlots.length}: ${nextTargetSlot.labelFa}` : 'تمام هدف‌های تصویربرداری ثبت شدند؛ در حال بررسی پوشش نهایی.'}
             </div>
             <div className="grid grid-cols-6 gap-1.5" data-testid="smart-walk-6-sectors">
@@ -985,7 +985,7 @@ export function SmartWalkCameraStudio({
                     key={meta.direction}
                     type="button"
                     onClick={() => setSelectedManualDir(meta.direction)}
-                    className={`min-h-[46px] rounded-xl text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-colors border ${
+                    className={`min-h-[42px] sm:min-h-[46px] rounded-lg sm:rounded-xl text-[10px] sm:text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-colors border backdrop-blur-md ${
                       isDone
                         ? 'bg-[#15803D] border-[#4ADE80]/70 text-white'
                         : isCurrent
