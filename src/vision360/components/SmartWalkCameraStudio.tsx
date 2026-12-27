@@ -26,6 +26,8 @@ import { calibrateCameraFov, enumerateCameraLenses } from '../capabilities';
 import {
   angularDistanceSphericalDeg,
   generateTargetSlots,
+  wrapDeg180,
+  type TargetCaptureSlot,
   w3cOrientationToCameraPose,
 } from '../cv/captureMath';
 import { analyzeFrameQuality, type FeatureSet } from '../cv/featureVision';
@@ -171,6 +173,7 @@ export function SmartWalkCameraStudio({
   const prevFeaturesRef = useRef<FeatureSet | null>(null);
   const framesRef = useRef<VisionFrameRecord[]>([]);
   const lastCaptureAtRef = useRef<number>(0);
+  const targetStableSinceRef = useRef<number | null>(null);
   const forwardYawRef = useRef<number>(0);
 
   useEffect(() => {
@@ -373,6 +376,22 @@ export function SmartWalkCameraStudio({
     return map;
   }, [frames]);
 
+  const targetSlots = useMemo(
+    () => generateTargetSlots(space.preset, calibration.hfovDeg, calibration.vfovDeg),
+    [space.preset, calibration.hfovDeg, calibration.vfovDeg]
+  );
+  const capturedTargetIds = useMemo(() => {
+    const captured = new Set<string>();
+    for (const slot of targetSlots) {
+      if (frames.some((frame) => frame.slotId === slot.id || (frame.ring === slot.ring && angularDistanceSphericalDeg(
+        frame.sensorYawDeg, frame.sensorPitchDeg, slot.yawDeg, slot.pitchDeg
+      ) <= 9))) captured.add(slot.id);
+    }
+    return captured;
+  }, [frames, targetSlots]);
+  const nextTargetSlot = targetSlots.find((slot) => !capturedTargetIds.has(slot.id));
+  const allGuidedTargetsCovered = capturedTargetIds.size === targetSlots.length;
+
   const sectorComplete = (direction: CaptureDirection, rows = frames) => {
     const matching = rows.filter((f) => (f.direction || findNearestDirectionForPose(f.sensorYawDeg, f.sensorPitchDeg)) === direction);
     if (matching.length < requiredPerSector[direction]) return false;
@@ -383,11 +402,11 @@ export function SmartWalkCameraStudio({
   };
   const completedSectorsCount = CAPTURE_DIRECTIONS_META.filter((m) => sectorComplete(m.direction)).length;
   const nextMissingSector = CAPTURE_DIRECTIONS_META.find((m) => !sectorComplete(m.direction));
-  const allSectorsCovered = completedSectorsCount === 6;
+  const allSectorsCovered = completedSectorsCount === 6 && allGuidedTargetsCovered;
 
   // Capture a single validated frame into IndexedDB
   const captureValidatedFrame = useCallback(
-    async (opts: { forceManual?: boolean; overrideDir?: CaptureDirection }) => {
+    async (opts: { forceManual?: boolean; overrideDir?: CaptureDirection; targetSlot?: TargetCaptureSlot }) => {
       const video = videoRef.current;
       if (!draftReady || captureBusyRef.current || finishOnceRef.current || !video || video.readyState < 2 || video.videoWidth <= 0) return;
       if (!sensorActive && !opts.forceManual) return;
@@ -420,7 +439,33 @@ export function SmartWalkCameraStudio({
         const rgba = sCtx.getImageData(0, 0, sW, sH).data;
 
         const pose = poseRef.current;
-        const activeDir = opts.overrideDir || (sensorActive ? findNearestDirectionForPose(pose.yaw, pose.pitch) : selectedManualDir);
+        if (opts.targetSlot) {
+          const distance = angularDistanceSphericalDeg(pose.yaw, pose.pitch, opts.targetSlot.yawDeg, opts.targetSlot.pitchDeg);
+          if (distance > 11) {
+            targetStableSinceRef.current = null;
+            setLiveIssueType('ok');
+            setLiveHintFa(`هدف زرد «${opts.targetSlot.labelFa}» را دنبال کنید؛ گوشی را به‌آرامی بچرخانید.`);
+            return;
+          }
+          if (pose.angVel > 12) {
+            targetStableSinceRef.current = null;
+            setLiveIssueType('warn');
+            setLiveHintFa('به هدف رسیدید؛ گوشی را ثابت نگه دارید تا عکس واضح ثبت شود.');
+            return;
+          }
+          if (targetStableSinceRef.current === null) {
+            targetStableSinceRef.current = performance.now();
+            setLiveHintFa('عالی است؛ همین‌جا ثابت بمانید…');
+            return;
+          }
+          if (performance.now() - targetStableSinceRef.current < 550) return;
+          targetStableSinceRef.current = null;
+        }
+        const activeDir = opts.overrideDir || (opts.targetSlot
+          ? opts.targetSlot.ring === 'zenith' ? 'ceiling'
+            : opts.targetSlot.ring === 'nadir' ? 'floor'
+            : findNearestDirectionForPose(opts.targetSlot.yawDeg, opts.targetSlot.pitchDeg)
+          : sensorActive ? findNearestDirectionForPose(pose.yaw, pose.pitch) : selectedManualDir);
         const meta = CAPTURE_DIRECTIONS_META.find((m) => m.direction === activeDir) || CAPTURE_DIRECTIONS_META[0];
 
         // Phone level check (relaxed when pointing directly up/down toward ceiling/floor)
@@ -497,8 +542,8 @@ export function SmartWalkCameraStudio({
           spaceId: space.id,
           nodeId: node.id,
           direction: activeDir,
-          slotId: `${activeDir}_${Date.now().toString(36)}`,
-          ring: meta.ring,
+          slotId: opts.targetSlot?.id || `${activeDir}_${Date.now().toString(36)}`,
+          ring: opts.targetSlot?.ring || meta.ring,
           sensorYawDeg: sensorActive ? Math.round(pose.yaw * 10) / 10 : meta.targetYawDeg,
           sensorPitchDeg: sensorActive ? Math.round(pose.pitch * 10) / 10 : meta.targetPitchDeg,
           sensorRollDeg: sensorActive ? Math.round(pose.roll * 10) / 10 : 0,
@@ -521,7 +566,9 @@ export function SmartWalkCameraStudio({
         setFlashTick(true);
         window.setTimeout(() => setFlashTick(false), 180);
         setLiveIssueType('ok');
-        setLiveHintFa(`جهت «${meta.labelFa}» ثبت شد — آرام ادامه دهید.`);
+        setLiveHintFa(opts.targetSlot
+          ? `نقطه ${capturedTargetIds.size + 1} از ${targetSlots.length} ثبت شد؛ هدف بعدی را دنبال کنید.`
+          : `جهت «${meta.labelFa}» ثبت شد — آرام ادامه دهید.`);
 
         if (!sensorActive && opts.forceManual && framesRef.current.filter((f) => f.direction === activeDir).length >= requiredPerSector[activeDir]) {
           const nextIncomplete = CAPTURE_DIRECTIONS_META.find(
@@ -550,6 +597,8 @@ export function SmartWalkCameraStudio({
       perfProfile.tier,
       projectId,
       requiredPerSector,
+      capturedTargetIds.size,
+      targetSlots.length,
       selectedManualDir,
       sensorActive,
       space.id,
@@ -561,10 +610,10 @@ export function SmartWalkCameraStudio({
     if (!scanning || phase !== 'sector_scan' || cameraState !== 'ready' || !sensorActive || !draftReady) return;
     const id = window.setInterval(() => {
       if (performance.now() - lastCaptureAtRef.current < 420) return;
-      void captureValidatedFrame({ forceManual: false });
+      if (nextTargetSlot) void captureValidatedFrame({ forceManual: false, targetSlot: nextTargetSlot });
     }, 450);
     return () => window.clearInterval(id);
-  }, [cameraState, captureValidatedFrame, phase, scanning, sensorActive, draftReady]);
+  }, [cameraState, captureValidatedFrame, phase, scanning, sensorActive, draftReady, nextTargetSlot]);
 
   // Walk-to-Next-Spot timer
   useEffect(() => {
@@ -763,8 +812,9 @@ export function SmartWalkCameraStudio({
     await visionDb.deleteRawFramesForNode(projectId, space.id, node.id);
     framesRef.current = [];
     prevFeaturesRef.current = null;
+    targetStableSinceRef.current = null;
     setFrames([]);
-    setLiveHintFa('تصاویر این نقطه پاک شد؛ از جلو دوباره شروع کنید.');
+    setLiveHintFa('تصاویر این نقطه پاک شد؛ از هدف اول دوباره شروع کنید.');
   };
 
   const hasUltraWide = lenses.some((l) => l.kind === 'ultra_wide');
@@ -784,7 +834,7 @@ export function SmartWalkCameraStudio({
           <div className="text-[11px] text-[#C4C4CE] tabular-nums">
             {phase === 'walk_clip'
               ? `در حال ضبط حرکت (${walkElapsedSec} از ${perfProfile.maxTransitionDurationSec} ثانیه)`
-              : `${completedSectorsCount} از ۶ جهت پوشش داده شد · ${frames.length} فریم`}
+              : `${capturedTargetIds.size} از ${targetSlots.length} نقطه ثبت شد · ${frames.length} عکس`}
           </div>
         </div>
 
@@ -857,6 +907,16 @@ export function SmartWalkCameraStudio({
           </div>
         )}
 
+        {/* Next target marker follows the live camera orientation. */}
+        {cameraState === 'ready' && phase === 'sector_scan' && sensorActive && nextTargetSlot && (
+          <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2" style={{
+            left: `${Math.max(8, Math.min(92, 50 + (wrapDeg180(nextTargetSlot.yawDeg - livePoseDisplay.yaw) / calibration.hfovDeg) * 100))}%`,
+            top: `${Math.max(10, Math.min(90, 50 - ((nextTargetSlot.pitchDeg - livePoseDisplay.pitch) / calibration.vfovDeg) * 100))}%`,
+          }}>
+            <div className="w-9 h-9 rounded-full border-[3px] border-[#F5B82E] bg-[#F5B82E]/20 shadow-[0_0_22px_rgba(245,184,46,.8)] flex items-center justify-center"><div className="w-2.5 h-2.5 rounded-full bg-[#F5B82E]" /></div>
+          </div>
+        )}
+
         {/* Live Single-Line Guidance Banner */}
         {cameraState === 'ready' && (
           <div className="pointer-events-none absolute top-3 inset-x-4 flex justify-center">
@@ -867,7 +927,9 @@ export function SmartWalkCameraStudio({
                   : 'bg-[#141416]/85 text-white'
               }`}
             >
-              {liveHintFa}
+              {phase === 'sector_scan' && nextTargetSlot
+                ? `هدف ${capturedTargetIds.size + 1} از ${targetSlots.length}: ${nextTargetSlot.labelFa} — نقطه زرد را به مرکز نزدیک کنید.`
+                : liveHintFa}
             </div>
           </div>
         )}
@@ -905,6 +967,9 @@ export function SmartWalkCameraStudio({
         {phase === 'sector_scan' ? (
           <>
             {/* 6-Sector Dome Indicator Grid (Green when truly covered) */}
+            <div className="mb-2 rounded-xl bg-[#24242B] border border-[#ECB122]/25 px-3 py-2 text-center text-xs text-[#FDE68A]" data-testid="guided-target-progress">
+              {nextTargetSlot ? `هدف ${capturedTargetIds.size + 1} از ${targetSlots.length}: ${nextTargetSlot.labelFa}` : 'تمام هدف‌های تصویربرداری ثبت شدند؛ در حال بررسی پوشش نهایی.'}
+            </div>
             <div className="grid grid-cols-6 gap-1.5" data-testid="smart-walk-6-sectors">
               {CAPTURE_DIRECTIONS_META.map((meta) => {
                 const count = sectorCounts[meta.direction];
@@ -945,7 +1010,7 @@ export function SmartWalkCameraStudio({
             {automaticWholeHome && !allSectorsCovered && (
               <div className="rounded-xl bg-[#24242B] border border-[#ECB122]/25 px-3 py-2 text-center text-xs text-[#E7D7A5]">
                 {scanning
-                  ? `ثبت خودکار فعال است؛ ${nextMissingSector?.shortHintFa || 'آرام بچرخید'}.`
+                  ? `ثبت خودکار فعال است؛ ${nextTargetSlot?.labelFa || nextMissingSector?.shortHintFa || 'آرام بچرخید'}.`
                   : 'برای ادامه اسکن، شروع را بزنید.'}
               </div>
             )}
