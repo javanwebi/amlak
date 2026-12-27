@@ -3,7 +3,8 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
+export type RoomCloud = { roomId: string; points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; scale: 'relative' };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[] };
 
 /**
  * Select temporally distributed, orientation-calibrated frames without mixing
@@ -99,7 +100,8 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   };
   const pos=triangulate(best),neg=triangulate(mul(best,-1)),points=pos.length>=neg.length?pos:neg;
   if(points.length<12||points.length/bestInliers.length<0.55)return null;
-  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative'};
+  const translationDirection = pos.length >= neg.length ? best : mul(best, -1);
+  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative',translationDirection};
 }
 export async function decodeFeatures(blob:Blob){
   const bitmap=await createImageBitmap(blob);
