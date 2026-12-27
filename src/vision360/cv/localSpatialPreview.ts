@@ -1,9 +1,10 @@
 import { analyzeFrameQuality, matchFeatureSets, type FeatureSet } from './featureVision';
 import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 
-export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
+export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; breakBefore?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative' };
+export type RoomCloud = { roomId: string; points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; scale: 'relative' };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[]; translationDirection?: Vec3 };
 
 /**
  * Select temporally distributed, orientation-calibrated frames without mixing
@@ -15,27 +16,35 @@ export function selectSpatialPreviewFrames<T extends SpatialFrame>(
   maxPerRoom = 10,
   maxTotal = 40
 ): T[] {
-  const groups = new Map<string, T[]>();
+  const allGroups = new Map<string, T[]>();
+  const validGroups = new Map<string, T[]>();
   for (const frame of frames) {
-    if (
-      frame.transition ||
-      !frame.rotation ||
-      frame.yaw === null ||
-      frame.pitch === null ||
-      !Number.isFinite(frame.timestampMs)
-    ) continue;
     const roomId = frame.roomId || 'entry';
-    const group = groups.get(roomId) || [];
-    group.push(frame);
-    groups.set(roomId, group);
+    const all = allGroups.get(roomId) || [];
+    all.push(frame);
+    allGroups.set(roomId, all);
+    if (!frame.transition && frame.rotation && frame.yaw !== null && frame.pitch !== null && Number.isFinite(frame.timestampMs)) {
+      const valid = validGroups.get(roomId) || [];
+      valid.push(frame);
+      validGroups.set(roomId, valid);
+    }
   }
 
-  const sampledGroups = Array.from(groups.values()).map((group) => {
+  const sampledGroups = Array.from(validGroups.entries()).map(([roomId, group]) => {
     const ordered = [...group].sort((a, b) => a.timestampMs - b.timestampMs);
-    if (ordered.length <= maxPerRoom) return ordered;
-    return Array.from({ length: maxPerRoom }, (_, i) =>
-      ordered[Math.round(i * (ordered.length - 1) / Math.max(1, maxPerRoom - 1))]
-    );
+    const sampled = ordered.length <= maxPerRoom
+      ? ordered
+      : Array.from({ length: maxPerRoom }, (_, i) =>
+          ordered[Math.round(i * (ordered.length - 1) / Math.max(1, maxPerRoom - 1))]
+        );
+    const transitions = (allGroups.get(roomId) || []).filter(frame => frame.transition);
+    return sampled.map((frame, index) => {
+      const previous = sampled[index - 1];
+      const crossedTransition = Boolean(previous && transitions.some(
+        transition => transition.timestampMs > previous.timestampMs && transition.timestampMs < frame.timestampMs
+      ));
+      return crossedTransition ? ({ ...frame, breakBefore: true } as T) : frame;
+    });
   });
 
   const selected: T[] = [];
@@ -99,8 +108,53 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   };
   const pos=triangulate(best),neg=triangulate(mul(best,-1)),points=pos.length>=neg.length?pos:neg;
   if(points.length<12||points.length/bestInliers.length<0.55)return null;
-  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative'};
+  const translationDirection = pos.length >= neg.length ? best : mul(best, -1);
+  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative',translationDirection};
 }
+
+/** Fuse consecutive two-view reconstructions into the longest connected room-local sequence.
+ * Translation is unit-baseline only: output is relative, not metric.
+ */
+export function fuseRelativeRoomSequence(
+  roomId: string,
+  frames: readonly SpatialFrame[],
+  pairs: readonly (LocalCloud | null)[]
+): RoomCloud | null {
+  if (frames.length < 2 || pairs.length !== frames.length - 1) return null;
+  type Segment = { points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; origin: Vec3 };
+  const segments: Segment[] = [];
+  let current: Segment | null = null;
+  for (let i = 0; i < pairs.length; i++) {
+    const a = frames[i], b = frames[i + 1], pair = pairs[i];
+    const sameRoom = (a.roomId || 'entry') === roomId && (b.roomId || 'entry') === roomId;
+    if (!sameRoom || a.transition || b.transition || b.breakBefore || !pair?.translationDirection ||
+        pair.firstKey !== a.key || pair.secondKey !== b.key) {
+      if (current) segments.push(current);
+      current = null;
+      continue;
+    }
+    if (!current) current = { points: [], firstKey: a.key, lastKey: b.key, pairCount: 0, inliers: 0, origin: [0, 0, 0] };
+    for (const point of pair.points) current.points.push({
+      x: point.x + current.origin[0],
+      y: point.y + current.origin[1],
+      z: point.z + current.origin[2],
+      color: point.color,
+    });
+    current.lastKey = b.key;
+    current.pairCount++;
+    current.inliers += pair.inliers;
+    current.origin = [
+      current.origin[0] + pair.translationDirection[0],
+      current.origin[1] + pair.translationDirection[1],
+      current.origin[2] + pair.translationDirection[2],
+    ];
+  }
+  if (current) segments.push(current);
+  const best = segments.sort((a, b) => b.pairCount - a.pairCount || b.points.length - a.points.length)[0];
+  if (!best || best.pairCount < 1 || best.points.length < 12) return null;
+  return { roomId, points: best.points, firstKey: best.firstKey, lastKey: best.lastKey, pairCount: best.pairCount, inliers: best.inliers, scale: 'relative' };
+}
+
 export async function decodeFeatures(blob:Blob){
   const bitmap=await createImageBitmap(blob);
   try{
