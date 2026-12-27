@@ -81,6 +81,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const [recording,setRecording]=useState(false);
   const [poseAvailable,setPoseAvailable]=useState(false);
   const [scanDir,setScanDir]=useState<'middle'|'floor'|'ceiling'>('middle');
+  const [capturedTargets,setCapturedTargets]=useState<string[]>([]);
+  const capturedTargetsRef=useRef<Set<string>>(new Set());
+  const targetNames=['جلو','راست جلو','راست','راست عقب','پشت','چپ عقب','چپ','چپ جلو'];
   const [mode,setMode]=useState<'route'|'cloud'>('route');
   const [doorDraft,setDoorDraft]=useState<DoorDraft|null>(null);
   const [targetPreset,setTargetPreset]=useState<VisionSpacePreset>('bedroom');
@@ -204,7 +207,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
       const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
       if(!mounted.current){cam.getTracks().forEach(t=>t.stop());return;}
-      stream.current=cam;storageFailed.current=false;lastHash.current='';lastPose.current=null;lastCaptured.current=0;
+      stream.current=cam;storageFailed.current=false;lastHash.current='';lastPose.current=null;lastCaptured.current=0;capturedTargetsRef.current=new Set();setCapturedTargets([]);
       const track=cam.getVideoTracks()[0],settings=track.getSettings();
       const cal=calibrateCameraFov({lens:classifyCameraLens({deviceId:track.id,label:track.label},0),frameWidth:Number(settings.width)||1280,frameHeight:Number(settings.height)||720,persist:false});
       lens.current={hfovDeg:cal.hfovDeg,vfovDeg:cal.vfovDeg};
@@ -346,6 +349,8 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
         if(metrics.sharpnessScore<18){setStatus('تصویر تار است؛ یک لحظه گوشی را ثابت نگه دارید.');return;}
         if(metrics.underexposedRatio>0.48||metrics.overexposedRatio>0.45){setStatus('نور محیط کافی نیست؛ آرام به بخش روشن‌تر بچرخید.');return;}
         const angle=currentPose&&lastPose.current?angularDistanceSphericalDeg(currentPose.yaw,currentPose.pitch,lastPose.current.yaw,lastPose.current.pitch):0;
+         const directionKey=currentPose?(currentPose.pitch>48?'ceiling':currentPose.pitch< -48?'floor':String(Math.floor((((((currentPose.yaw-(yawZero.current||0))%360)+360)%360)+22.5)/45)%8)):'unknown';
+         if(directionKey!=='unknown'&&capturedTargetsRef.current.has(directionKey)){setStatus('این جهت ثبت شده؛ نقطه زرد بعدی را پیدا کنید.');return;}
         const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>5;
         if(!changed&&angle<10){setStatus('آرام حرکت کنید؛ این تصویر قبلاً ثبت شده.');return;}
         if(time-lastCaptured.current<430)return;
@@ -355,6 +360,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
         const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose?.rotation||null,pitch:currentPose?.pitch??null,yaw:currentPose?.yaw??null,roll:currentPose?.roll??0,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId:activeRoomRef.current,transition:Boolean(pendingRef.current||doorBusyRef.current),metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
         lastHash.current=metrics.dHash||'';lastPose.current=currentPose;lastCaptured.current=time;
+         if(directionKey!=='unknown'){capturedTargetsRef.current.add(directionKey);setCapturedTargets(Array.from(capturedTargetsRef.current));}
         if(!pendingRef.current&&!doorBusyRef.current)setStatus('تصویر واضح ذخیره شد؛ آرام ادامه دهید.');
       };
       frameTask.current=run().catch(err=>{setError(err instanceof Error?err.message:'ذخیره فریم ناموفق بود.');}).finally(()=>{frameTask.current=null;});
@@ -477,7 +483,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     </main>:stage==='capture'?<>
       <main className="absolute inset-0 bg-black">
         <video ref={video} onClick={e=>void markDoor(e)} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover cursor-crosshair" aria-label="برای افزودن فضای جدید روی درب در تصویر دوربین بزنید"/>
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-3"><div className="w-16 h-16 rounded-full border-[3px] border-[#F5B82E] bg-[#F5B82E]/10 shadow-[0_0_30px_rgba(245,184,46,.55)] flex items-center justify-center"><div className="w-3 h-3 rounded-full bg-[#F5B82E]"/></div><span className="rounded-full bg-black/65 backdrop-blur-md border border-white/20 px-4 py-2 text-xs font-bold">برای ثبت ایستگاه، آرام بچرخید</span></div>
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-2"><div className="relative w-48 h-48 sm:w-56 sm:h-56 rounded-full border border-white/35 bg-black/10"><div className="absolute inset-[18%] rounded-full border border-white/20"/><div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full border-[3px] border-[#F5B82E] bg-[#F5B82E]/15 shadow-[0_0_30px_rgba(245,184,46,.65)] flex items-center justify-center"><div className="w-3 h-3 rounded-full bg-[#F5B82E]"/></div>{targetNames.map((name,i)=>{const a=(i*45-90)*Math.PI/180;const done=capturedTargets.includes(String(i));return <div key={name} className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1" style={{left:(50+43*Math.cos(a))+"%",top:(50+43*Math.sin(a))+"%"}}><span className={"w-7 h-7 rounded-full border-2 flex items-center justify-center text-[10px] font-black "+(done?"bg-emerald-500 border-emerald-200 text-white":"bg-[#F5B82E] border-yellow-100 text-black")}>{done?"✓":i+1}</span><span className="text-[9px] rounded bg-black/65 px-1">{name}</span></div>;})}</div><span className="rounded-full bg-black/75 backdrop-blur-md border border-white/20 px-4 py-2 text-xs font-bold">نقطه‌های زرد را یکی‌یکی پوشش دهید</span></div>
         <div className="pointer-events-none absolute inset-x-3 top-24 flex items-center justify-between"><span className="px-3 py-2 bg-black/75 rounded-full text-sm font-bold tabular-nums"><span className={'inline-block w-2 h-2 rounded-full ml-2 '+(recording?'bg-red-500':'bg-stone-500')}/>{formatTime(elapsed)}</span><span className="px-3 py-2 bg-black/75 rounded-full text-xs">{currentRoom.name} · {roomFrames.length} تصویر</span></div>
         <div className="pointer-events-none absolute inset-x-3 bottom-36 sm:bottom-32 bg-black/65 backdrop-blur-xl border border-white/15 rounded-2xl p-3 text-center"><div className="font-bold text-sm">{error||status}</div><div className="text-xs text-stone-300 mt-2">{!poseAvailable?'حسگر جهت در دسترس نیست؛ ثبت تصویر ادامه دارد.':scanDir==='floor'?'در حال مشاهده کف':scanDir==='ceiling'?'در حال مشاهده سقف':'برای پوشش کامل به طرفین، کف و سقف بچرخید.'}</div></div>
         {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-x-5 top-36 text-center"><span className="bg-[#ECB122] text-black rounded-full px-4 py-2 text-xs font-black">برای فضای بعد روی درب بزنید</span></div>}
