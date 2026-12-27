@@ -539,10 +539,10 @@ export function HandheldCameraEngine({
       aria-modal="true"
       aria-label={`استودیوی عکاسی ۳۶۰ درجه با گوشی — ${session.roomName}`}
       data-testid="handheld-camera-studio"
-      className="fixed inset-0 z-[95] bg-[#1E1A16] text-[#F7F2E9] flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 z-[95] bg-[#07090D] text-white flex flex-col select-none overflow-hidden"
     >
       {/* Full-Viewport Live Camera Stage */}
-      <div className="relative flex-1 w-full h-full overflow-hidden bg-[#191511]">
+      <div className="relative flex-1 w-full h-full overflow-hidden bg-[#07090D]">
         <video
           ref={videoRef}
           autoPlay
@@ -604,7 +604,7 @@ export function HandheldCameraEngine({
         )}
 
         {/* Top Minimal HUD Header (Always above overlays so close remains reachable) */}
-        <header className="pointer-events-none absolute top-0 inset-x-0 z-40 p-3 sm:p-4 flex items-start justify-between gap-2">
+        <header className="pointer-events-none absolute top-0 inset-x-0 z-40 p-3 sm:p-5 flex items-start justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent">
           <div className="pointer-events-auto flex items-center gap-2 min-w-0">
             <div className="px-3.5 py-2 rounded-2xl bg-[#2C2118]/78 border border-[#ECB122]/45 backdrop-blur-md flex items-center gap-2.5 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full bg-[#ECB122] animate-pulse shrink-0" />
@@ -675,7 +675,7 @@ export function HandheldCameraEngine({
             <div
               className={`relative w-20 h-20 rounded-full border-2 transition-colors flex items-center justify-center ${
                 alignment.fullyAligned
-                  ? 'border-[#ECB122] bg-[#ECB122]/15 shadow-[0_0_24px_rgba(236,177,34,0.45)]'
+                  ? 'border-[#FACC15] bg-[#FACC15]/12 shadow-[0_0_32px_rgba(250,204,21,0.4)]'
                   : 'border-white/75 bg-black/10'
               }`}
             >
@@ -697,66 +697,40 @@ export function HandheldCameraEngine({
 
             {/* Moving Target Dot (Guide User Toward Next Overlap Direction) */}
             <div
-              className="absolute w-8 h-8 rounded-full border-2 border-[#ECB122] bg-[#ECB122]/30 flex items-center justify-center transition-all duration-100"
+              className="absolute w-9 h-9 rounded-full border-[3px] border-[#FACC15] bg-[#FACC15]/25 flex items-center justify-center transition-all duration-100 shadow-[0_0_24px_rgba(250,204,21,.85)]"
               style={{
                 transform: `translate(${targetOffsetX}px, ${targetOffsetY}px)`,
               }}
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-[#ECB122]" />
+              <span className="w-3 h-3 rounded-full bg-[#FACC15]" />
             </div>
           </div>
         )}
 
-        {/* Top-Right Compact Circular Spherical Coverage Radar */}
+        {/* Sequential capture rail — one point per planned camera target */}
         {cameraState === 'ready' && (
-          <div className="pointer-events-none absolute top-16 left-3 sm:left-4 z-20 flex flex-col items-center gap-1.5">
-            <div className="w-24 h-24 rounded-full bg-[#2C2118]/78 border border-[#ECB122]/45 backdrop-blur-md p-1.5 shadow-lg">
-              <svg viewBox="0 0 100 100" className="w-full h-full">
-                <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(247,242,233,0.18)" strokeWidth="1.5" />
-                <circle cx="50" cy="50" r="24" fill="none" stroke="rgba(247,242,233,0.12)" strokeWidth="1" />
-                {/* Current camera gaze ray */}
-                <line
-                  x1="50"
-                  y1="50"
-                  x2={50 + Math.sin((orientation.yaw * Math.PI) / 180) * 40}
-                  y2={50 - Math.cos((orientation.yaw * Math.PI) / 180) * 40}
-                  stroke="#ECB122"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-                {/* Ring slots */}
-                {activeRingSlots.map((slot) => {
-                  const captured = capturedSlotIds.has(slot.slotId);
-                  const isTarget = targetSlot?.slotId === slot.slotId;
-                  const r = slot.ring === 'horizon' ? 40 : slot.ring === 'zenith' || slot.ring === 'nadir' ? 10 : 26;
-                  const rad = (slot.targetYawDeg * Math.PI) / 180;
-                  const cx = 50 + Math.sin(rad) * r;
-                  const cy = 50 - Math.cos(rad) * r;
-                  return (
-                    <circle
-                      key={slot.slotId}
-                      cx={cx}
-                      cy={cy}
-                      r={isTarget ? 4.8 : 3.4}
-                      fill={captured ? '#ECB122' : isTarget ? '#FFFFFF' : 'rgba(247,242,233,0.32)'}
-                      stroke={isTarget ? '#ECB122' : 'none'}
-                      strokeWidth="1.5"
-                    />
-                  );
-                })}
-              </svg>
+          <aside data-testid="capture-target-rail" className="pointer-events-none absolute left-3 sm:left-5 top-1/2 z-20 flex max-h-[58vh] -translate-y-1/2 flex-col items-center gap-2 overflow-hidden rounded-[26px] border border-white/15 bg-[#080C12]/78 px-2.5 py-3 shadow-2xl backdrop-blur-2xl">
+            <span className="mb-1 text-[9px] font-black tracking-widest text-white/55">مسیر ثبت</span>
+            <div className="flex flex-col items-center gap-2.5">
+              {activeRingSlots.map((slot,index)=>{
+                const captured=capturedSlotIds.has(slot.slotId);
+                const isTarget=targetSlot?.slotId===slot.slotId;
+                return <div key={slot.slotId} className="relative flex items-center justify-center">
+                  {index<activeRingSlots.length-1&&<span className="absolute top-3 h-5 w-px bg-white/15"/>}
+                  <span className={'relative z-10 rounded-full transition-all duration-300 '+(captured?'h-2.5 w-2.5 bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,.65)]':isTarget?'h-4 w-4 bg-[#FACC15] ring-4 ring-[#FACC15]/20 shadow-[0_0_18px_rgba(250,204,21,.9)]':'h-2 w-2 bg-white/30')}/>
+                </div>;
+              })}
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-[#2C2118]/80 text-[10px] font-bold text-[#F7F2E9] tabular-nums">
-              {RING_LABELS[activeRing]}
-            </span>
-          </div>
+            <span className="mt-1 text-[9px] font-black text-[#FACC15]">{toPersianDigits(activeRingSlots.filter(slot=>capturedSlotIds.has(slot.slotId)).length)}/{toPersianDigits(activeRingSlots.length)}</span>
+            <span className="text-[9px] text-white/45">{RING_LABELS[activeRing]}</span>
+          </aside>
         )}
 
         {/* Per-Slot Frame Review & Targeted Recapture Drawer */}
         {framesDrawerOpen && (
           <div
             data-testid="handheld-frames-drawer"
-            className="absolute inset-x-3 bottom-44 sm:inset-x-auto sm:right-4 sm:w-96 z-30 rounded-3xl bg-[#2C2118]/94 border border-[#ECB122]/45 backdrop-blur-md p-4 space-y-3 shadow-2xl max-h-[48vh] overflow-y-auto"
+            className="absolute inset-x-3 bottom-44 sm:inset-x-auto sm:right-4 sm:w-96 z-30 rounded-[28px] bg-[#0A0E14]/95 border border-white/15 backdrop-blur-2xl p-4 space-y-3 shadow-2xl max-h-[48vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-extrabold text-[#F7F2E9]">
@@ -823,7 +797,7 @@ export function HandheldCameraEngine({
         )}
 
         {/* Bottom Thumb-Zone Intelligent Assistant & Shutter Controls */}
-        <footer className="absolute bottom-0 inset-x-0 z-20 p-3 sm:p-4 bg-gradient-to-t from-[#181410] via-[#181410]/88 to-transparent space-y-2.5">
+        <footer className="absolute bottom-0 inset-x-0 z-20 p-3 sm:p-5 bg-gradient-to-t from-[#05070A] via-[#05070A]/92 to-transparent space-y-3">
           {/* Desktop / No-Gyroscope Manual Compass Scrubber (Live webcam remains strictly in-browser) */}
           {manualFallbackMode && (
             <div
@@ -877,7 +851,7 @@ export function HandheldCameraEngine({
           )}
 
           {/* Ring Switcher Strip + Real-Time Direction & Stability Guidance */}
-          <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#080C12]/78 p-2.5 backdrop-blur-2xl">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {(['horizon', 'upper', 'lower', 'zenith', 'nadir'] as CaptureRingType[]).map((ring) => {
                 const ringTotal = session.capturePlan.filter((s) => s.ring === ring).length;
@@ -893,7 +867,7 @@ export function HandheldCameraEngine({
                     }}
                     className={`h-8 px-2.5 rounded-full text-[10.5px] font-bold whitespace-nowrap border tabular-nums transition-colors ${
                       active
-                        ? 'bg-[#ECB122] text-[#2C2118] border-[#FFF4D1]'
+                        ? 'bg-[#FACC15] text-[#17191C] border-[#FFF4D1]'
                         : ringDone >= ringTotal && ringTotal > 0
                         ? 'bg-emerald-950/65 text-emerald-200 border-emerald-500/40'
                         : 'bg-[#2C2118]/75 text-[#E5D6C3] border-white/15'
@@ -932,7 +906,7 @@ export function HandheldCameraEngine({
           </div>
 
           {/* Primary Thumb Action Bar: Auto Toggle / Capture Shutter / Stitch Completion */}
-          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 pt-1">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2 rounded-[26px] border border-white/10 bg-[#080C12]/82 p-2.5 backdrop-blur-2xl shadow-2xl">
             <button
               type="button"
               onClick={() => setFramesDrawerOpen((v) => !v)}
@@ -951,7 +925,7 @@ export function HandheldCameraEngine({
                 aria-pressed={autoCaptureEnabled}
                 className={`h-10 px-3 rounded-full text-[11px] font-extrabold border transition-colors ${
                   autoCaptureEnabled
-                    ? 'bg-[#ECB122]/25 text-[#ECB122] border-[#ECB122]'
+                    ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/60'
                     : 'bg-white/10 text-[#E5D6C3] border-white/20'
                 }`}
               >
@@ -965,7 +939,7 @@ export function HandheldCameraEngine({
                   onClick={() => captureAndUploadFrame(targetSlot)}
                   data-testid="handheld-manual-shutter-btn"
                   aria-label="ثبت دستی این جهت"
-                  className="w-14 h-14 rounded-full bg-[#ECB122] hover:bg-[#DFA314] active:scale-95 disabled:opacity-50 text-[#2C2118] border-4 border-[#F7F2E9] shadow-xl flex items-center justify-center transition-transform"
+                  className="w-14 h-14 rounded-full bg-[#FACC15] hover:bg-[#FDE047] active:scale-95 disabled:opacity-50 text-[#17191C] border-4 border-white shadow-[0_0_32px_rgba(250,204,21,.28)] flex items-center justify-center transition-transform"
                 >
                   {uploadingSlotId ? (
                     <Loader2 className="w-6 h-6 animate-spin" />
