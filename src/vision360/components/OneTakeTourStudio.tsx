@@ -365,7 +365,6 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
     if(stage!=='capture')return;
     const timer=window.setInterval(()=>{
       const nowMs=performance.now(),time=Math.round(nowMs-elapsedStart.current);
-      setElapsed(time);
       if(!running.current||!video.current||video.current.readyState<2||frameTask.current)return;
       if((manifestRef.current?.frames.length||0)>=480||time>12*60*1000){running.current=false;setStatus('حد ثبت این برداشت رسید؛ در حال ذخیره...');void finishRef.current();return;}
       const run=async()=>{
@@ -634,7 +633,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           </div>
         </div>}
         <div className="pointer-events-none absolute inset-x-3 top-[max(5.5rem,env(safe-area-inset-top))] flex items-center justify-between gap-2">
-          <span className="rounded-full border border-white/15 bg-black/65 backdrop-blur px-3 py-2 text-xs font-bold tabular-nums"><span className={'inline-block w-2 h-2 rounded-full ml-2 '+(recording?'bg-emerald-400 animate-pulse':'bg-stone-500')}/>{frames.length.toLocaleString('fa-IR')} عکس}</span>
+          <span className="rounded-full border border-white/15 bg-black/65 backdrop-blur px-3 py-2 text-xs font-bold tabular-nums"><span className={'inline-block w-2 h-2 rounded-full ml-2 '+(recording?'bg-emerald-400 animate-pulse':'bg-stone-500')}/>{frames.length.toLocaleString('fa-IR')} عکس</span>
           <span className="rounded-full border border-white/15 bg-black/65 backdrop-blur px-3 py-2 text-xs font-bold">{currentRoom.name}</span>
           <span className="rounded-full border border-white/15 bg-black/65 backdrop-blur px-3 py-2 text-xs font-bold">{capturedTargets.length}/{slots.length}</span>
         </div>
