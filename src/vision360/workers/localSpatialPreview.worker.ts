@@ -6,7 +6,7 @@ function fuseRoom(roomId: string, frames: InputFrame[], decoded: Map<string, Awa
   const pairs: Array<LocalCloud | null> = [];
   for (let i = 0; i < ordered.length - 1; i++) {
     const a = ordered[i], b = ordered[i + 1];
-    if (a.meta.transition || b.meta.transition || !a.meta.rotation || !b.meta.rotation) {
+    if (a.meta.transition || b.meta.transition || b.meta.breakBefore || !a.meta.rotation || !b.meta.rotation) {
       pairs.push(null);
       continue;
     }
