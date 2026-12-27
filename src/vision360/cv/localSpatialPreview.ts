@@ -103,6 +103,50 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   const translationDirection = pos.length >= neg.length ? best : mul(best, -1);
   return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative',translationDirection};
 }
+
+/** Fuse consecutive two-view reconstructions into the longest connected room-local sequence.
+ * Translation is unit-baseline only: output is relative, not metric.
+ */
+export function fuseRelativeRoomSequence(
+  roomId: string,
+  frames: readonly SpatialFrame[],
+  pairs: readonly (LocalCloud | null)[]
+): RoomCloud | null {
+  if (frames.length < 2 || pairs.length !== frames.length - 1) return null;
+  type Segment = { points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; origin: Vec3 };
+  const segments: Segment[] = [];
+  let current: Segment | null = null;
+  for (let i = 0; i < pairs.length; i++) {
+    const a = frames[i], b = frames[i + 1], pair = pairs[i];
+    const sameRoom = (a.roomId || 'entry') === roomId && (b.roomId || 'entry') === roomId;
+    if (!sameRoom || a.transition || b.transition || !pair?.translationDirection ||
+        pair.firstKey !== a.key || pair.secondKey !== b.key) {
+      if (current) segments.push(current);
+      current = null;
+      continue;
+    }
+    if (!current) current = { points: [], firstKey: a.key, lastKey: b.key, pairCount: 0, inliers: 0, origin: [0, 0, 0] };
+    for (const point of pair.points) current.points.push({
+      x: point.x + current.origin[0],
+      y: point.y + current.origin[1],
+      z: point.z + current.origin[2],
+      color: point.color,
+    });
+    current.lastKey = b.key;
+    current.pairCount++;
+    current.inliers += pair.inliers;
+    current.origin = [
+      current.origin[0] + pair.translationDirection[0],
+      current.origin[1] + pair.translationDirection[1],
+      current.origin[2] + pair.translationDirection[2],
+    ];
+  }
+  if (current) segments.push(current);
+  const best = segments.sort((a, b) => b.pairCount - a.pairCount || b.points.length - a.points.length)[0];
+  if (!best || best.pairCount < 1 || best.points.length < 12) return null;
+  return { roomId, points: best.points, firstKey: best.firstKey, lastKey: best.lastKey, pairCount: best.pairCount, inliers: best.inliers, scale: 'relative' };
+}
+
 export async function decodeFeatures(blob:Blob){
   const bitmap=await createImageBitmap(blob);
   try{
