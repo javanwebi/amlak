@@ -1,0 +1,31 @@
+name: Tour studio redesign checks
+on:
+  pull_request:
+    paths:
+      - "src/vision360/components/OneTakeTourStudio.tsx"
+      - "src/vision360/cv/**"
+      - "src/vision360/workers/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/tour-studio-redesign.yml"
+  push:
+    branches: ["feature/full-tour-studio-redesign"]
+    paths:
+      - "src/vision360/components/OneTakeTourStudio.tsx"
+      - "src/vision360/cv/**"
+      - "src/vision360/workers/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/tour-studio-redesign.yml"
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run test:station-linking
+      - run: bun run build
