@@ -1,0 +1,38 @@
+name: True 3D point cloud viewer validation
+
+on:
+  push:
+    branches:
+      - fix/one-take-spatial-pairs
+      - fix/true-3d-point-cloud-viewer
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/vision360/cv/localSpatialPreview.ts"
+      - "src/vision360/cv/localSpatialPreview.test.ts"
+      - "src/vision360/workers/localSpatialPreview.worker.ts"
+      - "src/vision360/components/OneTakeTourStudio.tsx"
+      - "tsconfig.spatial-preview.json"
+      - "package.json"
+      - "bun.lock"
+      - "tsconfig.json"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Spatial preview regression tests
+        run: bunx tsx --test src/vision360/cv/localSpatialPreview.test.ts
+      - name: Typecheck changed spatial preview modules
+        run: bunx tsc --noEmit -p tsconfig.spatial-preview.json
+      - name: Production build
+        run: bun run build
+      - name: Full repository typecheck (existing unrelated errors tracked separately)
+        run: bun run lint
+        continue-on-error: true
