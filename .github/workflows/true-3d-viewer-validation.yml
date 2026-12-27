@@ -17,6 +17,8 @@ on:
       - "package.json"
       - "bun.lock"
       - "tsconfig.json"
+      - "server/tourRoutes.ts"
+      - "spatial-processor/**"
 
 jobs:
   validate:
@@ -36,3 +38,18 @@ jobs:
       - name: Full repository typecheck (existing unrelated errors tracked separately)
         run: bun run lint
         continue-on-error: true
+
+  gpu-worker-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install worker API dependencies
+        run: pip install -r spatial-processor/requirements.txt
+      - name: Compile GPU worker modules
+        run: python -m py_compile spatial-processor/worker_server.py spatial-processor/reconstruct_pipeline.py spatial-processor/colmap_io.py spatial-processor/splat_io.py
+      - name: Run spatial processor regression tests
+        working-directory: spatial-processor
+        run: python -m unittest -v test_spatial_processor.py

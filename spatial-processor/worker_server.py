@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
+import hmac
 import os
 from pathlib import Path
 import threading
@@ -18,13 +19,14 @@ import urllib.request
 import uuid
 import zipfile
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from reconstruct_pipeline import check_runtime_capabilities, run_reconstruction_pipeline
 
 WORKSPACES_ROOT = Path(os.environ.get("SPATIAL_WORKSPACES_DIR", "/tmp/bamyazd_spatial_jobs"))
-WEBHOOK_SECRET = os.environ.get("SPATIAL_3D_WEBHOOK_SECRET", "")
+WEBHOOK_SECRET = os.environ.get("SPATIAL_3D_WEBHOOK_SECRET", "").strip()
+WORKER_API_KEY = os.environ.get("SPATIAL_3D_WORKER_API_KEY", "").strip()
 MAX_WORKERS = int(os.environ.get("SPATIAL_MAX_WORKERS", "1"))
 
 WORKSPACES_ROOT.mkdir(parents=True, exist_ok=True)
@@ -32,6 +34,13 @@ app = FastAPI(title="BamYazd Spatial 3D GPU Worker", version="1.0.0")
 executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
 jobs_lock = threading.Lock()
 jobs_state: Dict[str, Dict[str, object]] = {}
+
+
+def _require_worker_key(provided: Optional[str]) -> None:
+    if not WORKER_API_KEY:
+        raise HTTPException(status_code=503, detail="SPATIAL_3D_WORKER_API_KEY is not configured")
+    if not provided or not hmac.compare_digest(provided, WORKER_API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid worker API key")
 
 
 def _set_job(job_id: str, patch: Dict[str, object]) -> None:
@@ -45,6 +54,8 @@ def _set_job(job_id: str, patch: Dict[str, object]) -> None:
 def _post_webhook(callback_url: str, payload: Dict[str, object]) -> None:
     if not callback_url:
         return
+    if not WEBHOOK_SECRET:
+        raise RuntimeError("SPATIAL_3D_WEBHOOK_SECRET is not configured")
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         callback_url,
@@ -151,7 +162,11 @@ async def create_job(
     bundleZip: Optional[UploadFile] = File(None),
     video: Optional[UploadFile] = File(None),
     manifestJson: str = Form(""),
+    x_worker_key: Optional[str] = Header(None, alias="X-Worker-Key"),
 ) -> Dict[str, object]:
+    _require_worker_key(x_worker_key)
+    if not WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="SPATIAL_3D_WEBHOOK_SECRET is not configured")
     caps = check_runtime_capabilities()
     if not caps["ready"]:
         raise HTTPException(
@@ -218,7 +233,8 @@ async def create_job(
 
 
 @app.get("/jobs/{job_id}")
-def get_job(job_id: str) -> Dict[str, object]:
+def get_job(job_id: str, x_worker_key: Optional[str] = Header(None, alias="X-Worker-Key")) -> Dict[str, object]:
+    _require_worker_key(x_worker_key)
     with jobs_lock:
         job = jobs_state.get(job_id)
         if not job:

@@ -1213,13 +1213,20 @@ export function registerVirtualTourRoutes(app: Express): void {
     }
 
     const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim();
-    if (!endpoint) {
+    const workerKey = process.env.SPATIAL_3D_WORKER_API_KEY?.trim();
+    const webhookSecret = process.env.SPATIAL_3D_WEBHOOK_SECRET?.trim();
+    if (!endpoint || !workerKey || !webhookSecret) {
       res.status(503).json({
         accepted: false,
         status: 'unavailable',
         error:
           'سرور پردازشگر GPU (متغیر محیطی SPATIAL_3D_GPU_ENDPOINT) متصل نیست. بسته آفلاین ZIP را دانلود کرده و روی دستگاه دارای GPU انویدیا با spatial-processor اجرا کنید.',
-        missing: ['SPATIAL_3D_GPU_ENDPOINT', 'NVIDIA CUDA GPU', 'COLMAP', '3D Gaussian Splatting'],
+        missing: [
+          ...(!endpoint ? ['SPATIAL_3D_GPU_ENDPOINT'] : []),
+          ...(!workerKey ? ['SPATIAL_3D_WORKER_API_KEY'] : []),
+          ...(!webhookSecret ? ['SPATIAL_3D_WEBHOOK_SECRET'] : []),
+          'NVIDIA CUDA GPU', 'COLMAP', '3D Gaussian Splatting',
+        ],
       });
       return;
     }
@@ -1247,6 +1254,7 @@ export function registerVirtualTourRoutes(app: Express): void {
 
       const workerResp = await fetch(`${endpoint.replace(/\/$/, '')}/jobs`, {
         method: 'POST',
+        headers: { 'X-Worker-Key': workerKey },
         body: form,
       });
       const workerJson = (await workerResp.json().catch(() => ({}))) as {
@@ -1308,12 +1316,13 @@ export function registerVirtualTourRoutes(app: Express): void {
       return;
     }
     const endpoint = process.env.SPATIAL_3D_GPU_ENDPOINT?.trim();
-    if (!endpoint) {
-      res.status(503).json({ error: 'سرویس GPU پیکربندی نشده است.' });
+    const workerKey = process.env.SPATIAL_3D_WORKER_API_KEY?.trim();
+    if (!endpoint || !workerKey) {
+      res.status(503).json({ error: 'سرویس GPU یا کلید دسترسی پردازشگر پیکربندی نشده است.' });
       return;
     }
     try {
-      const workerResp = await fetch(`${endpoint.replace(/\/$/, '')}/jobs/${encodeURIComponent(jobId)}`);
+      const workerResp = await fetch(`${endpoint.replace(/\/$/, '')}/jobs/${encodeURIComponent(jobId)}`, { headers: { 'X-Worker-Key': workerKey } });
       if (!workerResp.ok) {
         res.status(workerResp.status).json({ error: 'وضعیت پردازش یافت نشد.' });
         return;
@@ -1348,7 +1357,11 @@ export function registerVirtualTourRoutes(app: Express): void {
       return;
     }
     const secret = process.env.SPATIAL_3D_WEBHOOK_SECRET?.trim();
-    if (secret && req.header('X-Spatial-Secret') !== secret) {
+    if (!secret) {
+      res.status(503).json({ error: 'کلید امن وب‌هوک پردازشگر تنظیم نشده است.' });
+      return;
+    }
+    if (req.header('X-Spatial-Secret') !== secret) {
       res.status(401).json({ error: 'کلید احراز هویت ورکر نامعتبر است.' });
       return;
     }
