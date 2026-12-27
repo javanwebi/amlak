@@ -1,0 +1,27 @@
+name: Active legacy tour experience checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/tour360/HandheldCameraEngine.tsx"
+      - "src/tour360/VirtualTourBuilderSection.tsx"
+      - "src/tour360/VirtualTourViewerModal.tsx"
+      - ".github/workflows/active-legacy-tour-checks.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: TypeScript validation
+        run: bun run lint
+      - name: Station and camera regression tests
+        run: bun run test:station-linking
+      - name: Production build
+        run: bun run build
