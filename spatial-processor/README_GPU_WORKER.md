@@ -15,7 +15,8 @@
 cd spatial-processor
 docker build -f Dockerfile.cuda -t bamyazd-spatial-worker .
 docker run --gpus all -p 8787:8787 \
-  -e SPATIAL_3D_WEBHOOK_SECRET="your-shared-secret" \
+  -e SPATIAL_3D_WEBHOOK_SECRET="long-random-webhook-secret" \
+  -e SPATIAL_3D_WORKER_API_KEY="different-long-random-worker-key" \
   -v /data/spatial-jobs:/tmp/bamyazd_spatial_jobs \
   bamyazd-spatial-worker
 ```
@@ -23,7 +24,8 @@ docker run --gpus all -p 8787:8787 \
 سپس در محیط سرور اصلی بام یزد (`server.ts`) متغیر محیطی زیر را تنظیم کنید:
 ```bash
 SPATIAL_3D_GPU_ENDPOINT=https://your-gpu-server-domain:8787
-SPATIAL_3D_WEBHOOK_SECRET=your-shared-secret
+SPATIAL_3D_WEBHOOK_SECRET=the-same-long-random-webhook-secret
+SPATIAL_3D_WORKER_API_KEY=the-same-long-random-worker-key
 ```
 
 ## اجرای مستقیم روی یک اسکن واقعی (CLI)
@@ -38,3 +40,10 @@ python3 reconstruct_pipeline.py \
   --iterations 7000
 ```
 خروجی نهایی در مسیر `./room_scan_01/output/` شامل فایل‌های `scene.splat`، `point_cloud.ply` و `spatial_manifest.json` تولید می‌شود که مستقیماً در نمایشگر سه‌بعدی سایت قابل بارگذاری و بازدید است.
+
+
+## Security requirements
+- The GPU worker refuses job submission and status polling unless the X-Worker-Key header matches SPATIAL_3D_WORKER_API_KEY.
+- The worker refuses job submission and callback delivery unless SPATIAL_3D_WEBHOOK_SECRET is configured.
+- Configure both secrets on the application server and the GPU worker. Use two different, high-entropy values; never commit them to Git.
+- The worker health endpoint reports capabilities but does not expose job payloads.
