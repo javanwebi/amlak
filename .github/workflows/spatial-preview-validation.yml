@@ -1,0 +1,30 @@
+name: Spatial preview validation
+
+on:
+  push:
+    branches:
+      - fix/one-take-spatial-pairs
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/vision360/cv/localSpatialPreview.ts"
+      - "src/vision360/cv/localSpatialPreview.test.ts"
+      - "src/vision360/workers/localSpatialPreview.worker.ts"
+      - "src/vision360/components/OneTakeTourStudio.tsx"
+      - "package.json"
+      - "bun.lock"
+      - "tsconfig.json"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bunx tsx --test src/vision360/cv/localSpatialPreview.test.ts
+      - run: bun run build
