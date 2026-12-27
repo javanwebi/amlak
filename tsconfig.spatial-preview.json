@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/vision360/cv/localSpatialPreview.ts",
+    "src/vision360/cv/localSpatialPreview.test.ts",
+    "src/vision360/workers/localSpatialPreview.worker.ts",
+    "src/vision360/components/OneTakeTourStudio.tsx"
+  ],
+  "exclude": ["dist", "node_modules"]
+}
