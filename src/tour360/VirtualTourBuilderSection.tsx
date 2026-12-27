@@ -405,7 +405,7 @@ export function VirtualTourBuilderSection({
               <Compass className="w-4 h-4" />
             </span>
             <h3 className="text-base sm:text-xl font-black tracking-tight text-white">
-              استودیوی تصویربرداری دستی ۳۶۰ درجه — {propertyTitle}
+              استودیوی ثبت هدایت‌شده تور ملک — {propertyTitle}
             </h3>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -418,7 +418,7 @@ export function VirtualTourBuilderSection({
             </span>
           </div>
           <p className="max-w-2xl text-xs sm:text-sm leading-7 text-slate-300">
-            تمامی فضاها با دوربین گوشی داخل سایت ثبت و به‌صورت کروی روی سرور دوخت می‌شوند (شروع الزامی از{' '}
+            با دوربین گوشی، عکس‌های واضح هر فضا به‌صورت خودکار ثبت و برای ساخت نمای قابل بازدید پردازش می‌شوند (شروع الزامی از{' '}
             <strong>درب ورودی</strong> و ورود به <strong>هال ورودی</strong>).
           </p>
         </div>
@@ -534,10 +534,10 @@ export function VirtualTourBuilderSection({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-white border border-slate-200 p-4 sm:p-5 shadow-sm">
           <div>
             <h4 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
-              ۱. عکاسی دستی مرحله‌به‌مرحله با دوربین گوشی ({toPersianDigits(tour.scenes.length)} فضای دوخته‌شده)
+              ۱. ثبت هدایت‌شده با عکس‌برداری خودکار ({toPersianDigits(tour.scenes.length)} فضای دوخته‌شده)
             </h4>
             <p className="text-xs leading-6 text-slate-500">
-              بدون مونوپاد، سه‌پایه یا گالری — برای هر فضا دوربین استودیو را باز کرده و با چرخش بدن نقاط هدف را ثبت کنید.
+              بدون تجهیزات اضافی یا انتخاب عکس از گالری — نقطه زرد را دنبال کنید؛ وقتی تصویر واضح و گوشی ثابت شد، عکس به‌صورت خودکار ثبت می‌شود.
             </p>
           </div>
         </div>
