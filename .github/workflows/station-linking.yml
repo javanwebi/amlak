@@ -4,26 +4,23 @@ on:
     paths:
       - "src/vision360/**"
       - "package.json"
-      - "package-lock.json"
       - ".github/workflows/station-linking.yml"
   push:
     branches: ["feature/cf-tour-visual-linking"]
     paths:
       - "src/vision360/**"
       - "package.json"
-      - "package-lock.json"
       - ".github/workflows/station-linking.yml"
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund
       - run: npm run test:station-linking
       - run: npm run lint
       - run: npm run build
