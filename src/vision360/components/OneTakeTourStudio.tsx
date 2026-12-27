@@ -595,94 +595,139 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const goRoom=(id:string)=>{const i=frames.findIndex(f=>(f.roomId||ROOT_ROOM.id)===id&&!f.transition);if(i>=0)go(i);setSelectedRoom(id);};
   const enterDoor=(d:Door)=>{if(d.arrivalTime===undefined)return;goRoom(d.targetId);};
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
-  return createPortal(<div dir="rtl" data-testid="one-take-tour-studio" className={"fixed inset-0 z-[9995] text-white bg-[#0F1114] overflow-hidden flex flex-col "+(stage==='capture'?'':'pt-24')}>
-    <header className="absolute top-0 inset-x-0 z-40 flex items-center justify-between px-4 pt-[max(14px,env(safe-area-inset-top))] pb-8 gap-4 bg-gradient-to-b from-black/85 via-black/45 to-transparent"><div><h2 className="font-black text-lg">اسکن یکپارچه ملک</h2><p className="text-xs text-stone-400 truncate">{title}</p></div><button disabled={busy} onClick={()=>{if(stage==='capture'){void finish();}else onClose();}} className="p-3 rounded-full bg-white/10" aria-label="بستن"><X size={20}/></button></header>
-    {stage==='loading'||stage==='start'?<main className="relative flex-1 overflow-y-auto flex flex-col items-center justify-center p-5 sm:p-8 text-white">
-      <div className="w-full max-w-xl space-y-6">
-        <div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-[#E56B1E]/15 border border-[#E56B1E]/30 flex items-center justify-center"><Camera size={24} className="text-[#F28A45}"/></div><div className="text-right"><div className="text-xs text-[#F28A45] font-bold tracking-wide">BAM YAZD · 3D CAPTURE</div><h3 className="text-2xl sm:text-3xl font-black mt-1">ساخت تور سه‌بعدی ملک</h3></div></div>
-        <div className="rounded-[28px] border border-white/10 bg-[#17191D] p-5 sm:p-7 shadow-2xl space-y-5">
-          <div className="flex items-center justify-between"><span className="text-sm font-bold">مرحله ۱ از ۲</span><span className="text-xs text-[#F28A45] bg-[#E56B1E]/10 rounded-full px-3 py-1">شروع از ورودی اجباری است</span></div>
-          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full w-1/2 rounded-full bg-[#E56B1E]"/></div>
-          <div><label className="block text-sm font-bold mb-2" htmlFor="entry-room-name">نام اولین فضای اسکن‌شده</label><input id="entry-room-name" value={entryName} onChange={e=>setEntryName(e.target.value)} maxLength={48} className="w-full rounded-2xl border border-white/15 bg-[#0F1114] px-4 py-4 text-white outline-none focus:border-[#E56B1E]" placeholder="مثلاً: درب ورودی اصلی"/><p className="text-xs text-stone-400 mt-2">اولین نقطه ملک همیشه ورودی است؛ این نام روی مدل سه‌بعدی نمایش داده می‌شود.</p></div>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-2xl bg-[#0F1114] p-3"><Camera className="mx-auto text-[#F28A45]" size={20}/><span className="block text-[11px] mt-2">دوربین تمام‌صفحه</span></div>
-            <div className="rounded-2xl bg-[#0F1114] p-3"><Footprints className="mx-auto text-[#F28A45]" size={20}/><span className="block text-[11px] mt-2">ثبت خودکار نقاط</span></div>
-            <div className="rounded-2xl bg-[#0F1114] p-3"><CheckCircle2 className="mx-auto text-[#F28A45]" size={20}/><span className="block text-[11px] mt-2">پیش‌نمایش سه‌بعدی</span></div>
+  return createPortal(
+    <div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
+      {stage!=='capture'&&(
+        <header className="relative z-20 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#0D1014] px-4 sm:px-7">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E56B1E] text-white"><Camera size={19}/></div>
+            <div><div className="text-sm font-black tracking-wide">BAM YAZD <span className="text-[#E56B1E]">/ SPACE</span></div><div className="text-[10px] text-white/45">{title}</div></div>
           </div>
-          {error&&<p role="alert" className="text-red-300 text-sm">{error}</p>}
-          <button disabled={busy||stage==='loading'||!entryName.trim()} onClick={()=>void begin()} className="w-full min-h-14 rounded-2xl bg-[#E56B1E] hover:bg-[#F07B2E] text-white font-black text-base flex items-center justify-center gap-2 disabled:opacity-50"><Play size={21}/>{busy?'در حال آماده‌سازی دوربین...':'شروع اسکن درب ورودی'}</button>
-        </div>
-        <div className="text-center text-xs leading-6 text-stone-400">گوشی را عمودی نگه دارید، در مرکز فضای ورودی بایستید و اجازه دسترسی دوربین و حسگر جهت را بدهید. تصاویر روی دستگاه ذخیره می‌شوند.</div>
-      </div>
-    </main>:stage==='capture'?<>
-      <main className="absolute inset-0 bg-black">
-        <video ref={video} onClick={e=>void markDoor(e)} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover cursor-crosshair" aria-label="پس از تکمیل ایستگاه، روی درب برای حرکت به اتاق بعد بزنید"/>
-        {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-0">
-          <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center">
-            <div className="absolute left-0 right-0 h-px bg-gradient-to-l from-transparent via-white/35 to-transparent"/>
-            <div className="relative z-10 w-24 h-24 rounded-full border border-[#FACC15]/90 shadow-[0_0_0_999px_rgba(0,0,0,.08)] flex items-center justify-center">
-              <div className="w-3 h-3 rounded-full bg-[#FACC15] shadow-[0_0_0_7px_rgba(250,204,21,.2)]"/>
-              <div className="absolute inset-2 rounded-full border border-dashed border-white/35"/>
+          <div className="flex items-center gap-2"><span className="hidden rounded-full border border-white/10 px-3 py-1.5 text-[10px] text-white/55 sm:inline">ثبت محلی روی گوشی</span><button disabled={busy} onClick={onClose} className="rounded-full border border-white/10 p-2.5 text-white/65 transition hover:bg-white/10 hover:text-white" aria-label="بستن"><X size={18}/></button></div>
+        </header>
+      )}
+      {stage==='loading'||stage==='start'?(
+        <main className="relative flex-1 overflow-y-auto bg-[#F4F2ED] text-[#17191C]">
+          <div className="mx-auto grid min-h-full w-full max-w-6xl items-center gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1.05fr_.95fr] lg:gap-14">
+            <section className="order-2 space-y-6 lg:order-1">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E56B1E]/20 bg-white px-3 py-1.5 text-[11px] font-bold text-[#B65316]"><span className="h-1.5 w-1.5 rounded-full bg-[#E56B1E]"/> استودیوی ساخت تور ملک</div>
+              <div><h1 className="max-w-xl text-4xl font-black leading-[1.2] tracking-tight sm:text-5xl">خانه را ثبت کن.<br/><span className="text-[#E56B1E]">فضایش را نشان بده.</span></h1><p className="mt-4 max-w-lg text-sm leading-7 text-[#62666D]">با دوربین گوشی از ورودی شروع کن، نقطه‌های راهنما را دنبال کن و اجازه بده عکس‌های واضح به‌صورت خودکار ثبت شوند. بعد از هر فضا می‌توانی درگاه اتاق بعدی را اضافه کنی.</p></div>
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><Camera size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">عکس خودکار</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">بدون ضبط ویدیو</div></div>
+                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><Footprints size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">ایستگاه‌به‌ایستگاه</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">از ورودی تا اتاق‌ها</div></div>
+                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><CheckCircle2 size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">پیش‌نمایش</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">بررسی فضای ثبت‌شده</div></div>
+              </div>
+              <div className="rounded-[26px] border border-black/5 bg-white p-5 shadow-[0_20px_70px_rgba(20,25,30,.07)] sm:p-7">
+                <div className="mb-5 flex items-center justify-between"><div><div className="text-xs font-black text-[#E56B1E]">مرحله ۰۱ / شروع</div><h2 className="mt-1 text-lg font-black">مشخصات اولین ایستگاه</h2></div><span className="rounded-full bg-[#FFF1E7] px-3 py-1.5 text-[10px] font-bold text-[#B65316]">ورودی ملک</span></div>
+                <label className="mb-2 block text-xs font-bold text-[#555A61]" htmlFor="entry-room-name">نام نقطه شروع</label>
+                <input id="entry-room-name" value={entryName} onChange={e=>setEntryName(e.target.value)} maxLength={48} className="w-full rounded-xl border border-[#E6E3DD] bg-[#FAFAF8] px-4 py-4 text-sm outline-none transition focus:border-[#E56B1E] focus:ring-4 focus:ring-[#E56B1E]/10" placeholder="مثلاً درب ورودی اصلی"/>
+                <p className="mt-2 text-[11px] leading-5 text-[#858990]">این نام در نقشه فضاها و نمایش تور استفاده می‌شود.</p>
+                {error&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+                <button disabled={busy||stage==='loading'||!entryName.trim()} onClick={()=>void begin()} className="mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#E56B1E] px-5 text-sm font-black text-white shadow-lg shadow-[#E56B1E]/20 transition hover:bg-[#CF5C17] disabled:opacity-45"><Play size={18}/>{busy?'در حال آماده‌سازی دوربین...':'شروع ثبت ورودی'}</button>
+              </div>
+              <p className="text-center text-[10px] leading-6 text-[#888C92]">گوشی را عمودی نگه دار، وسط ورودی بایست و دسترسی دوربین و حسگر جهت را فعال کن. تصاویر روی دستگاه ذخیره می‌شوند.</p>
+            </section>
+            <section className="order-1 lg:order-2">
+              <div className="relative mx-auto aspect-[4/4.5] max-h-[440px] w-full max-w-md overflow-hidden rounded-[32px] bg-[#171B20] p-5 text-white shadow-2xl sm:p-7">
+                <div className="absolute inset-0 opacity-30" style={{backgroundImage:'linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px)',backgroundSize:'28px 28px'}}/>
+                <div className="relative flex h-full flex-col justify-between">
+                  <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-[.2em] text-white/45">SPATIAL CAPTURE</span><span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[10px] text-emerald-200">MOBILE FIRST</span></div>
+                  <div className="relative mx-auto flex aspect-square w-[78%] items-center justify-center">
+                    <div className="absolute inset-0 rounded-full border border-dashed border-white/20"/>
+                    <div className="absolute inset-[13%] rounded-full border border-white/15"/>
+                    <div className="absolute inset-[27%] rounded-full border border-[#E56B1E]/55"/>
+                    <div className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FACC15] shadow-[0_0_30px_8px_rgba(250,204,21,.25)]"/>
+                    {Array.from({length:12},(_,i)=><span key={i} className="absolute h-2.5 w-2.5 rounded-full" style={{left:(50+39*Math.cos(i*Math.PI/6))+'%',top:(50+39*Math.sin(i*Math.PI/6))+'%',background:i<4?'#FACC15':'rgba(255,255,255,.25)',boxShadow:i<4?'0 0 16px rgba(250,204,21,.5)':'none'}}/>)}
+                    <div className="absolute bottom-[2%] rounded-full border border-white/10 bg-black/50 px-4 py-2 text-[10px] text-white/70">هدف بعدی را به مرکز نزدیک کن</div>
+                  </div>
+                  <div><div className="text-2xl font-black">از یک نقطه شروع کن.</div><div className="mt-2 text-xs leading-6 text-white/55">هر فریم واضح، یک قدم به ساخت فضای قابل بازدید نزدیک‌تر است.</div></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      ):stage==='capture'?(
+        <main className="absolute inset-0 bg-black">
+          <video ref={video} onClick={e=>void markDoor(e)} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover" aria-label="نمای زنده دوربین؛ برای افزودن درگاه پس از تکمیل فضا روی تصویر بزنید"/>
+          {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-0">
+            <div className="absolute inset-x-0 top-1/2 -translate-y-1/2">
+              <div className="absolute inset-x-0 top-1/2 h-px bg-gradient-to-r from-transparent via-[#FACC15]/65 to-transparent"/>
+              <div className="relative mx-auto flex h-32 w-32 items-center justify-center rounded-full border border-[#FACC15]/80 shadow-[0_0_0_999px_rgba(0,0,0,.12)]">
+                <div className="absolute inset-3 rounded-full border border-dashed border-white/35"/>
+                <div className="h-2.5 w-2.5 rounded-full bg-[#FACC15] shadow-[0_0_0_8px_rgba(250,204,21,.16)]"/>
+                {poseAvailable&&nextTarget!==undefined&&<span className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-black bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.28),0_0_28px_rgba(250,204,21,.9)]" style={{left:(50+Math.max(-18,Math.min(18,yawDelta*.28)))+'%',top:(50-Math.max(-14,Math.min(14,pitchDelta*.24)))+'%'}}/>}
+              </div>
             </div>
-            {poseAvailable&&nextTarget!==undefined&&<div className="absolute z-20 w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[#FACC15] bg-[#FACC15] shadow-[0_0_28px_rgba(250,204,21,.95)] flex items-center justify-center text-black text-xs font-black" style={{left:(50+Math.max(-16,Math.min(16,yawDelta*.25)))+'%',top:(50-Math.max(-12,Math.min(12,pitchDelta*.22)))+'%'}}>{Math.abs(yawDelta)>8?(yawDelta>0?'←':'→'):Math.abs(pitchDelta)>8?(pitchDelta>0?'↑':'↓'):'●'}</div>}
+            <div className="absolute bottom-[29%] left-1/2 w-[min(74vw,390px)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0A0D11]/80 p-3 text-center shadow-2xl backdrop-blur-xl">
+              <div className="text-sm font-black">{!poseAvailable?'حسگر جهت گوشی را فعال کن':nextTarget===undefined?'پوشش این فضا کامل شد':'نقطه زرد را داخل حلقه قرار بده'}</div>
+              <div className="mt-1 text-[11px] text-white/65">{nextTarget===undefined?'برای ثبت درگاه، روی تصویر درب موردنظر بزن':nextLabel+' · وقتی تصویر واضح و گوشی ثابت شد، عکس خودکار ثبت می‌شود'}</div>
+            </div>
+            <div className="absolute left-3 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 rounded-2xl border border-white/10 bg-black/55 px-2.5 py-3 backdrop-blur-xl">
+              <span className="mb-1 text-[9px] font-bold text-white/45">مسیر</span>
+              {slots.slice(0,Math.min(slots.length,24)).map(slot=>{const done=capturedTargets.includes(slot.id),active=slot.id===nextTarget;return <span key={slot.id} className={'rounded-full transition-all '+(done?'h-2.5 w-2.5 bg-emerald-400':active?'h-4 w-4 bg-[#FACC15] shadow-[0_0_16px_rgba(250,204,21,.8)]':'h-2 w-2 bg-white/25')}/>})}
+              <span className="mt-1 text-[9px] font-black text-[#FACC15]">{capturedTargets.length}/{slots.length}</span>
+            </div>
+          </div>}
+          <div className="absolute inset-x-3 top-[max(14px,env(safe-area-inset-top))] z-30 flex items-start justify-between gap-3">
+            <button disabled={busy} onClick={()=>void finish()} className="rounded-full border border-white/15 bg-black/60 p-3 backdrop-blur-xl" aria-label="پایان ثبت"><X size={18}/></button>
+            <div className="rounded-2xl border border-white/10 bg-black/60 px-4 py-2 text-center backdrop-blur-xl"><div className="text-xs font-black">{currentRoom.name}</div><div className="mt-0.5 text-[10px] text-white/55">{frames.length.toLocaleString('fa-IR')} عکس · {rooms.length} فضا</div></div>
+            <span className={'mt-2 h-2.5 w-2.5 rounded-full '+(recording?'animate-pulse bg-emerald-400':'bg-white/35')}/>
           </div>
-          <div className="absolute left-3 sm:left-5 top-[28%] bottom-[28%] z-20 flex flex-col items-center justify-center gap-2.5 rounded-full border border-white/15 bg-black/55 backdrop-blur-md px-2.5 py-3 shadow-2xl">
-            <span className="text-[9px] font-black text-white/65 [writing-mode:vertical-rl] mb-1">مسیر ثبت</span>
-            {slots.slice(0,Math.min(slots.length,24)).map((slot,index)=>{
-              const done=capturedTargets.includes(slot.id),active=slot.id===nextTarget;
-              return <span key={slot.id} aria-label={done?'ثبت شده':active?'نقطه بعدی':'در انتظار'} className={'relative shrink-0 rounded-full transition-all duration-500 '+(done?'w-2.5 h-2.5 bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.65)]':active?'w-4 h-4 bg-[#FACC15] ring-4 ring-[#FACC15]/20 shadow-[0_0_18px_rgba(250,204,21,.9)] animate-pulse':'w-2 h-2 bg-white/30')}/>
-            })}
-            <span className="text-[9px] font-bold text-[#FACC15] mt-1">{capturedTargets.length}/{slots.length}</span>
+          <div className="absolute inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-30 space-y-2">
+            <div className="mx-auto max-w-md rounded-xl border border-white/10 bg-black/65 px-4 py-3 text-center text-xs backdrop-blur-xl">{error||status}<div className="mt-1 text-[10px] text-white/55">{scanDir==='floor'?'پوشش کف':scanDir==='ceiling'?'پوشش سقف':'در مرکز اتاق بایست و آهسته اطراف را ثبت کن'}</div></div>
+            <div className="mx-auto grid max-w-md grid-cols-3 gap-2">
+              <div className={'rounded-xl border p-2 text-center text-[10px] '+(floor?'border-emerald-400/30 bg-emerald-400/10 text-emerald-200':'border-white/10 bg-black/55 text-white/65')}>کف {floor?'✓':'...'}</div>
+              <div className="rounded-xl border border-white/10 bg-black/55 p-2 text-center text-[10px] text-white/65">ایستگاه {rooms.length}</div>
+              <div className={'rounded-xl border p-2 text-center text-[10px] '+(ceiling?'border-emerald-400/30 bg-emerald-400/10 text-emerald-200':'border-white/10 bg-black/55 text-white/65')}>سقف {ceiling?'✓':'...'}</div>
+            </div>
+            {!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full rounded-xl border border-[#FACC15]/30 bg-[#FACC15] p-3 text-sm font-black text-[#17191C]">افزودن درگاه اتاق بعدی</button>}
+            {pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;return <div className="rounded-xl border border-white/10 bg-black/60 p-3 text-center text-xs">{transitionCount} از ۲ عکس واضح مسیر ثبت شده · {transitionCount>=2?'اتصال در حال تکمیل است':'آرام به سمت اتاق بعد برو'}</div>})()}
+            <button disabled={busy} onClick={()=>void finish()} className="w-full rounded-xl border border-white/15 bg-white/10 p-3 text-xs font-bold backdrop-blur-xl">پایان و رفتن به پیش‌نمایش</button>
           </div>
-          <div className="absolute left-1/2 -translate-x-1/2 top-[calc(50%+7.5rem)] sm:top-[calc(50%+8.5rem)] max-w-[min(76vw,420px)] rounded-2xl border border-[#FACC15]/35 bg-[#090B0E]/85 px-4 py-3 text-center backdrop-blur-xl shadow-2xl">
-            <div className="text-sm font-black">{!poseAvailable?'حسگر جهت گوشی را فعال کنید':nextTarget===undefined?'پوشش این فضا کامل شد':'نقطه زرد را به حلقه مرکزی بیاورید'}</div>
-            <div className="text-[11px] text-white/75 mt-1">{nextTarget===undefined?'اکنون می‌توانید درگاه اتاق بعدی را انتخاب کنید':nextLabel+' · با واضح و ثابت‌شدن تصویر، عکس خودکار ذخیره می‌شود'}</div>
+          {doorDraft&&<div className="absolute inset-0 z-50 flex flex-col justify-center gap-3 overflow-y-auto bg-[#101318]/95 p-4 backdrop-blur-xl">
+            <div className="mx-auto w-full max-w-lg space-y-4 rounded-3xl border border-white/10 bg-[#171B20] p-5">
+              <div className="flex items-center justify-between"><h3 className="text-lg font-black">نام‌گذاری فضای بعدی</h3><button disabled={doorSaving} onClick={discardDoor} className="rounded-full bg-white/10 p-2"><X size={18}/></button></div>
+              <div className="relative mx-auto max-w-[320px]"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="block max-h-[26vh] w-full rounded-2xl object-contain"/><span className="absolute h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FACC15] text-center text-xl font-black leading-9 text-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
+              <label className="block text-xs font-bold text-white/65" htmlFor="next-room-name">نام اتاق جدید</label><input id="next-room-name" value={targetRoomName} onChange={e=>setTargetRoomName(e.target.value)} maxLength={48} className="w-full rounded-xl border border-white/15 bg-black/30 p-3 text-sm outline-none focus:border-[#FACC15]" placeholder="مثلاً اتاق خواب اصلی"/>
+              <div className="grid grid-cols-2 gap-2">{ROOM_CHOICES.map(room=><button type="button" key={room.preset} onClick={()=>{setTargetPreset(room.preset);setTargetRoomName(room.name);setSameSpace(false);}} className={'rounded-xl p-3 text-xs font-bold '+(!sameSpace&&targetPreset===room.preset?'bg-[#FACC15] text-black':'bg-white/10 text-white')}>{room.name}</button>)}</div>
+              <button type="button" onClick={()=>setSameSpace(true)} className={'w-full rounded-xl p-3 text-xs font-bold '+(sameSpace?'bg-[#FACC15] text-black':'bg-white/10')}>ایستگاه جدید در همین فضا</button>
+              <button onClick={()=>void createDoor()} disabled={doorSaving} className="w-full rounded-xl bg-[#E56B1E] p-4 text-sm font-black text-white disabled:opacity-50">{doorSaving?'در حال ثبت اتصال...':'ثبت درگاه و ساخت ایستگاه بعدی'}</button>
+            </div>
+          </div>}
+        </main>
+      ):(
+        <main className="flex-1 overflow-y-auto bg-[#F4F2ED] text-[#17191C]">
+          <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-7 sm:py-7">
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><div className="text-[10px] font-black tracking-[.18em] text-[#E56B1E]">YOUR PROPERTY / SPACES</div><h1 className="mt-1 text-2xl font-black sm:text-3xl">پیش‌نمایش برداشت</h1><p className="mt-1 text-xs text-[#73777E]">{rooms.length} فضا · {frames.length} عکس تأییدشده · {status}</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="rounded-xl border border-black/10 bg-white px-3 py-2.5 text-xs font-bold">برداشت جدید</button><button disabled={busy} onClick={onClose} className="rounded-xl bg-[#17191C] px-4 py-2.5 text-xs font-bold text-white">بستن</button></div></div>
+            {error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
+            <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+              <section className="min-w-0 space-y-3">
+                <div className="flex flex-wrap gap-2"><button onClick={()=>setMode('route')} className={'rounded-full px-4 py-2 text-xs font-bold '+(mode==='route'?'bg-[#17191C] text-white':'bg-white text-[#666]')}>مرور تصاویر</button><button disabled={!manifest?.cloud} onClick={()=>setMode('cloud')} className={'rounded-full px-4 py-2 text-xs font-bold disabled:opacity-40 '+(mode==='cloud'?'bg-[#17191C] text-white':'bg-white text-[#666]')}>ابرنقاط سه‌بعدی</button></div>
+                {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud} rooms={manifest.rooms}/>:<div className="overflow-hidden rounded-[26px] border border-black/5 bg-[#111318] p-2 shadow-xl">
+                  {previewUrl?<img src={previewUrl} className="max-h-[55vh] min-h-[220px] w-full rounded-[20px] bg-black object-contain" alt="عکس واقعی ثبت‌شده"/>:<div className="flex min-h-[260px] items-center justify-center text-sm text-white/45">هنوز عکسی ثبت نشده است.</div>}
+                  {frames.length>0&&<div className="flex items-center gap-3 px-2 py-3 text-white"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="rounded-full bg-white/10 p-2 disabled:opacity-30"><ArrowRight size={18}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#E56B1E]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="rounded-full bg-white/10 p-2 disabled:opacity-30"><ArrowLeft size={18}/></button></div>}
+                  {frames.length>0&&<div className="px-3 pb-2 text-center text-[10px] text-white/45">تصویر {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
+                </div>}
+              </section>
+              <aside className="space-y-3">
+                <div className="rounded-2xl border border-black/5 bg-white p-4"><div className="text-xs font-black">نقشه فضاها</div><div className="mt-3 space-y-2">{rooms.map((r,i)=><button onClick={()=>goRoom(r.id)} key={r.id} className={'flex w-full items-center justify-between rounded-xl p-3 text-right text-xs font-bold '+(selectedRoom===r.id?'bg-[#FFF0E6] text-[#B65316]':'bg-[#F4F2ED] text-[#34383E]')}><span>{i+1}. {r.name}</span><span className="text-[10px] opacity-60">{frames.filter(f=>(f.roomId||ROOT_ROOM.id)===r.id).length} عکس</span></button>)}</div></div>
+                <div className="rounded-2xl border border-black/5 bg-white p-4"><div className="text-xs font-black">پوشش فضا</div><div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px]"><div className={'rounded-xl p-3 '+(floor?'bg-emerald-50 text-emerald-700':'bg-[#F4F2ED] text-[#74777D]')}>کف {floor?'ثبت شده':'نیازمند بررسی'}</div><div className={'rounded-xl p-3 '+(ceiling?'bg-emerald-50 text-emerald-700':'bg-[#F4F2ED] text-[#74777D]')}>سقف {ceiling?'ثبت شده':'نیازمند بررسی'}</div></div></div>
+                {confirmedDoors.length>0&&<div className="rounded-2xl border border-black/5 bg-white p-4"><div className="text-xs font-black">درگاه‌های متصل</div><div className="mt-3 space-y-2">{confirmedDoors.map(d=><button key={d.id} onClick={()=>enterDoor(d)} className="flex w-full items-center justify-between rounded-xl bg-[#F4F2ED] p-3 text-xs font-bold"><span>{rooms.find(r=>r.id===d.sourceId)?.name||'فضا'} ← {rooms.find(r=>r.id===d.targetId)?.name||'فضای بعد'}</span><ArrowLeft size={15}/></button>)}</div></div>}
+              </aside>
+            </div>
+            {openings.length>0&&confirmedDoors.length===0&&<div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">درگاه‌های احتمالی برای اتصال دستی: {openings.length} مورد. این تشخیص خودکار قطعی نیست.</div>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button disabled={busy||frames.length<3} onClick={()=>void buildRoomViews()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#E56B1E] px-4 text-xs font-black text-white disabled:opacity-40">{busy?'در حال پردازش...':'ساخت تور تصویری متصل'}</button>
+              <button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-black/10 bg-white px-4 text-xs font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>
+              {manifest?.roomViewProjectId&&<button disabled={busy} onClick={()=>void openRoomViews()} className="rounded-xl bg-emerald-700 p-3 text-xs font-bold text-white">بازدید از تور ذخیره‌شده</button>}
+              {manifest?.roomViewProjectId&&onTourApproved&&<button disabled={busy} onClick={()=>void approveTour()} className="rounded-xl bg-[#17191C] p-3 text-xs font-bold text-white">تأیید و ذخیره تور ملک</button>}
+              <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="rounded-xl border border-black/10 bg-white p-3 text-xs font-bold text-[#4C5158]"><Download size={15} className="ml-1 inline"/> خروجی تصاویر و داده‌ها</button>
+            </div>
+            <p className="text-[10px] leading-6 text-[#858990]">این پیش‌نمایش، ابرنقاط سه‌بعدی را جداگانه و به‌صورت آزمایشی نشان می‌دهد. تور تصویری متصل با پانورامای هر اتاق ساخته می‌شود؛ هنوز نباید آن را بازسازی حجمی کامل یا مدل هندسی دقیق تلقی کرد.</p>
           </div>
-        </div>}
-        <div className="pointer-events-none absolute inset-x-3 top-[max(5.5rem,env(safe-area-inset-top))] flex items-center justify-between gap-2">
-          <span className="rounded-full border border-white/15 bg-black/70 backdrop-blur-xl px-3 py-2 text-xs font-bold tabular-nums"><span className={'inline-block w-2 h-2 rounded-full ml-2 '+(recording?'bg-emerald-400 animate-pulse':'bg-stone-500')}/>{frames.length.toLocaleString('fa-IR')} عکس ثبت‌شده</span>
-          <span className="rounded-full border border-[#FACC15]/30 bg-black/70 backdrop-blur-xl px-3 py-2 text-xs font-bold">{currentRoom.name}</span>
-        </div>
-        <div className="pointer-events-none absolute inset-x-4 bottom-36 sm:bottom-32">
-          <div className="mx-auto max-w-md rounded-2xl border border-[#FACC15]/20 bg-[#090B0E]/88 backdrop-blur-xl p-4 text-center shadow-2xl">
-            <div className="text-sm font-bold">{error||status}</div>
-            <div className="text-[11px] text-stone-300 mt-2">{!poseAvailable?'اجازه حسگر جهت گوشی را فعال کنید':scanDir==='floor'?'گوشی را به‌آرامی به سمت کف بگیرید':scanDir==='ceiling'?'گوشی را به‌آرامی به سمت سقف بگیرید':'در مرکز اتاق بایستید؛ نقطه زرد را دنبال کنید و هنگام واضح‌شدن تصویر ثابت بمانید.'}</div>
-          </div>
-        </div>
-        {doorDraft&&<div className="absolute inset-0 z-50 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
-          <div className="flex items-center justify-between"><h3 className="font-black text-lg">ایستگاه بعد کجاست؟</h3><button disabled={doorSaving} onClick={discardDoor} className="p-3 bg-white/10 rounded-full" aria-label="لغو"><X size={20}/></button></div>
-          <div className="relative max-w-[360px] w-full mx-auto"><img src={doorDraft.url} alt="درگاه انتخاب‌شده" className="w-full rounded-xl block max-h-[28vh] object-contain"/><span className="absolute -translate-x-1/2 -translate-y-1/2 bg-[#E56B1E] w-9 h-9 rounded-full text-black flex items-center justify-center font-black" style={{left:(doorDraft.x*100)+'%',top:(doorDraft.y*100)+'%'}}>+</span></div>
-          <div><label className="block text-xs text-stone-300 mb-2" htmlFor="next-room-name">نام فضای جدید در تور سه‌بعدی</label><input id="next-room-name" value={targetRoomName} onChange={e=>setTargetRoomName(e.target.value)} maxLength={48} className="w-full rounded-xl border border-white/15 bg-[#181A20] p-3 text-white outline-none focus:border-[#E56B1E]" placeholder="مثلاً اتاق خواب اصلی"/></div>
-          <div className="grid grid-cols-2 gap-2">{ROOM_CHOICES.map(room=><button type="button" key={room.preset} onClick={()=>{setTargetPreset(room.preset);setTargetRoomName(room.name);setSameSpace(false);}} className={'p-3 rounded-xl text-sm font-bold '+(!sameSpace&&targetPreset===room.preset?'bg-[#E56B1E] text-white':'bg-white/10')}>{room.name}</button>)}</div>
-          <button type="button" onClick={()=>setSameSpace(true)} className={'p-3 rounded-xl font-bold text-sm '+(sameSpace?'bg-[#E56B1E] text-black':'bg-white/10')}>ایستگاه جدید در همین فضا</button>
-          <button onClick={()=>void createDoor()} disabled={doorSaving} className="w-full rounded-xl bg-[#E56B1E] text-white font-black p-4">{doorSaving?'در حال ثبت...':'ثبت درگاه و ورود به فضای جدید'}</button>
-        </div>}
-      </main>
-      <footer className="absolute bottom-0 inset-x-0 z-40 p-3 pt-10 space-y-2 pb-[max(12px,env(safe-area-inset-bottom))] bg-gradient-to-t from-black via-black/90 to-transparent">
-        <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-          <div className="rounded-xl border border-white/10 bg-black/55 backdrop-blur p-2 flex flex-col items-center gap-1"><Footprints size={17}/><span>فضاها · {rooms.length}</span></div>
-          <div className={'rounded-xl border border-white/10 p-2 flex flex-col items-center gap-1 '+(floor?'bg-emerald-900/80':'bg-black/55 backdrop-blur')}><ChevronDown size={17}/><span>کف {floor?'ثبت شد':'باقی مانده'}</span></div>
-          <div className={'rounded-xl border border-white/10 p-2 flex flex-col items-center gap-1 '+(ceiling?'bg-emerald-900/80':'bg-black/55 backdrop-blur')}><ChevronUp size={17}/><span>سقف {ceiling?'ثبت شد':'باقی مانده'}</span></div>
-        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;const ready=transitionCount>=2;return <div className="space-y-2"><div className="text-center text-xs text-stone-200 rounded-xl bg-white/10 p-2">فریم‌های واضح مسیر: {transitionCount} از ۲ · {ready?'اتصال مسیر قابل بررسی است':'آرام عبور کنید و چند لحظه صبر کنید'}</div><div className="text-center text-xs text-emerald-200 rounded-xl bg-emerald-900/50 p-3">{ready?'دو فریم واضح ثبت شد؛ ورود خودکار به ایستگاه بعد...':'حرکت کنید؛ پس از دو عکس واضح، ایستگاه بعد خودکار فعال می‌شود.'}</div></div>;})()}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[58px] bg-[#E56B1E] text-white font-black flex items-center justify-center gap-2 shadow-lg shadow-[#E56B1E]/20"><Square size={20}/>{busy?'در حال ذخیره...':nextTarget===undefined?'پایان اسکن و ساخت پیش‌نمایش سه‌بعدی':'پایان و ذخیره برداشت'}</button>
-      </footer>
-    </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
-      <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} · هیچ ویدیویی ضبط نمی‌شود؛ فقط عکس‌های تأییدشده ذخیره می‌شوند.</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
-      <div className="flex gap-2"><button onClick={()=>setMode('route')} className={'flex-1 p-3 rounded-xl font-bold text-sm '+(mode==='route'?'bg-[#E56B1E] text-black':'bg-white/10')}>تور تصویری مسیر</button><button disabled={!manifest?.cloud} onClick={()=>setMode('cloud')} className={'flex-1 p-3 rounded-xl font-bold text-sm disabled:opacity-40 '+(mode==='cloud'?'bg-[#E56B1E] text-black':'bg-white/10')}>ابرنقاط سه‌بعدی</button></div>
-      {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud} rooms={manifest.rooms}/>:<>
-        {previewUrl?<img src={previewUrl} className="w-full rounded-2xl max-h-[45vh] object-contain bg-black" alt="عکس واقعی ثبت‌شده"/>:<p className="text-sm text-stone-400">هنوز عکسی ثبت نشده است.</p>}
-        {frames.length>0&&<div className="flex items-center gap-3"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowRight size={20}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#E56B1E]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowLeft size={20}/></button></div>}
-        {frames.length>0&&<div className="text-center text-xs text-stone-400">تصویر {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
-        {rooms.length>0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">فضاهای ملک</h3><div className="flex gap-2 overflow-x-auto">{rooms.map(r=><button onClick={()=>goRoom(r.id)} key={r.id} className={'shrink-0 p-3 rounded-xl text-xs font-bold '+(selectedRoom===r.id?'bg-[#E56B1E] text-black':'bg-white/10')}>{r.name}</button>)}</div></div>}
-        {confirmedDoors.length>0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">روی درب بزنید و وارد فضای بعد شوید</h3><div className="flex gap-2 overflow-x-auto">{confirmedDoors.filter(d=>d.sourceId===selectedRoom).map(d=><DoorThumbnail key={d.id} door={d} label={rooms.find(r=>r.id===d.targetId)?.name||'فضای بعد'} onEnter={()=>enterDoor(d)}/>)}{confirmedDoors.filter(d=>d.targetId===selectedRoom).map(d=><button key={d.id+'-back'} className="shrink-0 px-4 rounded-xl bg-white/10 text-xs" onClick={()=>goRoom(d.sourceId)}>بازگشت به {rooms.find(r=>r.id===d.sourceId)?.name}</button>)}</div></div>}
-        {openings.length>0&&confirmedDoors.length===0&&<div className="rounded-2xl bg-white/5 p-3 space-y-2"><h3 className="text-sm font-bold">درگاه‌های احتمالی در مسیر</h3><div className="flex gap-2 overflow-x-auto">{openings.map((i,n)=><button key={frames[i].key} onClick={()=>go(i)} className="shrink-0 rounded-xl bg-white/10 px-4 py-3 text-xs">درگاه {n+1} · {formatTime(frames[i].timestampMs)}</button>)}</div><p className="text-xs text-stone-400">پیشنهاد تصویری است؛ برای بررسی هر درگاه روی آن بزنید.</p></div>}
-      </>}
-      <button disabled={busy||frames.length<3} onClick={()=>void buildRoomViews()} className="w-full py-4 rounded-2xl bg-[#E56B1E] text-black font-black disabled:opacity-40">{busy?'در حال پردازش...':'ساخت تور ۳۶۰ متصل به درگاه‌ها'}</button>
-      {manifest?.roomViewProjectId&&<button disabled={busy} onClick={()=>void openRoomViews()} className="w-full p-3 rounded-xl bg-green-800 font-bold">بازدید از تور ذخیره‌شده</button>}
-      {manifest?.roomViewProjectId&&onTourApproved&&<button disabled={busy} onClick={()=>void approveTour()} className="w-full p-4 rounded-xl bg-[#E56B1E] text-black font-black">تأیید و ذخیره تور ملک</button>}
-      <button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="w-full p-3 rounded-xl border border-white/15 text-sm font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>
-      <p className="text-xs text-stone-400 leading-6">تور ۳۶۰ از تصاویر واقعی هر اتاق ساخته می‌شود. برای جلوگیری از اعوجاج، هنگام ثبت پانوراما در یک نقطه ثابت بچرخید؛ سپس با انتخاب درگاه به اتاق بعد بروید. بخش ناقص باید دوباره اسکن شود. بازسازی حجم کامل سه‌بعدی هنوز آزمایشی است.</p>
-      <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> خروجی عکس‌ها و داده‌های تور</button>
-      <button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="w-full p-3 rounded-xl border border-white/15 text-sm flex items-center justify-center gap-2"><Camera size={18}/> برداشت جدید</button>
-    </main>}
-  </div>,document.body);
+        </main>
+      )}
+    </div>,
+    document.body
+  );
 }
