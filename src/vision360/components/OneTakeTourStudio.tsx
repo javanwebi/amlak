@@ -21,10 +21,10 @@ type DoorDraft = {blob:Blob;url:string;x:number;y:number;time:number;sourceId:st
 type RoomFrame = SpatialFrame & {roomId?:string;transition?:boolean;slotId?:string;roll?:number;metrics?:VisionFrameMetrics};
 type Manifest = { version:1; id:string; projectId:string; startedAt:string; frames:RoomFrame[]; chunks:Chunk[]; mime:string; stopped:boolean; durationMs:number; cloud?:LocalCloud|null;rooms?:Room[];doors?:Door[];activeRoomId?:string;roomViewProjectId?:string };
 const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTourViewer})));
-const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
+const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'هال ورودی / راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
 function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
-type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void};
+type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject)=>Promise<string>};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -153,7 +153,7 @@ function CloudView({cloud,rooms}:{cloud:LocalCloud;rooms?:Room[]}){
     {activeRoom&&<p className="text-[11px] text-stone-500">{activeRoom.pairCount} جفت فریم ادغام‌شده · {activeRoom.inliers.toLocaleString('fa-IR')} نقطه بازسازی‌شده</p>}
   </div>;
 }
-export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Props){
+export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onTourApproved}:Props){
   const [stage,setStage]=useState<'loading'|'start'|'capture'|'review'>('loading');
   const [manifest,setManifest]=useState<Manifest|null>(null);
   const [status,setStatus]=useState('در حال بررسی اسکن قبلی...');
@@ -354,7 +354,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       const blob=await jpeg(c);
       if(!running.current){doorBusyRef.current=false;return;}
       setDoorDraft({blob,url:URL.createObjectURL(blob),x,y,time:Math.round(performance.now()-elapsedStart.current),sourceId:activeRoomRef.current,yaw:heading?.yaw??null,pitch:heading?.pitch??null});
-      setTargetPreset('bedroom');setSameSpace(!e);
+      setTargetPreset(activeRoomRef.current===ROOT_ROOM.id?'hallway':'bedroom');setSameSpace(!e);
     }catch{doorBusyRef.current=false;setError('ثبت درگاه ممکن نشد؛ دوباره روی درب بزنید.');}
   };
   const createDoor=async()=>{
@@ -484,7 +484,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     try{
       const rooms=source.rooms!.filter(room=>room.id===ROOT_ROOM.id||(source.doors||[]).some(door=>door.targetId===room.id&&door.arrivalTime!==undefined)),buildId=freshId();
       let project=createDefaultVisionProject({id:'walkview-'+source.id+'-'+buildId,title,minimal:true});
-      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:room.id,projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
+      const entryHall=(source.doors||[]).find(d=>d.sourceId===ROOT_ROOM.id&&d.arrivalTime!==undefined&&rooms.some(r=>r.id===d.targetId&&r.preset==='hallway'))?.targetId;
+      const sceneId=(roomId:string)=>roomId===ROOT_ROOM.id?'front_door':roomId===entryHall?'entrance_hall':roomId;
+      const spaces=rooms.map((room,i)=>createSpaceWithDefaultNode({id:sceneId(room.id),projectId:project.id,preset:room.preset,name:room.name,orderIndex:i,isMandatoryStart:i===0,isMandatoryWorkflow:false,existsInProperty:true}));
       project={...project,spaces,activeSpaceId:spaces[0].id,activeNodeId:spaces[0].nodes[0].id,hotspots:[]};
       let ready=0;
       for(const [index,room] of rooms.entries()){
@@ -503,21 +505,21 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
           const direction=findNearestDirectionForPose(f.yaw!,f.pitch!);
           const ring=direction==='floor'?'nadir':direction==='ceiling'?'zenith':f.pitch!>22?'upper':f.pitch!< -22?'lower':'horizon';
           const metrics=f.metrics||{sharpnessScore:f.sharpness,lumaMean:100,overexposedRatio:0,underexposedRatio:0,stabilityScore:50,angularVelocityDegPerSec:0,keypointCount:0,overlapEstimatePct:0,passed:true,warnings:[]};
-          inputs.push({record:{id:f.key,projectId:project.id,spaceId:room.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
+          inputs.push({record:{id:f.key,projectId:project.id,spaceId:space.id,nodeId:node.id,direction,slotId:f.key,ring,sensorYawDeg:f.yaw!,sensorPitchDeg:f.pitch!,sensorRollDeg:f.roll||0,hfovDeg:f.hfov,vfovDeg:f.vfov,width:f.width,height:f.height,imageBlobKey:f.key,metrics,capturedAt:new Date(Date.parse(source.startedAt)+f.timestampMs).toISOString()},blob:asset.blob});
         }
         if(inputs.length<8)continue;
         const task=runPanoramaStitchJob({frames:inputs,outputWidth:2048,outputHeight:1024,preferWebP:true,onProgress:e=>setStatus('ساخت '+room.name+' · '+e.stageLabelFa+' '+Math.round(e.percent)+'٪')});
         stitchRef.current=task;
         let result;try{result=await task.promise;}catch{continue;}finally{stitchRef.current=null;}
         const panoKey=project.id+':'+room.id+':panorama',lowKey=panoKey+':low',thumbKey=panoKey+':thumb';
-        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:room.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:room.id,nodeId:node.id,kind:'thumbnail'}]);
+        await visionDb.saveBlobAssets([{...record(project.id,panoKey,result.panoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama'},{...record(project.id,lowKey,result.lowResPanoramaBlob),spaceId:space.id,nodeId:node.id,kind:'panorama_preview'},{...record(project.id,thumbKey,result.thumbnailBlob),spaceId:space.id,nodeId:node.id,kind:'thumbnail'}]);
         const fields={panoramaBlobKey:panoKey,lowResPanoramaBlobKey:lowKey,thumbnailBlobKey:thumbKey,coverage:result.coverage,stitchDiagnostics:result.diagnostics,status:result.coverage.isComplete360?'ready_360' as const:'ready_partial' as const,confirmed:false};
-        project={...project,spaces:project.spaces.map(sp=>sp.id===room.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
+        project={...project,spaces:project.spaces.map(sp=>sp.id===space.id?{...sp,...fields,nodes:[{...node,...fields}]}:sp)};
         ready++;
       }
       if(!ready||!project.spaces[0]?.nodes[0]?.panoramaBlobKey)throw new Error('ساخت تور از ایستگاه ورودی ممکن نشد. همه جهت‌ها را در یک نقطه ثابت ثبت کنید و اجازه حسگر را فعال کنید. تصاویر و ویدیو محفوظ هستند.');
       for(const door of source.doors||[]){
-        const a=project.spaces.find(s=>s.id===door.sourceId),b=project.spaces.find(s=>s.id===door.targetId);
+        const a=project.spaces.find(s=>s.id===sceneId(door.sourceId)),b=project.spaces.find(s=>s.id===sceneId(door.targetId));
         if(door.arrivalTime===undefined||door.yaw===null||door.pitch===null||!a?.nodes[0]?.panoramaBlobKey||!b?.nodes[0]?.panoramaBlobKey)continue;
         project=attachBidirectionalWalkEdge({project,sourceSpaceId:a.id,sourceNodeId:a.nodes[0].id,targetSpaceId:b.id,targetNodeId:b.nodes[0].id,sourceLabelFa:a.name,targetLabelFa:b.name,forwardYawDeg:door.yaw});
         project={...project,hotspots:project.hotspots.map(h=>{
@@ -534,6 +536,21 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
   const openRoomViews=async()=>{
     const id=manifestRef.current?.roomViewProjectId;if(!id)return;
     try{const p=viewProject?.id===id?viewProject:await visionDb.getProject(id);if(!p)throw new Error('نمای ذخیره‌شده در حافظه یافت نشد.');setViewProject(p);setRoomViewOpen(true);}catch(e){setError(e instanceof Error?e.message:'باز کردن تور ناموفق بود.');}
+  };
+  const approveTour=async()=>{
+    if(busy||!onTourApproved)return;
+    setBusy(true);setError('');
+    try{
+      const id=manifestRef.current?.roomViewProjectId;
+      const p=viewProject?.id===id?viewProject:id?await visionDb.getProject(id):null;
+      if(!p||!p.spaces.every(sp=>sp.nodes.every(n=>n.panoramaBlobKey&&n.coverage?.isComplete360)))throw new Error('تمام ایستگاه‌ها باید پوشش ۳۶۰ کامل داشته باشند. ابتدا خروجی را بررسی و بخش ناقص را دوباره ثبت کنید.');
+      const visited=new Set<string>([p.spaces[0].nodes[0].id]);
+      for(let changed=true;changed;){changed=false;for(const h of p.hotspots){if(h.sourceNodeId&&h.targetNodeId&&visited.has(h.sourceNodeId)&&!visited.has(h.targetNodeId)){visited.add(h.targetNodeId);changed=true;}}}
+      if(p.spaces.some(sp=>sp.nodes.some(n=>!visited.has(n.id))))throw new Error('تمام ایستگاه‌ها باید از ورودی قابل دسترسی باشند.');
+      if(!window.confirm('کیفیت همه صحنه‌ها را بررسی کرده‌اید؟ تور این ملک برای ذخیره و در صورت اعتبارسنجی، انتشار عمومی ارسال می‌شود.'))return;
+      const accepted:VisionProject={...p,ownerPublishApproved:true,status:'ready',spaces:p.spaces.map(sp=>({...sp,confirmed:true,nodes:sp.nodes.map(n=>({...n,confirmed:true}))}))};
+      const message=await onTourApproved(accepted);await visionDb.saveProject(accepted);setViewProject(accepted);setStatus(message);
+    }catch(e){setError(e instanceof Error?e.message:'ذخیره تور ناموفق بود.');}finally{setBusy(false);}
   };
   const exportZip=async()=>{
     if(!manifest||busy)return;setBusy(true);setError('');
@@ -610,6 +627,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
       </>}
       <button disabled={busy||frames.length<3} onClick={()=>void buildRoomViews()} className="w-full py-4 rounded-2xl bg-[#ECB122] text-black font-black disabled:opacity-40">{busy?'در حال پردازش...':'ساخت تور ۳۶۰ متصل به درگاه‌ها'}</button>
       {manifest?.roomViewProjectId&&<button disabled={busy} onClick={()=>void openRoomViews()} className="w-full p-3 rounded-xl bg-green-800 font-bold">بازدید از تور ذخیره‌شده</button>}
+      {manifest?.roomViewProjectId&&onTourApproved&&<button disabled={busy} onClick={()=>void approveTour()} className="w-full p-4 rounded-xl bg-[#ECB122] text-black font-black">تأیید و ذخیره تور ملک</button>}
       <button disabled={busy||frames.length<3} onClick={()=>void buildSpatial()} className="w-full p-3 rounded-xl border border-white/15 text-sm font-bold disabled:opacity-40">آزمایش بازسازی ابرنقاط سه‌بعدی</button>
       <p className="text-xs text-stone-400 leading-6">تور ۳۶۰ از تصاویر واقعی هر اتاق ساخته می‌شود. برای جلوگیری از اعوجاج، هنگام ثبت پانوراما در یک نقطه ثابت بچرخید؛ سپس با انتخاب درگاه به اتاق بعد بروید. بخش ناقص باید دوباره اسکن شود. بازسازی حجم کامل سه‌بعدی هنوز آزمایشی است.</p>
       <button disabled={busy||!frames.length} onClick={()=>void exportZip()} className="w-full rounded-xl bg-white/10 p-3 flex items-center justify-center gap-2 text-sm"><Download size={18}/> خروجی تصاویر، ویدیو و داده‌ها</button>
