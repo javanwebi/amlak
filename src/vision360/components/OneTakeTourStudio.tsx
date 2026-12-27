@@ -43,7 +43,7 @@ function DoorThumbnail({door,label,onEnter}:{door:Door;label:string;onEnter:()=>
     <button onClick={onEnter} className="w-full p-3 text-xs font-bold">{label} ←</button>
   </div>;
 }
-function CloudView({cloud}:{cloud:LocalCloud}){
+function CloudView({cloud,rooms}:{cloud:LocalCloud;rooms?:Room[]}){
   const ref=useRef<HTMLCanvasElement>(null);
   const [yaw,setYaw]=useState(0),[pitch,setPitch]=useState(0);
   const [selectedRoom,setSelectedRoom]=useState(cloud.roomClouds?.[0]?.roomId||'');
@@ -71,7 +71,7 @@ function CloudView({cloud}:{cloud:LocalCloud}){
   return <div className="space-y-2">
     {roomClouds.length>1&&<label className="block text-xs text-stone-300">نمای سه‌بعدی هر اتاق
       <select value={activeRoom?.roomId||''} onChange={e=>{setSelectedRoom(e.target.value);setYaw(0);setPitch(0);}} className="mt-1 w-full rounded-xl bg-[#202329] border border-white/15 p-3 text-white">
-        {roomClouds.map(room=><option key={room.roomId} value={room.roomId}>{room.roomId} · {room.points.length.toLocaleString('fa-IR')} نقطه</option>)}
+        {roomClouds.map(room=><option key={room.roomId} value={room.roomId}>{rooms?.find(item=>item.id===room.roomId)?.name||room.roomId} · {room.points.length.toLocaleString('fa-IR')} نقطه</option>)}
       </select>
     </label>}
     <canvas ref={ref} width={640} height={420} className="w-full rounded-2xl border border-white/10 touch-none"
@@ -538,7 +538,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved}:Pr
     </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
       <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} {manifest?.stopped?'':'ویدیوی کامل ممکن است قابل پخش نباشد؛ تصاویر حفظ شده‌اند.'}</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
       <div className="flex gap-2"><button onClick={()=>setMode('route')} className={'flex-1 p-3 rounded-xl font-bold text-sm '+(mode==='route'?'bg-[#ECB122] text-black':'bg-white/10')}>تور تصویری مسیر</button><button disabled={!manifest?.cloud} onClick={()=>setMode('cloud')} className={'flex-1 p-3 rounded-xl font-bold text-sm disabled:opacity-40 '+(mode==='cloud'?'bg-[#ECB122] text-black':'bg-white/10')}>ابرنقاط سه‌بعدی</button></div>
-      {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud}/>:<>
+      {mode==='cloud'&&manifest?.cloud?<CloudView cloud={manifest.cloud} rooms={manifest.rooms}/>:<>
         {videoUrl?<video ref={playback} src={videoUrl} controls playsInline onTimeUpdate={()=>{const v=playback.current,end=transitionEndRef.current;if(v&&end!==null&&v.currentTime*1000>=end){v.pause();transitionEndRef.current=null;}}} className="w-full rounded-2xl bg-black max-h-[45vh]"/>:previewUrl?<img src={previewUrl} className="w-full rounded-2xl max-h-[45vh] object-contain bg-black" alt="فریم واقعی مسیر"/>:<p className="text-sm text-stone-400">هنوز فریمی ثبت نشده است.</p>}
         {frames.length>0&&<div className="flex items-center gap-3"><button onClick={()=>go(selected-1)} disabled={selected<=0} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowRight size={20}/></button><input aria-label="انتخاب نقطه مسیر" className="flex-1 accent-[#ECB122]" type="range" min={0} max={Math.max(0,frames.length-1)} value={selected} onChange={e=>go(Number(e.target.value))}/><button disabled={selected>=frames.length-1} onClick={()=>go(selected+1)} className="p-3 rounded-xl bg-white/10 disabled:opacity-30"><ArrowLeft size={20}/></button></div>}
         {frames.length>0&&<div className="text-center text-xs text-stone-400">ایستگاه {selected+1} از {frames.length} · {formatTime(frames[selected]?.timestampMs||0)}</div>}
