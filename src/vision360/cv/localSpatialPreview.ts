@@ -4,7 +4,8 @@ import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; breakBefore?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type RoomCloud = { roomId: string; points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; scale: 'relative' };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[]; translationDirection?: Vec3 };
+export type FrameLinkRecord = { fromKey: string; toKey: string; decision: 'connected' | 'uncertain' | 'disconnected'; confidence: number; matchedFeatures: number; inliers: number; meanAngularErrorDeg: number; parallaxScore: number; spatialCoverage: number; reason: string };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[]; frameLinks?: FrameLinkRecord[]; translationDirection?: Vec3 };
 
 /**
  * Select temporally distributed, orientation-calibrated frames without mixing
