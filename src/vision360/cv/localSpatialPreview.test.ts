@@ -90,3 +90,27 @@ test('multi-frame fusion rejects room changes and doorway transition frames', ()
   assert.equal(cloud.firstKey, 'a');
   assert.equal(cloud.lastKey, 'b');
 });
+
+
+test('frame sampling carries doorway transition boundaries without decoding transition footage', () => {
+  const selected = selectSpatialPreviewFrames([
+    frame('a', 0, 'living'),
+    frame('door-transition', 150, 'living', { transition: true }),
+    frame('b', 300, 'living'),
+  ]);
+  assert.deepEqual(selected.map(item => item.key), ['a', 'b']);
+  assert.equal(selected[1].breakBefore, true);
+});
+
+test('fusion starts a new segment after a sampled doorway boundary', () => {
+  const frames = [
+    frame('a', 0, 'living'),
+    frame('b', 100, 'living', { breakBefore: true }),
+    frame('c', 200, 'living'),
+  ];
+  const cloud = fuseRelativeRoomSequence('living', frames, [pair('a', 'b', 0), pair('b', 'c', 0)]);
+  assert.ok(cloud);
+  assert.equal(cloud.pairCount, 1);
+  assert.equal(cloud.firstKey, 'b');
+  assert.equal(cloud.lastKey, 'c');
+});
