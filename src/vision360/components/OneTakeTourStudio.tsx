@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 're
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, ChevronDown, ChevronUp, Download, Film, Footprints, Play, Square, X } from 'lucide-react';
 import JSZip from 'jszip';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { visionDb, createDefaultVisionProject, createSpaceWithDefaultNode } from '../storage/indexedDbStore';
 import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
@@ -44,41 +46,110 @@ function DoorThumbnail({door,label,onEnter}:{door:Door;label:string;onEnter:()=>
   </div>;
 }
 function CloudView({cloud,rooms}:{cloud:LocalCloud;rooms?:Room[]}){
-  const ref=useRef<HTMLCanvasElement>(null);
-  const [yaw,setYaw]=useState(0),[pitch,setPitch]=useState(0);
+  const hostRef=useRef<HTMLDivElement>(null);
   const [selectedRoom,setSelectedRoom]=useState(cloud.roomClouds?.[0]?.roomId||'');
-  const drag=useRef<{x:number;y:number;id:number}|null>(null);
   const roomClouds=cloud.roomClouds||[];
   const activeRoom=roomClouds.find(room=>room.roomId===selectedRoom)||roomClouds[0];
   const points=activeRoom?.points||cloud.points;
+
   useEffect(()=>{
     if(!roomClouds.some(room=>room.roomId===selectedRoom))setSelectedRoom(roomClouds[0]?.roomId||'');
   },[roomClouds,selectedRoom]);
+
   useEffect(()=>{
-    const c=ref.current,ctx=c?.getContext('2d');if(!c||!ctx)return;
-    const w=c.width,h=c.height;
-    ctx.fillStyle='#111318';ctx.fillRect(0,0,w,h);
-    if(!points.length)return;
-    const center=points.reduce((a,p)=>[a[0]+p.x/points.length,a[1]+p.y/points.length,a[2]+p.z/points.length],[0,0,0]);
-    const radius=Math.max(0.01,...points.map(p=>Math.hypot(p.x-center[0],p.y-center[1],p.z-center[2])));
-    const projected=points.map(p=>{
-      const x=(p.x-center[0])/radius,y=(p.y-center[1])/radius,z=(p.z-center[2])/radius;
-      const xx=Math.cos(yaw)*x+Math.sin(yaw)*z,zz=-Math.sin(yaw)*x+Math.cos(yaw)*z;
-      return {...p,x:xx,y:Math.cos(pitch)*y-Math.sin(pitch)*zz,z:Math.sin(pitch)*y+Math.cos(pitch)*zz};
-    }).sort((a,b)=>a.z-b.z);
-    projected.forEach(p=>{const scale=0.9/(2.8-p.z);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(w/2+p.x*w*scale,h/2-p.y*w*scale,3.8,0,2*Math.PI);ctx.fill();});
-  },[points,yaw,pitch]);
+    const host=hostRef.current;
+    if(!host||!points.length)return;
+    let disposed=false;
+    let frame=0;
+    const scene=new THREE.Scene();
+    scene.background=new THREE.Color('#111318');
+    const camera=new THREE.PerspectiveCamera(55,1,0.001,1000);
+    const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'low-power'});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+    renderer.setClearColor('#111318',1);
+    renderer.domElement.className='block h-full w-full touch-none';
+    renderer.domElement.setAttribute('aria-label','نمای سه‌بعدی ابرنقاط بازسازی‌شده؛ برای چرخش و بزرگ‌نمایی لمس کنید');
+    host.replaceChildren(renderer.domElement);
+
+    const center=new THREE.Vector3();
+    for(const p of points)center.add(new THREE.Vector3(p.x,p.y,p.z));
+    center.multiplyScalar(1/points.length);
+    let radius=0;
+    for(const p of points)radius=Math.max(radius,new THREE.Vector3(p.x,p.y,p.z).distanceTo(center));
+    radius=Math.max(radius,0.01);
+    const positions=new Float32Array(points.length*3);
+    const colors=new Float32Array(points.length*3);
+    for(let i=0;i<points.length;i++){
+      const p=points[i],v=i*3;
+      positions[v]=(p.x-center.x)/radius;
+      positions[v+1]=(p.y-center.y)/radius;
+      positions[v+2]=(p.z-center.z)/radius;
+      const match=p.color.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
+      colors[v]=match?Number(match[1])/255:0.82;
+      colors[v+1]=match?Number(match[2])/255:0.84;
+      colors[v+2]=match?Number(match[3])/255:0.88;
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+    geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    geometry.computeBoundingSphere();
+    const material=new THREE.PointsMaterial({size:0.012,vertexColors:true,sizeAttenuation:true,transparent:false});
+    const cloudObject=new THREE.Points(geometry,material);
+    scene.add(cloudObject);
+
+    const grid=new THREE.GridHelper(2.4,12,0x59616d,0x303640);
+    grid.position.y=-0.72;
+    scene.add(grid);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x38404a,1.2));
+    camera.position.set(1.7,1.25,2.1);
+    camera.lookAt(0,0,0);
+    const controls=new OrbitControls(camera,renderer.domElement);
+    controls.enableDamping=true;
+    controls.dampingFactor=0.075;
+    controls.enablePan=true;
+    controls.minDistance=0.45;
+    controls.maxDistance=8;
+    controls.target.set(0,0,0);
+    controls.update();
+
+    const resize=()=>{
+      if(disposed)return;
+      const width=Math.max(1,host.clientWidth),height=Math.max(260,host.clientHeight);
+      renderer.setSize(width,height,false);
+      camera.aspect=width/height;
+      camera.updateProjectionMatrix();
+    };
+    const observer=new ResizeObserver(resize);
+    observer.observe(host);
+    resize();
+    const tick=()=>{
+      if(disposed)return;
+      controls.update();
+      renderer.render(scene,camera);
+      frame=window.requestAnimationFrame(tick);
+    };
+    tick();
+    return ()=>{
+      disposed=true;
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      controls.dispose();
+      geometry.dispose();
+      material.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      scene.clear();
+    };
+  },[points]);
+
   return <div className="space-y-2">
     {roomClouds.length>1&&<label className="block text-xs text-stone-300">نمای سه‌بعدی هر اتاق
-      <select value={activeRoom?.roomId||''} onChange={e=>{setSelectedRoom(e.target.value);setYaw(0);setPitch(0);}} className="mt-1 w-full rounded-xl bg-[#202329] border border-white/15 p-3 text-white">
+      <select value={activeRoom?.roomId||''} onChange={e=>setSelectedRoom(e.target.value)} className="mt-1 w-full rounded-xl bg-[#202329] border border-white/15 p-3 text-white">
         {roomClouds.map(room=><option key={room.roomId} value={room.roomId}>{rooms?.find(item=>item.id===room.roomId)?.name||room.roomId} · {room.points.length.toLocaleString('fa-IR')} نقطه</option>)}
       </select>
     </label>}
-    <canvas ref={ref} width={640} height={420} className="w-full rounded-2xl border border-white/10 touch-none"
-      onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY,id:e.pointerId};e.currentTarget.setPointerCapture(e.pointerId);}}
-      onPointerMove={e=>{if(!drag.current)return;setYaw(v=>v+(e.clientX-drag.current!.x)*0.012);setPitch(v=>Math.max(-1.5,Math.min(1.5,v+(e.clientY-drag.current!.y)*0.012)));drag.current={x:e.clientX,y:e.clientY,id:e.pointerId};}}
-      onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}/>
-    <p className="text-xs text-stone-400">ابرنقاط چندفریمی از جفت‌فریم‌های متوالی همین اتاق؛ مقیاس نسبی است و اندازه‌گیری متریک یا اتصال هندسی بین اتاق‌ها ادعا نمی‌شود.</p>
+    <div ref={hostRef} className="h-[min(62vh,520px)] min-h-[300px] w-full overflow-hidden rounded-2xl border border-white/10 bg-[#111318]"/>
+    <p className="text-xs text-stone-400">این نمایشگر ابرنقاط را در فضای سه‌بعدی واقعی WebGL نمایش می‌دهد؛ با یک انگشت بچرخانید و با دو انگشت بزرگ‌نمایی کنید. مقیاس فعلاً نسبی است و این مدل هنوز سطح پیوسته یا اندازه‌گیری متریک نیست.</p>
     {activeRoom&&<p className="text-[11px] text-stone-500">{activeRoom.pairCount} جفت فریم ادغام‌شده · {activeRoom.inliers.toLocaleString('fa-IR')} نقطه بازسازی‌شده</p>}
   </div>;
 }
