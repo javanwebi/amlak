@@ -429,12 +429,14 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,roomId,transition:true,metrics};
           await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
           lastHash.current=metrics.dHash||'';lastCaptured.current=time;stableTarget.current=null;
-          setStatus('عکس واضح مسیر ذخیره شد؛ برای عکس بعدی کمی جلوتر مکث کنید.');
+          const transitionFrames=(manifestRef.current?.frames||[]).filter(frame=>frame.transition&&frame.roomId===roomId&&frame.timestampMs>=((pendingRef.current?.time)||0)).length;
+          if(transitionFrames>=2){setStatus('دو تصویر واضح از مسیر ذخیره شد؛ ورود به ایستگاه بعدی...');await arrive();}
+          else setStatus('عکس واضح مسیر ذخیره شد؛ آرام جلو بروید و در نقطه بعد مکث کنید.');
           return;
         }
         if(!newTarget){
           stableTarget.current=null;
-          setStatus(target?'نقطه نارنجی را به مرکز نزدیک کنید؛ عکس‌برداری خودکار بعد از ثابت‌شدن انجام می‌شود.':'پوشش این فضا کامل شد؛ برای افزودن اتاق بعدی روی درگاه بزنید.');
+          setStatus(target?'نقطه زرد را به حلقه مرکزی نزدیک کنید؛ عکس‌برداری خودکار بعد از ثابت‌شدن انجام می‌شود.':'پوشش این فضا کامل شد؛ برای افزودن اتاق بعدی روی درگاه بزنید.');
           return;
         }
         if(!stableTarget.current||stableTarget.current.id!==directionKey){
@@ -618,18 +620,18 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-0">
           <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center">
             <div className="absolute left-0 right-0 h-px bg-gradient-to-l from-transparent via-white/35 to-transparent"/>
-            <div className="relative z-10 w-24 h-24 rounded-full border border-white/70 shadow-[0_0_0_999px_rgba(0,0,0,.08)] flex items-center justify-center">
-              <div className="w-3 h-3 rounded-full bg-white shadow-[0_0_0_7px_rgba(255,255,255,.16)]"/>
+            <div className="relative z-10 w-24 h-24 rounded-full border border-[#FACC15]/90 shadow-[0_0_0_999px_rgba(0,0,0,.08)] flex items-center justify-center">
+              <div className="w-3 h-3 rounded-full bg-[#FACC15] shadow-[0_0_0_7px_rgba(250,204,21,.2)]"/>
               <div className="absolute inset-2 rounded-full border border-dashed border-white/35"/>
             </div>
-            {poseAvailable&&nextTarget!==undefined&&<div className="absolute z-20 w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white bg-[#E56B1E] shadow-[0_0_28px_rgba(229,107,30,.95)] flex items-center justify-center text-white text-xs font-black" style={{left:(50+Math.max(-42,Math.min(42,yawDelta*.85)))+'%',top:(50-Math.max(-26,Math.min(26,pitchDelta*.7)))+'%'}}>{Math.abs(yawDelta)>15?(yawDelta>0?'←':'→'):Math.abs(pitchDelta)>15?(pitchDelta>0?'↑':'↓'):'●'}</div>}
+            {poseAvailable&&nextTarget!==undefined&&<div className="absolute z-20 w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[#FACC15] bg-[#FACC15] shadow-[0_0_28px_rgba(250,204,21,.95)] flex items-center justify-center text-black text-xs font-black" style={{left:(50+Math.max(-16,Math.min(16,yawDelta*.25)))+'%',top:(50-Math.max(-12,Math.min(12,pitchDelta*.22)))+'%'}}>{Math.abs(yawDelta)>8?(yawDelta>0?'←':'→'):Math.abs(pitchDelta)>8?(pitchDelta>0?'↑':'↓'):'●'}</div>}
           </div>
           <div dir="ltr" className="absolute left-3 right-3 top-1/2 translate-y-20 sm:translate-y-24 flex items-center justify-center gap-1.5 overflow-hidden">
             {slots.slice(0,Math.min(slots.length,18)).map((slot,index)=><span key={slot.id} className={'shrink-0 rounded-full transition-all duration-300 '+(capturedTargets.includes(slot.id)?'w-2.5 h-2.5 bg-emerald-400':slot.id===nextTarget?'w-5 h-5 bg-[#E56B1E] ring-4 ring-[#E56B1E]/25':'w-2 h-2 bg-white/35')}/>)}
           </div>
           <div className="absolute left-1/2 -translate-x-1/2 top-[calc(50%+7.5rem)] sm:top-[calc(50%+8.5rem)] rounded-full border border-white/15 bg-black/70 px-4 py-2 text-center backdrop-blur-md">
             <div className="text-sm font-black">{!poseAvailable?'حسگر جهت را فعال کنید':nextTarget===undefined?'پوشش این فضا کامل شد':'نقطه نارنجی را به مرکز نزدیک کنید'}</div>
-            <div className="text-[11px] text-white/70 mt-1">{nextTarget===undefined?'برای ساخت پیش‌نمایش سه‌بعدی آماده‌اید':nextLabel+' · ثبت عکس به‌صورت خودکار'}</div>
+            <div className="text-[11px] text-white/70 mt-1">{nextTarget===undefined?'برای ساخت پیش‌نمایش سه‌بعدی آماده‌اید':nextLabel+' · نقطه زرد را به مرکز بیاورید و ثابت بمانید'}</div>
           </div>
         </div>}
         <div className="pointer-events-none absolute inset-x-3 top-[max(5.5rem,env(safe-area-inset-top))] flex items-center justify-between gap-2">
@@ -640,7 +642,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         <div className="pointer-events-none absolute inset-x-4 bottom-36 sm:bottom-32">
           <div className="mx-auto max-w-md rounded-2xl border border-white/15 bg-[#101216]/85 backdrop-blur-xl p-4 text-center shadow-2xl">
             <div className="text-sm font-bold">{error||status}</div>
-            <div className="text-[11px] text-stone-300 mt-2">{!poseAvailable?'اجازه حسگر جهت گوشی را فعال کنید':scanDir==='floor'?'کف را آرام ثبت کنید':scanDir==='ceiling'?'سقف را آرام ثبت کنید':'در مرکز اتاق بمانید؛ گوشی را آهسته به سمت هدف بعدی بچرخانید.'}</div>
+            <div className="text-[11px] text-stone-300 mt-2">{!poseAvailable?'اجازه حسگر جهت گوشی را فعال کنید':scanDir==='floor'?'کف را آرام ثبت کنید':scanDir==='ceiling'?'سقف را آرام ثبت کنید':'نقطه زرد را به مرکز نزدیک کنید؛ پس از وضوح و مکث کوتاه عکس خودکار ذخیره می‌شود.'}</div>
           </div>
         </div>
         {doorDraft&&<div className="absolute inset-0 z-50 bg-[#101115]/95 flex flex-col justify-center p-4 gap-3 overflow-y-auto">
@@ -657,7 +659,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           <div className="rounded-xl bg-white/10 p-2 flex flex-col items-center gap-1"><Footprints size={18}/><span>ایستگاه‌ها · {rooms.length}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(floor?'bg-green-800':'bg-white/10')}><ChevronDown size={18}/><span>کف {floor?'✓':'در انتظار'}</span></div>
           <div className={'rounded-xl p-2 flex flex-col items-center gap-1 '+(ceiling?'bg-green-800':'bg-white/10')}><ChevronUp size={18}/><span>سقف {ceiling?'✓':'در انتظار'}</span></div>
-        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;const ready=transitionCount>=2;return <div className="space-y-2"><div className="text-center text-xs text-stone-200 rounded-xl bg-white/10 p-2">فریم‌های واضح مسیر: {transitionCount} از ۲ · {ready?'اتصال مسیر قابل بررسی است':'آرام عبور کنید و چند لحظه صبر کنید'}</div><button type="button" disabled={!ready||arrivingRef.current} onClick={()=>void arrive()} className="w-full p-3 rounded-xl bg-green-700 font-bold text-sm disabled:opacity-40">{ready?'رسیدم · ثبت ایستگاه جدید':'در حال ثبت مسیر...'}</button></div>;})()}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[58px] bg-[#E56B1E] text-white font-black flex items-center justify-center gap-2 shadow-lg shadow-[#E56B1E]/20"><Square size={20}/>{busy?'در حال ذخیره...':nextTarget===undefined?'پایان اسکن و ساخت پیش‌نمایش سه‌بعدی':'پایان و ذخیره برداشت'}</button>
+        </div>{!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full p-3 rounded-xl bg-green-700 text-sm font-bold">افزودن ایستگاه بعد در همین فضا</button>}{pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;const ready=transitionCount>=2;return <div className="space-y-2"><div className="text-center text-xs text-stone-200 rounded-xl bg-white/10 p-2">فریم‌های واضح مسیر: {transitionCount} از ۲ · {ready?'اتصال مسیر قابل بررسی است':'آرام عبور کنید و چند لحظه صبر کنید'}</div><div className="text-center text-xs text-emerald-200 rounded-xl bg-emerald-900/50 p-3">{ready?'دو فریم واضح ثبت شد؛ ورود خودکار به ایستگاه بعد...':'حرکت کنید؛ پس از دو عکس واضح، ایستگاه بعد خودکار فعال می‌شود.'}</div></div>;})()}<button disabled={busy||doorSaving} onClick={()=>void finish()} className="w-full rounded-2xl min-h-[58px] bg-[#E56B1E] text-white font-black flex items-center justify-center gap-2 shadow-lg shadow-[#E56B1E]/20"><Square size={20}/>{busy?'در حال ذخیره...':nextTarget===undefined?'پایان اسکن و ساخت پیش‌نمایش سه‌بعدی':'پایان و ذخیره برداشت'}</button>
       </footer>
     </>:<main className="flex-1 overflow-y-auto p-4 space-y-4 max-w-3xl w-full mx-auto">
       <div className="rounded-2xl border border-white/10 p-4 bg-white/5"><div className="flex items-center gap-2 text-green-300 font-bold"><CheckCircle2 size={20}/> {rooms.length} فضا · {frames.length} تصویر ذخیره‌شده</div><p className="text-xs leading-6 text-stone-300 mt-1">{status} · هیچ ویدیویی ضبط نمی‌شود؛ فقط عکس‌های تأییدشده ذخیره می‌شوند.</p>{error&&<p role="alert" className="text-red-300 text-xs mt-1">{error}</p>}</div>
