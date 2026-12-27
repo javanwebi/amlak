@@ -287,7 +287,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       const m:Manifest={version:1,id:freshId(),projectId,startedAt:now(),frames:[],chunks:[],mime:'',stopped:false,durationMs:0,rooms:[{...ROOT_ROOM,name:entryName.trim()||'درب ورودی'}],doors:[],activeRoomId:ROOT_ROOM.id};
       activeRoomRef.current=ROOT_ROOM.id;pendingRef.current=null;setPendingEntry(null);setSelectedRoom(ROOT_ROOM.id);setViewProject(null);setRoomViewOpen(false);
       await visionDb.saveBlobAssets([record(projectId,manifestKey(m.id),textBlob(m)),record(projectId,pointerKey(projectId),textBlob({id:m.id}))]);
-      publish(m);setSelected(0);setElapsed(0);setMode('route');setStage('capture');
+      publish(m);setSelected(0);setMode('route');setStage('capture');
       elapsedStart.current=performance.now();running.current=true;setRecording(true);stableTarget.current=null;setStatus('فقط عکس: هدف را به مرکز بیاورید و گوشی را ثابت نگه دارید؛ پس از واضح‌شدن تصویر، عکس خودکار ذخیره می‌شود.');
     }catch(err){
       stream.current?.getTracks().forEach(t=>t.stop());running.current=false;setRecording(false);setError(err instanceof Error?err.message:'دسترسی به دوربین ممکن نشد.');
