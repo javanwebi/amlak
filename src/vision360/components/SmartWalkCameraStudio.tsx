@@ -402,7 +402,7 @@ export function SmartWalkCameraStudio({
   };
   const completedSectorsCount = CAPTURE_DIRECTIONS_META.filter((m) => sectorComplete(m.direction)).length;
   const nextMissingSector = CAPTURE_DIRECTIONS_META.find((m) => !sectorComplete(m.direction));
-  const allSectorsCovered = completedSectorsCount === 6 && allGuidedTargetsCovered;
+  const allSectorsCovered = completedSectorsCount === 6 && (!sensorActive || allGuidedTargetsCovered);
 
   // Capture a single validated frame into IndexedDB
   const captureValidatedFrame = useCallback(
@@ -563,6 +563,7 @@ export function SmartWalkCameraStudio({
         framesRef.current = [...framesRef.current, record];
         if (!mountedRef.current) return;
         setFrames(framesRef.current);
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(45);
         setFlashTick(true);
         window.setTimeout(() => setFlashTick(false), 180);
         setLiveIssueType('ok');
