@@ -158,7 +158,7 @@ export function buildMultiRoomPointCloudGlb(input: {
     const posView = pushBuffer(new Uint8Array(positions.buffer), 34962);
     const colorView = pushBuffer(colors, 34962);
     const posAccessor = accessors.length;
-    accessors.push({ bufferView: posView, componentType: 5126, count: 9, type: 'VEC3' });
+    accessors.push({ bufferView: posView, componentType: 5126, count: 9, type: 'VEC3', min: [center[0] - 0.08, center[1], center[2] - 0.08], max: [center[0] + 0.08, center[1], center[2] + 0.08] });
     const colorAccessor = accessors.length;
     accessors.push({ bufferView: colorView, componentType: 5121, normalized: true, count: 9, type: 'VEC3' });
     meshes.push({ name: `درگاه ${label}`, primitives: [{ attributes: { POSITION: posAccessor, COLOR_0: colorAccessor }, mode: 0 }] });

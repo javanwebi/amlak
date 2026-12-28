@@ -24,7 +24,7 @@ export interface Spatial3DPipelineArchitecture {
 export const SPATIAL_3D_PIPELINE_ARCHITECTURE: Spatial3DPipelineArchitecture = {
   engineName: 'BamYazd Browser Multi-view Point Cloud',
   minimumRecommendedFramesPerRoom: 12,
-  minimumParallaxBaselineMeters: 0.1,
+  minimumParallaxBaselineMeters: 0,
   outputFormats: ['glb'],
   stages: [
     {

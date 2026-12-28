@@ -90,7 +90,7 @@ export function Spatial3DViewer({
         return response.json() as Promise<RemotePointCloudManifest>;
       })
       .then((manifest) => {
-        if (cancelled || manifest?.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' || !Array.isArray(manifest.rooms)) return;
+        if (cancelled || manifest?.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' || !Array.isArray(manifest.rooms) || !Array.isArray(manifest.doors)) return;
         setRemoteManifest(manifest);
         setSelectedRoomId(manifest.rooms[0]?.id || '');
       })
@@ -219,7 +219,7 @@ export function Spatial3DViewer({
               controls.target.copy(target);
               camera.position.set(target.x + 2.2, target.y + 1.5, target.z + 2.2);
               controls.update();
-              focusRoomRef.current(selectedRoomIdRef.current);
+              focusRoomRef.current?.(selectedRoomIdRef.current);
             const raycaster = new THREE.Raycaster();
             raycaster.params.Points = { threshold: 0.18 };
             const pointer = new THREE.Vector2();
