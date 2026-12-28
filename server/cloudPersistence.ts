@@ -97,7 +97,7 @@ export async function readImage(key:string, privateImage:boolean) {
 export async function ownsImages(userId:string, urls:string[], privateImage:boolean) {
   if(!urls.length)return true;const c=context.getStore();if(!c)throw new Error('missing request scope');
   const prefix=privateImage?'/api/uploads/private/':'/api/uploads/public/';
-  if(urls.some(u=>!u.startsWith(prefix)||!/^[-a-f0-9]+\.(jpg|png|webp)$/.test(u.slice(prefix.length))))return false;
+  if(urls.some(u=>!u.startsWith(prefix)||!/^[-a-f0-9]+\.(jpg|png|webp|glb|json)$/.test(u.slice(prefix.length))))return false;
   const keys=[...new Set(urls.map(u=>u.slice(prefix.length)))];
   const {rows}=await c.client.query(`select count(*)::int as n from ${c.schema}.upload_records where owner_id=$1 and private=$2 and object_key=any($3::text[])`,[userId,privateImage,keys]);
   return rows[0].n===keys.length;
