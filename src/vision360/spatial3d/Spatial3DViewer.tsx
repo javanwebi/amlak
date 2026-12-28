@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Terminal, Upload } from 'lucide-react';
+import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Upload } from 'lucide-react';
 import {
   SPATIAL_3D_PIPELINE_ARCHITECTURE,
   fetchSpatial3DStatus,
@@ -366,7 +366,7 @@ export function Spatial3DViewer({
       >
         <Loader2 className="w-7 h-7 text-[#ECB122] animate-spin" />
         <p className="text-xs sm:text-sm font-bold text-[#D4D4DF]">
-          در حال بررسی وضعیت پردازشگر COLMAP + 3D Gaussian Splatting...
+          در حال بارگذاری مدل فضایی سه‌بعدی و نقشه اتاق‌ها...
         </p>
       </div>
     );
@@ -384,7 +384,7 @@ export function Spatial3DViewer({
         </div>
         <div className="max-w-lg space-y-2.5">
           <h3 className="text-sm sm:text-base font-extrabold text-white">
-            مدل سه‌بعدی واقعی برای «{propertyTitle || 'این ملک'}» هنوز روی سرور GPU تولید نشده است
+            مدل فضایی سه‌بعدی برای «{propertyTitle || 'این ملک'}» هنوز آماده نشده است
           </h3>
           <p className="text-xs text-[#C4C4CE] leading-6">
             {modelError || status?.message}
@@ -393,18 +393,11 @@ export function Spatial3DViewer({
           <div className="rounded-xl bg-[#1B1B1F] border border-[#ECB122]/30 p-3 text-[11px] text-[#D4D4DF] text-right space-y-1.5">
             <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>مانع سخت‌افزاری سرور فعلی و روش اجرای موتور مستقل</span>
+              <span>بازسازی سبک بدون GPU پولی</span>
             </div>
             <p className="leading-5 text-[#B8B8C2]">
-              {SPATIAL_3D_PIPELINE_ARCHITECTURE.limitations.vercelServerlessFa}
+              عکس‌های واضح با تطبیق چندنمایی در مرورگر به ابرنقاط سه‌بعدی سبک تبدیل می‌شوند؛ بدون سرور CUDA و بدون GPU پولی. مقیاس و جای‌گذاری اتاق‌ها نسبی است و خروجی فعلی مش متراکم یا اندازه‌گیری متریک نیست.
             </p>
-            <div className="rounded-lg bg-[#141416] border border-white/10 p-2 font-mono text-[10px] text-[#ECB122] overflow-x-auto text-left dir-ltr">
-              <div className="flex items-center gap-1.5 text-[#9A9AA6] mb-1">
-                <Terminal className="w-3 h-3" />
-                <span>GPU Worker (spatial-processor/):</span>
-              </div>
-              <code>docker build -f Dockerfile.cuda -t bamyazd-spatial . && docker run --gpus all -p 8787:8787 bamyazd-spatial</code>
-            </div>
           </div>
         </div>
 
