@@ -192,6 +192,17 @@ export function Spatial3DViewer({
           (gltf) => {
             if (disposed) return;
             const root = gltf.scene;
+            root.traverse((object) => {
+              if (object instanceof THREE.Points) {
+                const materials = Array.isArray(object.material) ? object.material : [object.material];
+                for (const material of materials) {
+                  if (material instanceof THREE.PointsMaterial) {
+                    material.size = 0.035;
+                    material.sizeAttenuation = true;
+                  }
+                }
+              }
+            });
             const box = new THREE.Box3().setFromObject(root);
             const center = box.getCenter(new THREE.Vector3());
             modelCenterRef.current = [center.x, center.y, center.z];
