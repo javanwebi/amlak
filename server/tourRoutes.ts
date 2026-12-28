@@ -35,7 +35,7 @@ import type {
   VirtualTourRecord,
 } from '../src/tour360/types.ts';
 import type { JsonDatabaseSchema, PropertyType, UserRecord } from '../src/types.ts';
-import { cloudMode, ownsImages } from './cloudPersistence.ts';
+import { cloudMode, ownsImages, writeImage } from './cloudPersistence.ts';
 import { appendAuditLog, loadDb, saveDb } from './repository.ts';
 import {
   TOURS_STORAGE_ROOT,
@@ -341,6 +341,70 @@ export function registerVirtualTourRoutes(app: Express): void {
         ? 'سرویس پردازش سه‌بعدی GPU (COLMAP + 3D Gaussian Splatting) پیکربندی شده و آماده دریافت اسکن است.'
         : 'موتور بازسازی سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) نیازمند سرور CUDA/GPU مجزا است و روی Vercel یا مرورگر گوشی اجرا نمی‌شود.',
     });
+  });
+
+  // 3b. Store a browser-reconstructed multi-room point-cloud model without a paid GPU worker.
+  app.post('/api/tours/:propertyId/spatial-assets', async (req: AuthedRequest, res) => {
+    const propertyId = req.params.propertyId;
+    if (!isSafeStorageSegment(propertyId)) {
+      res.status(400).json({ error: 'شناسه ملک نامعتبر است.' });
+      return;
+    }
+    const perm = canManagePropertyTour(req, propertyId);
+    if (!perm.allowed || !req.authUser) {
+      res.status(req.authUser ? 403 : 401).json({ error: perm.reason || 'ورود الزامی است.' });
+      return;
+    }
+    const fileName = req.body?.fileName;
+    const contentType = req.body?.contentType;
+    const base64 = typeof req.body?.base64 === 'string' ? req.body.base64 : '';
+    const isModel = fileName === 'scene.glb' && contentType === 'model/gltf-binary';
+    const isManifest = fileName === 'spatial_manifest.json' && contentType === 'application/json';
+    if ((!isModel && !isManifest) || !base64 || base64.length > 3_400_000) {
+      res.status(400).json({ error: 'فایل مدل یا مانیفست معتبر نیست یا از سقف حجم مجاز بیشتر است.' });
+      return;
+    }
+    const content = Buffer.from(base64, 'base64');
+    if (!content.length || content.length > 2_500_000) {
+      res.status(400).json({ error: 'حجم هر فایل فضایی باید کمتر از ۲٫۵ مگابایت باشد.' });
+      return;
+    }
+    if (isModel) {
+      if (content.length < 20 || content.toString('ascii', 0, 4) !== 'glTF' || content.readUInt32LE(4) !== 2 || content.readUInt32LE(8) !== content.length) {
+        res.status(400).json({ error: 'ساختار فایل GLB معتبر نیست.' });
+        return;
+      }
+    } else {
+      try {
+        const manifest = JSON.parse(content.toString('utf8')) as Record<string, unknown>;
+        if (manifest.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' || !Array.isArray(manifest.rooms) || manifest.rooms.length > 32 || !Array.isArray(manifest.doors) || manifest.doors.length > 64) {
+          res.status(400).json({ error: 'ساختار مانیفست فضایی معتبر نیست.' });
+          return;
+        }
+      } catch {
+        res.status(400).json({ error: 'مانیفست فضایی JSON معتبر نیست.' });
+        return;
+      }
+    }
+
+    const ext = isModel ? '.glb' : '.json';
+    const key = `${crypto.randomUUID()}${ext}`;
+    const mime = isModel ? 'model/gltf-binary' : 'application/json';
+    try {
+      if (cloudMode) {
+        await writeImage({ id: `sp-${crypto.randomUUID()}`, key, ownerId: req.authUser.id, private: false, mime, content });
+      } else {
+        const dir = path.join(TOURS_STORAGE_ROOT, propertyId, 'spatial');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, isModel ? 'scene.glb' : 'spatial_manifest.json'), content);
+      }
+      const url = cloudMode
+        ? `/api/uploads/public/${key}`
+        : `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/${isModel ? 'scene.glb' : 'spatial_manifest.json'}`;
+      res.status(201).json({ id: key, url, size: content.length, mime });
+    } catch (err) {
+      res.status(503).json({ error: err instanceof Error ? err.message : 'ذخیره فایل فضایی ناموفق بود.' });
+    }
   });
 
   // 4. Get Single Property Virtual Tour (+ resumable sessions if staff/owner; enforces draft/published privacy)
@@ -838,6 +902,40 @@ export function registerVirtualTourRoutes(app: Express): void {
 
     if (body.engine === 'smart_panorama' || body.engine === 'spatial_3d') {
       tour.engine = body.engine;
+    }
+
+    if (body.spatial3d && typeof body.spatial3d === 'object') {
+      const spatial = body.spatial3d as Record<string, unknown>;
+      const modelUrl = typeof spatial.modelUrl === 'string' ? spatial.modelUrl.trim() : '';
+      const manifestUrl = typeof spatial.manifestUrl === 'string' ? spatial.manifestUrl.trim() : '';
+      const validCloudAsset = (url: string, suffix: string) =>
+        /^\\/api\\/uploads\\/public\\/[a-f0-9-]+\\.(glb|json)$/i.test(url) && url.endsWith(suffix);
+      const validLocalAsset = (url: string, suffix: string) =>
+        url.startsWith(`/api/tours/media/${encodeURIComponent(propertyId)}/spatial/`) && url.endsWith(suffix);
+      if (spatial.status === 'ready' && spatial.format === 'glb' &&
+          (validCloudAsset(modelUrl, '.glb') || validLocalAsset(modelUrl, 'scene.glb')) &&
+          (validCloudAsset(manifestUrl, '.json') || validLocalAsset(manifestUrl, 'spatial_manifest.json'))) {
+        if (cloudMode) {
+          const owned = await ownsImages(req.authUser!.id, [modelUrl, manifestUrl], false).catch(() => false);
+          if (!owned) {
+            res.status(400).json({ error: 'فایل مدل سه‌بعدی باید متعلق به حساب کاربری شما باشد.' });
+            return;
+          }
+        }
+        tour.spatial3d = {
+          enabled: true,
+          status: 'ready',
+          endpointConfigured: false,
+          format: 'glb',
+          modelUrl,
+          assetUrl: modelUrl,
+          manifestUrl,
+          registeredImages: Math.max(0, Math.min(480, Math.round(Number(spatial.registeredImages) || 0))),
+          sparsePointsCount: Math.max(0, Math.min(48000, Math.round(Number(spatial.sparsePointsCount) || 0))),
+          message: 'ابرنقاط سه‌بعدی چنداتاقه روی دستگاه مشتری بازسازی و ذخیره شده است؛ مقیاس نسبی است.',
+        };
+        tour.engine = 'spatial_3d';
+      }
     }
 
     if (
@@ -1433,7 +1531,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     const { propertyId, filename } = req.params;
     if (
       !isSafeStorageSegment(propertyId) ||
-      !['scene.splat', 'point_cloud.ply', 'spatial_manifest.json'].includes(filename)
+      !['scene.splat', 'point_cloud.ply', 'spatial_manifest.json', 'scene.glb'].includes(filename)
     ) {
       res.status(400).json({ error: 'نام فایل مجاز نیست.' });
       return;
@@ -1445,7 +1543,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     }
     res.setHeader(
       'Content-Type',
-      filename.endsWith('.json') ? 'application/json; charset=utf-8' : 'application/octet-stream'
+      filename.endsWith('.json') ? 'application/json; charset=utf-8' : filename.endsWith('.glb') ? 'model/gltf-binary' : 'application/octet-stream'
     );
     res.sendFile(target);
   });
