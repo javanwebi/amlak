@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Upload } from 'lucide-react';
 import {
-  SPATIAL_3D_PIPELINE_ARCHITECTURE,
   fetchSpatial3DStatus,
   type Spatial3DStatusResponse,
 } from './spatial3dService';
