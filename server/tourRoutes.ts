@@ -325,7 +325,7 @@ export function registerVirtualTourRoutes(app: Express): void {
       engine: available ? 'spatial_3d' : 'smart_panorama',
       available,
       endpointConfigured: Boolean(endpoint),
-      pipeline: hasReadyModel && tour?.spatial3d?.format === 'glb' ? 'browser_multiview_sparse_point_cloud' : 'colmap_sfm_plus_3d_gaussian_splatting',
+      pipeline: 'browser_multiview_sparse_point_cloud',
       status: tour?.spatial3d?.status || (endpoint ? 'idle' : 'unavailable'),
       jobId: tour?.spatial3d?.jobId,
       modelUrl: tour?.spatial3d?.modelUrl,
@@ -334,14 +334,14 @@ export function registerVirtualTourRoutes(app: Express): void {
       format: tour?.spatial3d?.format,
       registeredImages: tour?.spatial3d?.registeredImages,
       sparsePointsCount: tour?.spatial3d?.sparsePointsCount,
-      requiresGpuWorker: !(hasReadyModel && tour?.spatial3d?.format === 'glb'),
+      requiresGpuWorker: false,
       note: hasReadyModel && tour?.spatial3d?.format === 'glb'
         ? 'ابرنقاط سه‌بعدی چنداتاقه با تطبیق چندنمایی در مرورگر ساخته شده است؛ حرکت بین اتاق‌ها فعال است اما مقیاس نسبی است و مش متراکم نیست.'
         : hasReadyModel
         ? 'مدل سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) آماده بازدید است.'
         : endpoint
         ? 'سرویس پردازش سه‌بعدی GPU (COLMAP + 3D Gaussian Splatting) پیکربندی شده و آماده دریافت اسکن است.'
-        : 'موتور بازسازی سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) نیازمند سرور CUDA/GPU مجزا است و روی Vercel یا مرورگر گوشی اجرا نمی‌شود.',
+        : 'مدل ابرنقاط سه‌بعدی هنوز ساخته نشده است؛ برداشت عکس و بازسازی چندنمایی در مرورگر انجام می‌شود و به GPU پولی نیاز ندارد.',
     });
   });
 
