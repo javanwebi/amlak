@@ -156,6 +156,7 @@ export function buildMultiRoomPointCloudGlb(input: {
   header.setUint32(binHeader + 4, 0x004e4942, true);
   new Uint8Array(glb, binHeader + 8, binary.byteLength).set(binary);
 
+  const includedRoomIds = new Set(filtered.filter((item) => item.points.length).map((item) => item.room.id));
   const manifest: MultiRoomPointCloudManifest = {
     version: 1,
     engine: 'client-multiview-sparse-point-cloud',
@@ -169,7 +170,7 @@ export function buildMultiRoomPointCloudGlb(input: {
       pairCount: item.pairCount,
       inliers: item.inliers,
     })),
-    doors: input.doors.filter((door) => door.arrivalTime !== undefined).map((door) => ({
+    doors: input.doors.filter((door) => door.arrivalTime !== undefined && includedRoomIds.has(door.sourceId) && includedRoomIds.has(door.targetId)).map((door) => ({
       id: door.id,
       sourceId: door.sourceId,
       targetId: door.targetId,
