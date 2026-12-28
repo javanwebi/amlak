@@ -22,6 +22,8 @@ import { api } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { toPersianDigits } from '../utils/propertyLogic';
 import { HandheldCameraEngine } from './HandheldCameraEngine';
+import type { VisionProject } from '../vision360/types';
+import { syncVisionProjectToCloud } from '../vision360/storage/cloudSync';
 import {
   CAPTURE_CHECKLIST_STEPS,
   MANDATORY_INTERIOR_SCENE_ID,
@@ -38,6 +40,9 @@ import type {
   VirtualTourRecord,
 } from './types';
 
+const OneTakeTourStudio = lazy(() =>
+  import('../vision360/components/OneTakeTourStudio').then((m) => ({ default: m.OneTakeTourStudio }))
+);
 const HotspotEditorCanvas = lazy(() =>
   import('./HotspotEditorCanvas').then((m) => ({ default: m.HotspotEditorCanvas }))
 );
@@ -96,6 +101,7 @@ export function VirtualTourBuilderSection({
   const [publishing, setPublishing] = useState(false);
   const [creatingSessionForRoom, setCreatingSessionForRoom] = useState<string | null>(null);
   const [activeCameraSession, setActiveCameraSession] = useState<TourCaptureSession | null>(null);
+  const [activeOneTakeStudio, setActiveOneTakeStudio] = useState(false);
 
   const [activeSceneId, setActiveSceneId] = useState<string>(MANDATORY_START_SCENE_ID);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -193,30 +199,29 @@ export function VirtualTourBuilderSection({
     }
   };
 
+  // All new captures enter the photo-only One-Take studio. The legacy frame uploader
+  // remains available for existing sessions, but is no longer the default customer flow.
   const handleOpenHandheldCapture = async (params: {
     roomId: string;
     roomType: TourSceneType;
     roomName: string;
   }) => {
-    setCreatingSessionForRoom(params.roomId);
-    try {
-      const res = await api.createOrResumeCaptureSession(propertyId, {
-        roomId: params.roomId,
-        roomType: params.roomType,
-        roomName: params.roomName,
-        hfovDeg: 62,
-        vfovDeg: 50,
-      });
-      setSessions((prev) => {
-        const filtered = prev.filter((s) => s.sessionId !== res.session.sessionId);
-        return [res.session, ...filtered];
-      });
-      setActiveCameraSession(res.session);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'خطا در شروع استودیوی دوربین.', 'error');
-    } finally {
-      setCreatingSessionForRoom(null);
-    }
+    void params;
+    setActiveOneTakeStudio(true);
+  };
+
+  const handleOneTakeTourApproved = async (project: VisionProject): Promise<string> => {
+    const synced = await syncVisionProjectToCloud({
+      project,
+      targetPropertyId: propertyId,
+      publishIfValid: false,
+      onProgress: (message) => notify(message, 'info'),
+    });
+    setTour(synced.tour);
+    onTourChange?.(synced.tour);
+    setActiveSceneId(synced.tour.startSceneId || MANDATORY_START_SCENE_ID);
+    setActiveOneTakeStudio(false);
+    return `برداشت جدید با موفقیت به سرور منتقل شد؛ ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. وضعیت انتشار: پیش‌نویس؛ برای انتشار، کنترل انتشار را بررسی کنید.`;
   };
 
   const handleTriggerStitch = async (session: TourCaptureSession, isRetry = false) => {
@@ -882,7 +887,19 @@ export function VirtualTourBuilderSection({
         </div>
       )}
 
-      {/* Fullscreen In-Browser Handheld Camera Engine Modal */}
+      {/* Active photo-only capture and local spatial reconstruction studio */}
+      {activeOneTakeStudio && (
+        <Suspense fallback={<div className="fixed inset-0 z-[9998] bg-[#090D12] text-white flex items-center justify-center">در حال آماده‌سازی دوربین و استودیوی ثبت هوشمند...</div>}>
+          <OneTakeTourStudio
+            projectId={propertyId}
+            title={propertyTitle}
+            onClose={() => setActiveOneTakeStudio(false)}
+            onTourApproved={handleOneTakeTourApproved}
+          />
+        </Suspense>
+      )}
+
+      {/* Legacy session viewer retained only for resumable sessions created before this migration. */}
       {activeCameraSession && (
         <HandheldCameraEngine
           propertyId={propertyId}
