@@ -128,8 +128,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  uploadSpatialAsset: (propertyId: string, payload: { fileName: 'scene.glb' | 'spatial_manifest.json'; contentType: 'model/gltf-binary' | 'application/json'; base64: string }) =>
-    request<{ id: string; url: string; size: number; mime: string }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-assets`, {
+  uploadSpatialAsset: (propertyId: string, payload: { modelBase64: string; manifestBase64: string }) =>
+    request<{
+      model: { id: string; url: string; size: number; mime: string };
+      manifest: { id: string; url: string; size: number; mime: string };
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-assets`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

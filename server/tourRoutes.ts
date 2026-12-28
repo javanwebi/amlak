@@ -35,7 +35,7 @@ import type {
   VirtualTourRecord,
 } from '../src/tour360/types.ts';
 import type { JsonDatabaseSchema, PropertyType, UserRecord } from '../src/types.ts';
-import { cloudMode, ownsImages, writeImage } from './cloudPersistence.ts';
+import { cloudMode, ownsImages, writeSpatialAsset } from './cloudPersistence.ts';
 import { appendAuditLog, loadDb, saveDb } from './repository.ts';
 import {
   TOURS_STORAGE_ROOT,
@@ -345,7 +345,7 @@ export function registerVirtualTourRoutes(app: Express): void {
     });
   });
 
-  // 3b. Store a browser-reconstructed multi-room point-cloud model without a paid GPU worker.
+  // 3b. Atomically store a browser-reconstructed multi-room point-cloud model without a paid GPU worker.
   app.post('/api/tours/:propertyId/spatial-assets', async (req: AuthedRequest, res) => {
     const propertyId = req.params.propertyId;
     if (!isSafeStorageSegment(propertyId)) {
@@ -357,53 +357,57 @@ export function registerVirtualTourRoutes(app: Express): void {
       res.status(req.authUser ? 403 : 401).json({ error: perm.reason || 'ورود الزامی است.' });
       return;
     }
-    const fileName = req.body?.fileName;
-    const contentType = req.body?.contentType;
-    const base64 = typeof req.body?.base64 === 'string' ? req.body.base64 : '';
-    const isModel = fileName === 'scene.glb' && contentType === 'model/gltf-binary';
-    const isManifest = fileName === 'spatial_manifest.json' && contentType === 'application/json';
-    if ((!isModel && !isManifest) || !base64 || base64.length > 3_400_000) {
+    const modelBase64 = typeof req.body?.modelBase64 === 'string' ? req.body.modelBase64 : '';
+    const manifestBase64 = typeof req.body?.manifestBase64 === 'string' ? req.body.manifestBase64 : '';
+    if (!modelBase64 || modelBase64.length > 3_400_000 || !manifestBase64 || manifestBase64.length > 180_000) {
       res.status(400).json({ error: 'فایل مدل یا مانیفست معتبر نیست یا از سقف حجم مجاز بیشتر است.' });
       return;
     }
-    const content = Buffer.from(base64, 'base64');
-    if (!content.length || content.length > 2_500_000) {
-      res.status(400).json({ error: 'حجم هر فایل فضایی باید کمتر از ۲٫۵ مگابایت باشد.' });
+    const modelContent = Buffer.from(modelBase64, 'base64');
+    const manifestContent = Buffer.from(manifestBase64, 'base64');
+    if (!modelContent.length || modelContent.length > 2_500_000 ||
+        modelContent.length < 20 || modelContent.toString('ascii', 0, 4) !== 'glTF' ||
+        modelContent.readUInt32LE(4) !== 2 || modelContent.readUInt32LE(8) !== modelContent.length) {
+      res.status(400).json({ error: 'ساختار فایل GLB معتبر نیست.' });
       return;
     }
-    if (isModel) {
-      if (content.length < 20 || content.toString('ascii', 0, 4) !== 'glTF' || content.readUInt32LE(4) !== 2 || content.readUInt32LE(8) !== content.length) {
-        res.status(400).json({ error: 'ساختار فایل GLB معتبر نیست.' });
+    try {
+      const manifest = JSON.parse(manifestContent.toString('utf8')) as Record<string, unknown>;
+      if (manifest.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' ||
+          !Array.isArray(manifest.rooms) || manifest.rooms.length > 32 ||
+          !Array.isArray(manifest.doors) || manifest.doors.length > 64) {
+        res.status(400).json({ error: 'ساختار مانیفست فضایی معتبر نیست.' });
         return;
       }
-    } else {
-      try {
-        const manifest = JSON.parse(content.toString('utf8')) as Record<string, unknown>;
-        if (manifest.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' || !Array.isArray(manifest.rooms) || manifest.rooms.length > 32 || !Array.isArray(manifest.doors) || manifest.doors.length > 64) {
-          res.status(400).json({ error: 'ساختار مانیفست فضایی معتبر نیست.' });
-          return;
-        }
-      } catch {
-        res.status(400).json({ error: 'مانیفست فضایی JSON معتبر نیست.' });
-        return;
-      }
+    } catch {
+      res.status(400).json({ error: 'مانیفست فضایی JSON معتبر نیست.' });
+      return;
     }
 
-    const ext = isModel ? '.glb' : '.json';
-    const key = `${crypto.randomUUID()}${ext}`;
-    const mime = isModel ? 'model/gltf-binary' : 'application/json';
+    const modelKey = `${crypto.createHash('sha256').update(`bamyazd:${propertyId}:scene.glb`).digest('hex').slice(0, 32)}.glb`;
+    const manifestKey = `${crypto.createHash('sha256').update(`bamyazd:${propertyId}:spatial_manifest.json`).digest('hex').slice(0, 32)}.json`;
+    const modelMime = 'model/gltf-binary';
+    const manifestMime = 'application/json';
     try {
+      let modelUrl: string;
+      let manifestUrl: string;
       if (cloudMode) {
-        await writeImage({ id: `sp-${crypto.randomUUID()}`, key, ownerId: req.authUser.id, private: false, mime, content });
+        await writeSpatialAsset({ id: `sp-${crypto.randomUUID()}`, key: modelKey, ownerId: req.authUser.id, mime: modelMime, content: modelContent });
+        await writeSpatialAsset({ id: `sp-${crypto.randomUUID()}`, key: manifestKey, ownerId: req.authUser.id, mime: manifestMime, content: manifestContent });
+        modelUrl = `/api/uploads/public/${modelKey}`;
+        manifestUrl = `/api/uploads/public/${manifestKey}`;
       } else {
         const dir = path.join(TOURS_STORAGE_ROOT, propertyId, 'spatial');
         fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, isModel ? 'scene.glb' : 'spatial_manifest.json'), content);
+        fs.writeFileSync(path.join(dir, 'scene.glb'), modelContent);
+        fs.writeFileSync(path.join(dir, 'spatial_manifest.json'), manifestContent);
+        modelUrl = `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/scene.glb`;
+        manifestUrl = `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/spatial_manifest.json`;
       }
-      const url = cloudMode
-        ? `/api/uploads/public/${key}`
-        : `/api/tours/media/${encodeURIComponent(propertyId)}/spatial/${isModel ? 'scene.glb' : 'spatial_manifest.json'}`;
-      res.status(201).json({ id: key, url, size: content.length, mime });
+      res.status(201).json({
+        model: { id: modelKey, url: modelUrl, size: modelContent.length, mime: modelMime },
+        manifest: { id: manifestKey, url: manifestUrl, size: manifestContent.length, mime: manifestMime },
+      });
     } catch (err) {
       res.status(503).json({ error: err instanceof Error ? err.message : 'ذخیره فایل فضایی ناموفق بود.' });
     }

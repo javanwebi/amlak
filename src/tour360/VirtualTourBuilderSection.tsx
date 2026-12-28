@@ -256,18 +256,7 @@ export function VirtualTourBuilderSection({
       blobToBase64(spatialPackage.model),
       blobToBase64(spatialPackage.manifest),
     ]);
-    const [modelAsset, manifestAsset] = await Promise.all([
-      api.uploadSpatialAsset(propertyId, {
-        fileName: 'scene.glb',
-        contentType: 'model/gltf-binary',
-        base64: modelBase64,
-      }),
-      api.uploadSpatialAsset(propertyId, {
-        fileName: 'spatial_manifest.json',
-        contentType: 'application/json',
-        base64: manifestBase64,
-      }),
-    ]);
+    const assets = await api.uploadSpatialAsset(propertyId, { modelBase64, manifestBase64 });
     const saved = await api.saveVirtualTour(propertyId, {
       propertyType: synced.tour.propertyType,
       engine: 'spatial_3d',
@@ -282,9 +271,9 @@ export function VirtualTourBuilderSection({
         status: 'ready',
         endpointConfigured: false,
         format: 'glb',
-        modelUrl: modelAsset.url,
-        assetUrl: modelAsset.url,
-        manifestUrl: manifestAsset.url,
+        modelUrl: assets.model.url,
+        assetUrl: assets.model.url,
+        manifestUrl: assets.manifest.url,
         registeredImages: spatial.registeredImages,
         sparsePointsCount: spatialPackage.pointCount,
         message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',

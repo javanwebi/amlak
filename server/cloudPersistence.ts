@@ -86,11 +86,20 @@ export async function cloudDatabaseMiddleware(req: Request,res: Response,next: N
 export async function writeImage(params:{id:string; key:string; ownerId:string; private:boolean; mime:string; content:Buffer}) {
   const c=context.getStore();if(!c?.write)throw new Error('missing write scope');
   const { rows }=await c.client.query(`select count(*)::int as n,coalesce(sum(octet_length(content)),0)::bigint as total from ${c.schema}.upload_records where owner_id=$1`,[params.ownerId]);
-  const spatialAsset = /\.(glb|json)$/i.test(params.key);
-  const maxBytes = spatialAsset ? 35 : 30;
-  if(Number(rows[0].n)>=(spatialAsset?63:60)||Number(rows[0].total)+params.content.length>maxBytes*1024*1024)throw new Error('سقف فضای تصاویر و مدل‌های فضایی حساب شما پر شده است.');
+  if(Number(rows[0].n)>=60||Number(rows[0].total)+params.content.length>30*1024*1024)throw new Error('سقف فضای تصاویر حساب شما پر شده است.');
   await c.client.query(`insert into ${c.schema}.upload_records(id,object_key,owner_id,private,mime_type,content) values($1,$2,$3,$4,$5,$6)`,[params.id,params.key,params.ownerId,params.private,params.mime,params.content]);
 }
+
+export async function writeSpatialAsset(params:{id:string; key:string; ownerId:string; mime:string; content:Buffer}) {
+  const c=context.getStore();if(!c?.write)throw new Error('missing write scope');
+  // Spatial model keys are deterministic per property, so a rescan replaces only
+  // that property's previous model/manifest instead of consuming more user quota.
+  await c.client.query(`delete from ${c.schema}.upload_records where object_key=$1 and private=false`,[params.key]);
+  const { rows }=await c.client.query(`select count(*)::int as n,coalesce(sum(octet_length(content)),0)::bigint as total from ${c.schema}.upload_records where owner_id=$1`,[params.ownerId]);
+  if(Number(rows[0].n)>=63||Number(rows[0].total)+params.content.length>35*1024*1024)throw new Error('سقف فضای مدل‌های فضایی حساب شما پر شده است.');
+  await c.client.query(`insert into ${c.schema}.upload_records(id,object_key,owner_id,private,mime_type,content) values($1,$2,$3,false,$4,$5)`,[params.id,params.key,params.ownerId,params.mime,params.content]);
+}
+
 export async function readImage(key:string, privateImage:boolean) {
   const c=context.getStore();if(!c)throw new Error('missing request scope');
   const {rows}=await c.client.query(`select mime_type,content from ${c.schema}.upload_records where object_key=$1 and private=$2`,[key,privateImage]);
