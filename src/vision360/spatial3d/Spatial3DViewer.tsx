@@ -53,6 +53,7 @@ export function Spatial3DViewer({
   const modelCenterRef = useRef<[number, number, number]>([0, 0, 0]);
   const [remoteManifest, setRemoteManifest] = useState<RemotePointCloudManifest | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState('');
+  const selectedRoomIdRef = useRef('');
 
   // Local inspection support for GPU-generated .splat / .ply + spatial_manifest.json outputs
   const [localModelBuffer, setLocalModelBuffer] = useState<ArrayBuffer | null>(null);
@@ -207,7 +208,8 @@ export function Spatial3DViewer({
               controls.target.copy(target);
               camera.position.set(target.x + 2.2, target.y + 1.5, target.z + 2.2);
               controls.update();
-              requestRender();
+              focusRoomRef.current(selectedRoomIdRef.current);
+            requestRender();
             };
             requestRender();
           },
@@ -301,6 +303,7 @@ export function Spatial3DViewer({
   };
 
   useEffect(() => {
+    selectedRoomIdRef.current = selectedRoomId;
     if (selectedRoomId) focusRoomRef.current?.(selectedRoomId);
   }, [selectedRoomId, remoteManifest]);
 
