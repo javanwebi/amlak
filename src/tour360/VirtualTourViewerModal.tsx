@@ -153,6 +153,13 @@ export function VirtualTourViewerModal({
       .finally(() => {
         if (!cancelled) setLoadingTourData(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, initialTour]);
+
+  useEffect(() => {
+    let cancelled = false;
     fetchSpatial3DStatus(propertyId).then((st) => {
       if (!cancelled) {
         setSpatialStatus(st);
@@ -161,10 +168,8 @@ export function VirtualTourViewerModal({
         }
       }
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [propertyId, initialTour]);
+    return () => { cancelled = true; };
+  }, [propertyId]);
 
   const effectivePropertyType = propertyType ?? tour?.propertyType;
   const needInteriorHall = requiresResidentialEntryHall(effectivePropertyType);
