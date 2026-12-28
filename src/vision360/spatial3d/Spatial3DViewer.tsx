@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Terminal, Upload } from 'lucide-react';
+import { AlertTriangle, Box, Eye, Loader2, RotateCcw, Upload } from 'lucide-react';
 import {
-  SPATIAL_3D_PIPELINE_ARCHITECTURE,
   fetchSpatial3DStatus,
   type Spatial3DStatusResponse,
 } from './spatial3dService';
 import { GaussianSplatViewer } from './GaussianSplatViewer';
 import type { SpatialManifest } from './splatParser';
+
+interface RemotePointCloudManifest {
+  version: 1;
+  engine: 'client-multiview-sparse-point-cloud';
+  coordinateScale: 'relative';
+  pointCount: number;
+  rooms: Array<{ id: string; name: string; center: [number, number, number]; pointCount: number }>;
+  doors: Array<{ id: string; sourceId: string; targetId: string; label: string; connected: boolean }>;
+  limitations?: string[];
+}
 
 export interface Spatial3DViewerProps {
   propertyId?: string;
@@ -39,6 +48,11 @@ export function Spatial3DViewer({
   const [status, setStatus] = useState<Spatial3DStatusResponse | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+  const focusRoomRef = useRef<((roomId: string) => void) | null>(null);
+  const modelCenterRef = useRef<[number, number, number]>([0, 0, 0]);
+  const [remoteManifest, setRemoteManifest] = useState<RemotePointCloudManifest | null>(null);
+  const [selectedRoomId, setSelectedRoomId] = useState('');
+  const selectedRoomIdRef = useRef('');
 
   // Local inspection support for GPU-generated .splat / .ply + spatial_manifest.json outputs
   const [localModelBuffer, setLocalModelBuffer] = useState<ArrayBuffer | null>(null);
@@ -61,6 +75,30 @@ export function Spatial3DViewer({
       cancelled = true;
     };
   }, [propertyId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const url = status?.spatial3d?.manifestUrl;
+    if (!url) {
+      setRemoteManifest(null);
+      setSelectedRoomId('');
+      return;
+    }
+    void fetch(url, { credentials: 'include' })
+      .then((response) => {
+        if (!response.ok) throw new Error('Spatial manifest unavailable');
+        return response.json() as Promise<RemotePointCloudManifest>;
+      })
+      .then((manifest) => {
+        if (cancelled || manifest?.version !== 1 || manifest.engine !== 'client-multiview-sparse-point-cloud' || !Array.isArray(manifest.rooms) || !Array.isArray(manifest.doors)) return;
+        setRemoteManifest(manifest);
+        setSelectedRoomId(manifest.rooms[0]?.id || '');
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteManifest(null);
+      });
+    return () => { cancelled = true; };
+  }, [status?.spatial3d?.manifestUrl]);
 
   const remoteFormat = status?.spatial3d?.format;
   const hasRemoteGaussian = Boolean(
@@ -135,6 +173,7 @@ export function Spatial3DViewer({
         scene.add(dir);
 
         let needsRender = true;
+        let handleDoorClick: ((event: MouseEvent) => void) | null = null;
         const requestRender = () => {
           needsRender = true;
         };
@@ -153,10 +192,52 @@ export function Spatial3DViewer({
           (gltf) => {
             if (disposed) return;
             const root = gltf.scene;
+            root.traverse((object) => {
+              if (object instanceof THREE.Points) {
+                const materials = Array.isArray(object.material) ? object.material : [object.material];
+                for (const material of materials) {
+                  if (material instanceof THREE.PointsMaterial) {
+                    material.size = object.userData?.isDoorway ? 0.12 : 0.035;
+                    material.sizeAttenuation = true;
+                  }
+                }
+              }
+            });
             const box = new THREE.Box3().setFromObject(root);
             const center = box.getCenter(new THREE.Vector3());
+            modelCenterRef.current = [center.x, center.y, center.z];
             root.position.sub(center);
             scene.add(root);
+            focusRoomRef.current = (roomId: string) => {
+              const room = remoteManifest?.rooms.find((item) => item.id === roomId);
+              if (!room) return;
+              const target = new THREE.Vector3(
+                room.center[0] - center.x,
+                room.center[1] - center.y,
+                room.center[2] - center.z
+              );
+              controls.target.copy(target);
+              camera.position.set(target.x + 2.2, target.y + 1.5, target.z + 2.2);
+              controls.update();
+              focusRoomRef.current?.(selectedRoomIdRef.current);
+            const raycaster = new THREE.Raycaster();
+            raycaster.params.Points = { threshold: 0.18 };
+            const pointer = new THREE.Vector2();
+            handleDoorClick = (event: MouseEvent) => {
+              const rect = renderer.domElement.getBoundingClientRect();
+              pointer.x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+              pointer.y = -(((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+              raycaster.setFromCamera(pointer, camera);
+              const doorway = raycaster.intersectObject(root, true).find((hit) => hit.object.userData?.isDoorway);
+              const targetId = doorway?.object.userData?.targetId;
+              if (typeof targetId === 'string') {
+                setSelectedRoomId(targetId);
+                focusRoomRef.current?.(targetId);
+              }
+            };
+            renderer.domElement.addEventListener('click', handleDoorClick);
+            requestRender();
+            };
             requestRender();
           },
           undefined,
@@ -192,6 +273,7 @@ export function Spatial3DViewer({
           window.cancelAnimationFrame(rafId);
           resizeObserver.disconnect();
           controls.removeEventListener('change', requestRender);
+          if (handleDoorClick) renderer.domElement.removeEventListener('click', handleDoorClick);
           controls.dispose();
           scene.traverse((obj) => {
             const mesh = obj as {
@@ -205,6 +287,7 @@ export function Spatial3DViewer({
           renderer.dispose();
           if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
           resetViewRef.current = null;
+          focusRoomRef.current = null;
         };
       } catch {
         if (!disposed) setModelError('خطا در راه‌اندازی نمایشگر WebGL سه‌بعدی.');
@@ -216,7 +299,7 @@ export function Spatial3DViewer({
       disposed = true;
       cleanupThree?.();
     };
-  }, [hasRemoteGltf, localModelBuffer, status]);
+  }, [hasRemoteGltf, localModelBuffer, status, remoteManifest]);
 
   const handleLocalSplatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -246,6 +329,11 @@ export function Spatial3DViewer({
       setModelError('فایل spatial_manifest.json معتبر نیست.');
     }
   };
+
+  useEffect(() => {
+    selectedRoomIdRef.current = selectedRoomId;
+    if (selectedRoomId) focusRoomRef.current?.(selectedRoomId);
+  }, [selectedRoomId, remoteManifest]);
 
   if (localModelBuffer) {
     return (
@@ -295,7 +383,7 @@ export function Spatial3DViewer({
       >
         <Loader2 className="w-7 h-7 text-[#ECB122] animate-spin" />
         <p className="text-xs sm:text-sm font-bold text-[#D4D4DF]">
-          در حال بررسی وضعیت پردازشگر COLMAP + 3D Gaussian Splatting...
+          در حال بارگذاری مدل فضایی سه‌بعدی و نقشه اتاق‌ها...
         </p>
       </div>
     );
@@ -313,7 +401,7 @@ export function Spatial3DViewer({
         </div>
         <div className="max-w-lg space-y-2.5">
           <h3 className="text-sm sm:text-base font-extrabold text-white">
-            مدل سه‌بعدی واقعی برای «{propertyTitle || 'این ملک'}» هنوز روی سرور GPU تولید نشده است
+            مدل فضایی سه‌بعدی برای «{propertyTitle || 'این ملک'}» هنوز آماده نشده است
           </h3>
           <p className="text-xs text-[#C4C4CE] leading-6">
             {modelError || status?.message}
@@ -322,18 +410,11 @@ export function Spatial3DViewer({
           <div className="rounded-xl bg-[#1B1B1F] border border-[#ECB122]/30 p-3 text-[11px] text-[#D4D4DF] text-right space-y-1.5">
             <div className="font-bold text-[#ECB122] flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>مانع سخت‌افزاری سرور فعلی و روش اجرای موتور مستقل</span>
+              <span>بازسازی سبک بدون GPU پولی</span>
             </div>
             <p className="leading-5 text-[#B8B8C2]">
-              {SPATIAL_3D_PIPELINE_ARCHITECTURE.limitations.vercelServerlessFa}
+              عکس‌های واضح با تطبیق چندنمایی در مرورگر به ابرنقاط سه‌بعدی سبک تبدیل می‌شوند؛ بدون سرور CUDA و بدون GPU پولی. مقیاس و جای‌گذاری اتاق‌ها نسبی است و خروجی فعلی مش متراکم یا اندازه‌گیری متریک نیست.
             </p>
-            <div className="rounded-lg bg-[#141416] border border-white/10 p-2 font-mono text-[10px] text-[#ECB122] overflow-x-auto text-left dir-ltr">
-              <div className="flex items-center gap-1.5 text-[#9A9AA6] mb-1">
-                <Terminal className="w-3 h-3" />
-                <span>GPU Worker (spatial-processor/):</span>
-              </div>
-              <code>docker build -f Dockerfile.cuda -t bamyazd-spatial . && docker run --gpus all -p 8787:8787 bamyazd-spatial</code>
-            </div>
           </div>
         </div>
 
@@ -374,9 +455,44 @@ export function Spatial3DViewer({
   return (
     <div dir="rtl" data-testid="spatial3d-canvas" className="relative w-full h-full min-h-[340px] bg-[#141416]">
       <div ref={hostRef} className="w-full h-full" />
+      {remoteManifest && remoteManifest.rooms.length > 0 && (
+        <div className="absolute bottom-3 inset-x-3 z-20 rounded-2xl bg-[#1B1B1F]/94 border border-white/15 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-white">فضاهای بازسازی‌شده</span>
+            <span className="text-[10px] text-[#C4C4CE]">{remoteManifest.pointCount.toLocaleString('fa-IR')} نقطه · مقیاس نسبی</span>
+          </div>
+          <div className="text-[10px] text-[#F5B58D]">نقطه‌های نارنجی داخل مدل، درگاه‌های قابل کلیک برای ورود به اتاق بعدی هستند.</div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {remoteManifest.rooms.map((room) => (
+              <button
+                key={room.id}
+                type="button"
+                onClick={() => setSelectedRoomId(room.id)}
+                className={`shrink-0 min-h-[38px] px-3 rounded-xl border text-[11px] font-bold ${selectedRoomId === room.id ? 'bg-[#E56B1E] border-[#E56B1E] text-white' : 'bg-white/5 border-white/15 text-[#E4E4E7]'}`}
+              >
+                {room.name}
+              </button>
+            ))}
+          </div>
+          {remoteManifest.doors.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto">
+              {remoteManifest.doors.filter((door) => door.connected).map((door) => (
+                <button
+                  key={door.id}
+                  type="button"
+                  onClick={() => setSelectedRoomId(door.targetId)}
+                  className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#E56B1E]/15 border border-[#E56B1E]/35 text-[10px] font-bold text-[#FFD7BD]"
+                >
+                  ورود به {door.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
         <span className="px-3 py-1.5 rounded-xl bg-[#1B1B1F]/90 border border-[#ECB122]/40 text-xs font-bold text-white">
-          Spatial 3D ({(status?.spatial3d?.format || 'glb').toUpperCase()})
+          تور سه‌بعدی ابرنقاط ({(status?.spatial3d?.format || 'glb').toUpperCase()})
         </span>
         <button
           type="button"
