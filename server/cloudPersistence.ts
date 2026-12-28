@@ -92,6 +92,10 @@ export async function writeImage(params:{id:string; key:string; ownerId:string; 
 
 export async function writeSpatialAsset(params:{id:string; key:string; ownerId:string; mime:string; content:Buffer}) {
   const c=context.getStore();if(!c?.write)throw new Error('missing write scope');
+  const expectedMime = params.key.endsWith('.glb') ? 'model/gltf-binary' : params.key.endsWith('.json') ? 'application/json' : '';
+  if (!expectedMime || params.mime !== expectedMime || !params.content.length || params.content.length > 2_500_000) {
+    throw new Error('invalid spatial asset payload');
+  }
   // Spatial model keys are deterministic per property, so a rescan replaces only
   // that property's previous model/manifest instead of consuming more user quota.
   await c.client.query(`delete from ${c.schema}.upload_records where object_key=$1 and private=false`,[params.key]);
