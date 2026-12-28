@@ -625,7 +625,7 @@ export async function createApp() {
 
   app.get('/api/uploads/public/:filename', async (req, res) => {
     const filename = path.basename(req.params.filename);
-    if(cloudMode){try{const image=await readImage(filename,false);if(!image?.content){res.status(404).json({error:'تصویر یافت نشد.'});return;}res.setHeader('Cache-Control','public, max-age=86400');res.setHeader('X-Content-Type-Options','nosniff');res.type(image.mime_type).send(image.content);}catch{res.status(503).json({error:'خواندن تصویر ناموفق بود.'});}return;}
+    if(cloudMode){try{const image=await readImage(filename,false);if(!image?.content){res.status(404).json({error:'تصویر یافت نشد.'});return;}res.setHeader('Cache-Control',image.mime_type==='model/gltf-binary'||image.mime_type==='application/json'?'public, max-age=0, must-revalidate':'public, max-age=86400');res.setHeader('X-Content-Type-Options','nosniff');res.type(image.mime_type).send(image.content);}catch{res.status(503).json({error:'خواندن تصویر ناموفق بود.'});}return;}
     const resolved = path.resolve(PUBLIC_UPLOADS_DIR, filename);
     if (!resolved.startsWith(PUBLIC_UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
       res.status(404).json({ error: 'تصویر یافت نشد.' });
