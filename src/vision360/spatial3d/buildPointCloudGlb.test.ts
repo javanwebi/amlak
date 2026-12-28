@@ -26,6 +26,10 @@ test('exports a valid GLB with a separate point primitive for each room', async 
   const view = new DataView(bytes.buffer);
   assert.equal(view.getUint32(4, true), 2);
   assert.equal(view.getUint32(8, true), bytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder().decode(bytes.slice(20, 20 + jsonLength)).trim());
+  assert.equal(gltf.meshes.length, 2);
+  assert.equal(gltf.meshes[0].primitives[0].mode, 0);
   assert.equal(result.pointCount, 3);
 
   const manifest = JSON.parse(await result.manifest.text());
