@@ -128,6 +128,47 @@ export function buildMultiRoomPointCloudGlb(input: {
   });
 
   if (!totalPoints || !nodes.length) throw new Error('ابرنقاط سه‌بعدی قابل انتشار برای اتاق‌ها ساخته نشد.');
+
+  const includedRoomIds = new Set(filtered.filter((item) => item.points.length).map((item) => item.room.id));
+  const connectedDoors = input.doors.filter((door) =>
+    door.arrivalTime !== undefined && includedRoomIds.has(door.sourceId) && includedRoomIds.has(door.targetId)
+  );
+  for (const door of connectedDoors) {
+    const source = filtered.find((item) => item.room.id === door.sourceId);
+    const target = filtered.find((item) => item.room.id === door.targetId);
+    if (!source || !target) continue;
+    const label = rooms.find((room) => room.id === door.targetId)?.name || 'اتاق بعدی';
+    const center = [
+      (source.offset[0] + target.offset[0]) / 2,
+      1.0,
+      (source.offset[2] + target.offset[2]) / 2,
+    ];
+    const positions = new Float32Array(27);
+    const colors = new Uint8Array(27);
+    let pointIndex = 0;
+    for (const dx of [-0.08, 0, 0.08]) {
+      for (const dz of [-0.08, 0, 0.08]) {
+        positions[pointIndex * 3] = center[0] + dx;
+        positions[pointIndex * 3 + 1] = center[1];
+        positions[pointIndex * 3 + 2] = center[2] + dz;
+        colors.set([229, 107, 30], pointIndex * 3);
+        pointIndex++;
+      }
+    }
+    const posView = pushBuffer(new Uint8Array(positions.buffer), 34962);
+    const colorView = pushBuffer(colors, 34962);
+    const posAccessor = accessors.length;
+    accessors.push({ bufferView: posView, componentType: 5126, count: 9, type: 'VEC3' });
+    const colorAccessor = accessors.length;
+    accessors.push({ bufferView: colorView, componentType: 5121, normalized: true, count: 9, type: 'VEC3' });
+    meshes.push({ name: `درگاه ${label}`, primitives: [{ attributes: { POSITION: posAccessor, COLOR_0: colorAccessor }, mode: 0 }] });
+    nodes.push({
+      name: `درگاه ${label}`,
+      mesh: meshes.length - 1,
+      extras: { isDoorway: true, doorId: door.id, targetId: door.targetId, label },
+    });
+  }
+
   const binaryLength = align4(byteOffset);
   const binary = new Uint8Array(binaryLength);
   let cursor = 0;
@@ -156,7 +197,6 @@ export function buildMultiRoomPointCloudGlb(input: {
   header.setUint32(binHeader + 4, 0x004e4942, true);
   new Uint8Array(glb, binHeader + 8, binary.byteLength).set(binary);
 
-  const includedRoomIds = new Set(filtered.filter((item) => item.points.length).map((item) => item.room.id));
   const manifest: MultiRoomPointCloudManifest = {
     version: 1,
     engine: 'client-multiview-sparse-point-cloud',
@@ -170,7 +210,7 @@ export function buildMultiRoomPointCloudGlb(input: {
       pairCount: item.pairCount,
       inliers: item.inliers,
     })),
-    doors: input.doors.filter((door) => door.arrivalTime !== undefined && includedRoomIds.has(door.sourceId) && includedRoomIds.has(door.targetId)).map((door) => ({
+    doors: connectedDoors.map((door) => ({
       id: door.id,
       sourceId: door.sourceId,
       targetId: door.targetId,
