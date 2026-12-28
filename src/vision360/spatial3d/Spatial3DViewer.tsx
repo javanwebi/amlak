@@ -197,7 +197,7 @@ export function Spatial3DViewer({
                 const materials = Array.isArray(object.material) ? object.material : [object.material];
                 for (const material of materials) {
                   if (material instanceof THREE.PointsMaterial) {
-                    material.size = 0.035;
+                    material.size = object.userData?.isDoorway ? 0.12 : 0.035;
                     material.sizeAttenuation = true;
                   }
                 }
@@ -461,6 +461,7 @@ export function Spatial3DViewer({
             <span className="text-[11px] font-bold text-white">فضاهای بازسازی‌شده</span>
             <span className="text-[10px] text-[#C4C4CE]">{remoteManifest.pointCount.toLocaleString('fa-IR')} نقطه · مقیاس نسبی</span>
           </div>
+          <div className="text-[10px] text-[#F5B58D]">نقطه‌های نارنجی داخل مدل، درگاه‌های قابل کلیک برای ورود به اتاق بعدی هستند.</div>
           <div className="flex gap-2 overflow-x-auto pb-1">
             {remoteManifest.rooms.map((room) => (
               <button
