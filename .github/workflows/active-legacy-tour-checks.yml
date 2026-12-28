@@ -7,6 +7,11 @@ on:
       - "src/tour360/HandheldCameraEngine.tsx"
       - "src/tour360/VirtualTourBuilderSection.tsx"
       - "src/tour360/VirtualTourViewerModal.tsx"
+      - "src/vision360/components/OneTakeTourStudio.tsx"
+      - "src/vision360/spatial3d/**"
+      - "src/api/client.ts"
+      - "server/tourRoutes.ts"
+      - "server/cloudPersistence.ts"
       - ".github/workflows/active-legacy-tour-checks.yml"
 
 jobs:
@@ -24,5 +29,7 @@ jobs:
         continue-on-error: true
       - name: Station and camera regression tests
         run: bun run test:station-linking
+      - name: Spatial point-cloud GLB export tests
+        run: bun run test:spatial-export
       - name: Production build
         run: bun run build
