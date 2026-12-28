@@ -231,6 +231,7 @@ export function VirtualTourBuilderSection({
       cloud: LocalCloud | null;
       rooms: Array<{ id: string; name: string }>;
       doors: Array<{ id: string; sourceId: string; targetId: string; x: number; y: number; yaw: number | null; pitch: number | null; arrivalTime?: number }>;
+      registeredImages: number;
     }
   ): Promise<string> => {
     const synced = await syncVisionProjectToCloud({
@@ -284,7 +285,7 @@ export function VirtualTourBuilderSection({
         modelUrl: modelAsset.url,
         assetUrl: modelAsset.url,
         manifestUrl: manifestAsset.url,
-        registeredImages: project.spaces.reduce((sum, space) => sum + space.nodes.length, 0),
+        registeredImages: spatial.registeredImages,
         sparsePointsCount: spatialPackage.pointCount,
         message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',
       },
