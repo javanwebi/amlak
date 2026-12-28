@@ -461,7 +461,7 @@ export function Spatial3DViewer({
             <span className="text-[11px] font-bold text-white">فضاهای بازسازی‌شده</span>
             <span className="text-[10px] text-[#C4C4CE]">{remoteManifest.pointCount.toLocaleString('fa-IR')} نقطه · مقیاس نسبی</span>
           </div>
-          <div className="text-[10px] text-[#F5B58D]">نقطه‌های نارنجی داخل مدل، درگاه‌های قابل کلیک برای ورود به اتاق بعدی هستند.</div>
+          <div className="text-[10px] text-[#F5B58D]">با یک انگشت بچرخانید و با دو انگشت جابه‌جا یا بزرگ‌نمایی کنید؛ نقطه‌های نارنجی درگاه‌های قابل کلیک اتاق‌ها هستند.</div>
           <div className="flex gap-2 overflow-x-auto pb-1">
             {remoteManifest.rooms.map((room) => (
               <button
