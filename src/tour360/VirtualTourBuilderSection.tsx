@@ -22,6 +22,10 @@ import { api } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { toPersianDigits } from '../utils/propertyLogic';
 import { HandheldCameraEngine } from './HandheldCameraEngine';
+import type { VisionProject } from '../vision360/types';
+import { syncVisionProjectToCloud } from '../vision360/storage/cloudSync';
+import { buildMultiRoomPointCloudGlb } from '../vision360/spatial3d/buildPointCloudGlb';
+import type { LocalCloud } from '../vision360/cv/localSpatialPreview';
 import {
   CAPTURE_CHECKLIST_STEPS,
   MANDATORY_INTERIOR_SCENE_ID,
@@ -38,6 +42,9 @@ import type {
   VirtualTourRecord,
 } from './types';
 
+const OneTakeTourStudio = lazy(() =>
+  import('../vision360/components/OneTakeTourStudio').then((m) => ({ default: m.OneTakeTourStudio }))
+);
 const HotspotEditorCanvas = lazy(() =>
   import('./HotspotEditorCanvas').then((m) => ({ default: m.HotspotEditorCanvas }))
 );
@@ -66,6 +73,19 @@ const DEFAULT_MAP_COORDS: Record<string, { x: number; y: number }> = {
   balcony: { x: 60, y: 14 },
   other_space: { x: 86, y: 68 },
 };
+
+const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      const comma = value.indexOf(',');
+      if (comma < 0) reject(new Error('تبدیل فایل سه‌بعدی ناموفق بود.'));
+      else resolve(value.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error('خواندن فایل سه‌بعدی ناموفق بود.'));
+    reader.readAsDataURL(blob);
+  });
 
 const STITCH_STATUS_LABELS: Record<TourCaptureSession['stitchingStatus'], string> = {
   capturing: 'در حال تصویربرداری',
@@ -96,6 +116,7 @@ export function VirtualTourBuilderSection({
   const [publishing, setPublishing] = useState(false);
   const [creatingSessionForRoom, setCreatingSessionForRoom] = useState<string | null>(null);
   const [activeCameraSession, setActiveCameraSession] = useState<TourCaptureSession | null>(null);
+  const [activeOneTakeStudio, setActiveOneTakeStudio] = useState(false);
 
   const [activeSceneId, setActiveSceneId] = useState<string>(MANDATORY_START_SCENE_ID);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -193,30 +214,76 @@ export function VirtualTourBuilderSection({
     }
   };
 
+  // All new captures enter the photo-only One-Take studio. The legacy frame uploader
+  // remains available for existing sessions, but is no longer the default customer flow.
   const handleOpenHandheldCapture = async (params: {
     roomId: string;
     roomType: TourSceneType;
     roomName: string;
   }) => {
-    setCreatingSessionForRoom(params.roomId);
-    try {
-      const res = await api.createOrResumeCaptureSession(propertyId, {
-        roomId: params.roomId,
-        roomType: params.roomType,
-        roomName: params.roomName,
-        hfovDeg: 62,
-        vfovDeg: 50,
-      });
-      setSessions((prev) => {
-        const filtered = prev.filter((s) => s.sessionId !== res.session.sessionId);
-        return [res.session, ...filtered];
-      });
-      setActiveCameraSession(res.session);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'خطا در شروع استودیوی دوربین.', 'error');
-    } finally {
-      setCreatingSessionForRoom(null);
+    void params;
+    setActiveOneTakeStudio(true);
+  };
+
+  const handleOneTakeTourApproved = async (
+    project: VisionProject,
+    spatial?: {
+      cloud: LocalCloud | null;
+      rooms: Array<{ id: string; name: string }>;
+      doors: Array<{ id: string; sourceId: string; targetId: string; x: number; y: number; yaw: number | null; pitch: number | null; arrivalTime?: number }>;
+      registeredImages: number;
     }
+  ): Promise<string> => {
+    const synced = await syncVisionProjectToCloud({
+      project,
+      targetPropertyId: propertyId,
+      publishIfValid: false,
+      onProgress: (message) => notify(message, 'info'),
+    });
+    if (!spatial?.cloud) {
+      throw new Error('تور تصویری ذخیره شد، اما بازسازی ابرنقاط سه‌بعدی کامل نشده است. تصاویر حفظ شده‌اند؛ بازسازی فضایی را دوباره اجرا کنید و سپس تأیید کنید.');
+    }
+    const spatialPackage = buildMultiRoomPointCloudGlb({
+      cloud: spatial.cloud,
+      rooms: spatial.rooms,
+      doors: spatial.doors,
+    });
+    if (spatialPackage.model.size > 2_500_000 || spatialPackage.manifest.size > 2_500_000) {
+      throw new Error('مدل فضایی از سقف ذخیره‌سازی مجاز بزرگ‌تر است؛ تعداد نقاط را کاهش دهید و دوباره بسازید.');
+    }
+    notify('در حال ذخیره مدل سه‌بعدی و نقشه اتاق‌ها...', 'info');
+    const [modelBase64, manifestBase64] = await Promise.all([
+      blobToBase64(spatialPackage.model),
+      blobToBase64(spatialPackage.manifest),
+    ]);
+    const assets = await api.uploadSpatialAsset(propertyId, { modelBase64, manifestBase64 });
+    const saved = await api.saveVirtualTour(propertyId, {
+      propertyType: synced.tour.propertyType,
+      engine: 'spatial_3d',
+      captureMethod: 'handheld_studio',
+      startSceneId: 'front_door',
+      status: 'draft',
+      marketplaceVisible: true,
+      sceneFadeDurationMs: synced.tour.sceneFadeDurationMs,
+      scenes: synced.tour.scenes,
+      spatial3d: {
+        enabled: true,
+        status: 'ready',
+        endpointConfigured: false,
+        format: 'glb',
+        modelUrl: assets.model.url,
+        assetUrl: assets.model.url,
+        manifestUrl: assets.manifest.url,
+        registeredImages: spatial.registeredImages,
+        sparsePointsCount: spatialPackage.pointCount,
+        message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',
+      },
+    });
+    setTour(saved.tour);
+    onTourChange?.(saved.tour);
+    setActiveSceneId(saved.tour.startSceneId || MANDATORY_START_SCENE_ID);
+    setActiveOneTakeStudio(false);
+    return `مدل سه‌بعدی ابرنقاط با ${spatialPackage.pointCount.toLocaleString('fa-IR')} نقطه و ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. مدل قابل چرخش و جابه‌جایی بین اتاق‌هاست؛ مقیاس فعلاً نسبی است. تور در حالت پیش‌نویس باقی ماند.`;
   };
 
   const handleTriggerStitch = async (session: TourCaptureSession, isRetry = false) => {
@@ -395,17 +462,17 @@ export function VirtualTourBuilderSection({
   return (
     <div
       data-testid="virtual-tour-builder"
-      className={`space-y-5 ${compact ? '' : 'rounded-3xl bg-[#FCF8F3] border border-[#E5D6C3] p-4 sm:p-6'}`}
+      className={`space-y-6 ${compact ? '' : 'rounded-[32px] bg-[#F3F4F6] border border-[#E1E4E8] p-3 sm:p-6 shadow-[0_24px_70px_-42px_rgba(15,23,42,.35)]'}`}
     >
       {/* Header Status & Publish Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F7F2E9] border border-[#DFCEB5] p-4">
+      <div className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-[#10151D] border border-[#202A36] p-5 sm:p-7 text-white shadow-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="w-8 h-8 rounded-xl bg-[#ECB122] text-[#2C2118] flex items-center justify-center">
+            <span className="w-11 h-11 rounded-2xl bg-[#E56B1E] text-white flex items-center justify-center shadow-lg shadow-[#E56B1E]/20">
               <Compass className="w-4 h-4" />
             </span>
-            <h3 className="text-sm sm:text-base font-extrabold text-[#2C2118]">
-              استودیوی تصویربرداری دستی ۳۶۰ درجه — {propertyTitle}
+            <h3 className="text-base sm:text-xl font-black tracking-tight text-white">
+              استودیوی ثبت هدایت‌شده تور ملک — {propertyTitle}
             </h3>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -417,8 +484,8 @@ export function VirtualTourBuilderSection({
               {tour.status === 'published' ? 'منتشرشده' : 'پیش‌نویس'}
             </span>
           </div>
-          <p className="text-xs text-[#55534E]">
-            تمامی فضاها با دوربین گوشی داخل سایت ثبت و به‌صورت کروی روی سرور دوخت می‌شوند (شروع الزامی از{' '}
+          <p className="max-w-2xl text-xs sm:text-sm leading-7 text-slate-300">
+            با دوربین گوشی، عکس‌های واضح هر فضا به‌صورت خودکار ثبت و برای ساخت نمای قابل بازدید پردازش می‌شوند (شروع الزامی از{' '}
             <strong>درب ورودی</strong> و ورود به <strong>هال ورودی</strong>).
           </p>
         </div>
@@ -429,7 +496,7 @@ export function VirtualTourBuilderSection({
               type="button"
               onClick={() => setPreviewOpen(true)}
               data-testid="tour-builder-preview-btn"
-              className="h-9 px-3.5 rounded-full bg-white hover:bg-[#EFE5D5] border border-[#DFCEB5] text-xs font-extrabold text-[#2C2118] inline-flex items-center gap-1.5"
+              className="h-10 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-extrabold text-white inline-flex items-center gap-1.5"
             >
               <Eye className="w-3.5 h-3.5 text-[#A87314]" />
               <span>پیش‌نمایش از درب ورودی</span>
@@ -441,7 +508,7 @@ export function VirtualTourBuilderSection({
             disabled={saving}
             onClick={() => persistTourGraph(tour)}
             data-testid="tour-builder-save-btn"
-            className="h-9 px-4 rounded-full bg-white hover:bg-[#EFE5D5] border border-[#DFCEB5] text-xs font-extrabold text-[#2C2118] inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="h-10 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-extrabold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#A87314]" />}
             <span>ذخیره تغییرات</span>
@@ -452,7 +519,7 @@ export function VirtualTourBuilderSection({
             disabled={publishing}
             onClick={handlePublishToggle}
             data-testid="tour-builder-publish-btn"
-            className={`h-9 px-4 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50 ${
+            className={`h-10 px-4 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-colors disabled:opacity-50 ${
               tour.status === 'published'
                 ? 'bg-[#2C2118] text-[#F7F2E9] hover:bg-[#3B2E22]'
                 : validation.canPublish
@@ -467,7 +534,7 @@ export function VirtualTourBuilderSection({
       </div>
 
       {/* Transition Speed & Marketplace Settings */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-white border border-[#E5D6C3] p-3.5 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[24px] bg-white border border-slate-200 p-4 sm:p-5 text-xs shadow-sm">
         <div className="flex items-center justify-between gap-3">
           <span className="font-bold text-[#2C2118] inline-flex items-center gap-1.5">
             <Sliders className="w-4 h-4 text-[#C69022]" />
@@ -530,19 +597,19 @@ export function VirtualTourBuilderSection({
       )}
 
       {/* 1. Guided Smartphone-Only Capture Checklist (10 Steps, Zero File Upload) */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-white border border-slate-200 p-4 sm:p-5 shadow-sm">
           <div>
-            <h4 className="text-sm font-extrabold text-[#2C2118]">
-              ۱. عکاسی دستی مرحله‌به‌مرحله با دوربین گوشی ({toPersianDigits(tour.scenes.length)} فضای دوخته‌شده)
+            <h4 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
+              ۱. ثبت هدایت‌شده با عکس‌برداری خودکار ({toPersianDigits(tour.scenes.length)} فضای دوخته‌شده)
             </h4>
-            <p className="text-[11px] text-[#55534E]">
-              بدون مونوپاد، سه‌پایه یا گالری — برای هر فضا دوربین استودیو را باز کرده و با چرخش بدن نقاط هدف را ثبت کنید.
+            <p className="text-xs leading-6 text-slate-500">
+              بدون تجهیزات اضافی یا انتخاب عکس از گالری — نقطه زرد را دنبال کنید؛ وقتی تصویر واضح و گوشی ثابت شد، عکس به‌صورت خودکار ثبت می‌شود.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {checklistItems.map((item) => {
             const existingScene = tour.scenes.find((s) => s.id === item.step.sceneId);
             const session = sessionByRoom.get(item.step.sceneId);
@@ -562,14 +629,14 @@ export function VirtualTourBuilderSection({
               <div
                 key={item.step.sceneId}
                 data-testid={`capture-step-${item.step.sceneId}`}
-                className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                className={`rounded-[26px] border p-4 sm:p-5 space-y-3 transition-all shadow-sm hover:shadow-md ${
                   item.captured && !needsRecapture
-                    ? 'bg-white border-[#C99B38]'
+                    ? 'bg-white border-emerald-300'
                     : needsRecapture
-                    ? 'bg-[#FFF5EE] border-[#E07A5F]'
+                    ? 'bg-rose-50 border-rose-200'
                     : item.step.required
-                    ? 'bg-[#FFFBF0] border-[#ECB122]'
-                    : 'bg-white border-[#E5D6C3]'
+                    ? 'bg-white border-[#E56B1E]/50 ring-1 ring-[#E56B1E]/10'
+                    : 'bg-white border-slate-200'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -613,7 +680,7 @@ export function VirtualTourBuilderSection({
 
                 {/* Resumable Session Coverage & Quality Diagnostics */}
                 {session && (
-                  <div className="rounded-xl bg-[#F7F2E9] border border-[#E5D6C3] px-3 py-2 space-y-1.5">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 space-y-2 rounded-2xl">
                     <div className="flex items-center justify-between text-[11px] font-bold text-[#2C2118] tabular-nums">
                       <span>
                         فریم‌های ثبت‌شده: {toPersianDigits(framesCount)} از {toPersianDigits(totalSlots)}
@@ -622,9 +689,9 @@ export function VirtualTourBuilderSection({
                         پوشش کروی: {toPersianDigits(session.coveragePercent)}٪
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#E5D6C3] overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full bg-[#ECB122] transition-all"
+                        className="h-full bg-[#E56B1E] transition-all rounded-full"
                         style={{ width: `${Math.min(100, session.coveragePercent)}%` }}
                       />
                     </div>
@@ -673,7 +740,7 @@ export function VirtualTourBuilderSection({
                       })
                     }
                     data-testid={`launch-camera-${item.step.sceneId}`}
-                    className="h-8.5 px-3 rounded-full bg-[#ECB122] hover:bg-[#DFA314] text-[#2C2118] text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    className="min-h-10 px-4 rounded-xl bg-[#E56B1E] hover:bg-[#CF5C17] text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50"
                   >
                     {creatingSessionForRoom === item.step.sceneId ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -882,7 +949,19 @@ export function VirtualTourBuilderSection({
         </div>
       )}
 
-      {/* Fullscreen In-Browser Handheld Camera Engine Modal */}
+      {/* Active photo-only capture and local spatial reconstruction studio */}
+      {activeOneTakeStudio && (
+        <Suspense fallback={<div className="fixed inset-0 z-[9998] bg-[#090D12] text-white flex items-center justify-center">در حال آماده‌سازی دوربین و استودیوی ثبت هوشمند...</div>}>
+          <OneTakeTourStudio
+            projectId={propertyId}
+            title={propertyTitle}
+            onClose={() => setActiveOneTakeStudio(false)}
+            onTourApproved={handleOneTakeTourApproved}
+          />
+        </Suspense>
+      )}
+
+      {/* Legacy session viewer retained only for resumable sessions created before this migration. */}
       {activeCameraSession && (
         <HandheldCameraEngine
           propertyId={propertyId}
