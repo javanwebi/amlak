@@ -680,7 +680,7 @@ export function VirtualTourViewerModal({
                 onClick={() => setViewEngine((v) => (v === 'panorama' ? 'spatial3d' : 'panorama'))}
                 className="min-h-[44px] px-3 rounded-2xl bg-[#090D12]/78 hover:bg-[#E56B1E] text-white border border-white/15 shadow-xl backdrop-blur-2xl text-xs font-extrabold"
               >
-                {viewEngine === 'panorama' ? 'نمای سه‌بعدی (3DGS)' : 'پانوراما (جایگزین)'}
+                {viewEngine === 'panorama' ? 'نمای سه‌بعدی (ابرنقاط)' : 'پانوراما (جایگزین)'}
               </button>
             )}
             <button
