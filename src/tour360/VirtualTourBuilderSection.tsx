@@ -24,6 +24,8 @@ import { toPersianDigits } from '../utils/propertyLogic';
 import { HandheldCameraEngine } from './HandheldCameraEngine';
 import type { VisionProject } from '../vision360/types';
 import { syncVisionProjectToCloud } from '../vision360/storage/cloudSync';
+import { buildMultiRoomPointCloudGlb } from '../vision360/spatial3d/buildPointCloudGlb';
+import type { LocalCloud } from '../vision360/cv/localSpatialPreview';
 import {
   CAPTURE_CHECKLIST_STEPS,
   MANDATORY_INTERIOR_SCENE_ID,
@@ -71,6 +73,19 @@ const DEFAULT_MAP_COORDS: Record<string, { x: number; y: number }> = {
   balcony: { x: 60, y: 14 },
   other_space: { x: 86, y: 68 },
 };
+
+const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      const comma = value.indexOf(',');
+      if (comma < 0) reject(new Error('تبدیل فایل سه‌بعدی ناموفق بود.'));
+      else resolve(value.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error('خواندن فایل سه‌بعدی ناموفق بود.'));
+    reader.readAsDataURL(blob);
+  });
 
 const STITCH_STATUS_LABELS: Record<TourCaptureSession['stitchingStatus'], string> = {
   capturing: 'در حال تصویربرداری',
@@ -210,18 +225,75 @@ export function VirtualTourBuilderSection({
     setActiveOneTakeStudio(true);
   };
 
-  const handleOneTakeTourApproved = async (project: VisionProject): Promise<string> => {
+  const handleOneTakeTourApproved = async (
+    project: VisionProject,
+    spatial?: {
+      cloud: LocalCloud | null;
+      rooms: Array<{ id: string; name: string }>;
+      doors: Array<{ id: string; sourceId: string; targetId: string; x: number; y: number; yaw: number | null; pitch: number | null; arrivalTime?: number }>;
+    }
+  ): Promise<string> => {
     const synced = await syncVisionProjectToCloud({
       project,
       targetPropertyId: propertyId,
       publishIfValid: false,
       onProgress: (message) => notify(message, 'info'),
     });
-    setTour(synced.tour);
-    onTourChange?.(synced.tour);
-    setActiveSceneId(synced.tour.startSceneId || MANDATORY_START_SCENE_ID);
+    if (!spatial?.cloud) {
+      throw new Error('تور تصویری ذخیره شد، اما بازسازی ابرنقاط سه‌بعدی کامل نشده است. تصاویر حفظ شده‌اند؛ بازسازی فضایی را دوباره اجرا کنید و سپس تأیید کنید.');
+    }
+    const spatialPackage = buildMultiRoomPointCloudGlb({
+      cloud: spatial.cloud,
+      rooms: spatial.rooms,
+      doors: spatial.doors,
+    });
+    if (spatialPackage.model.size > 2_500_000 || spatialPackage.manifest.size > 2_500_000) {
+      throw new Error('مدل فضایی از سقف ذخیره‌سازی مجاز بزرگ‌تر است؛ تعداد نقاط را کاهش دهید و دوباره بسازید.');
+    }
+    notify('در حال ذخیره مدل سه‌بعدی و نقشه اتاق‌ها...', 'info');
+    const [modelBase64, manifestBase64] = await Promise.all([
+      blobToBase64(spatialPackage.model),
+      blobToBase64(spatialPackage.manifest),
+    ]);
+    const [modelAsset, manifestAsset] = await Promise.all([
+      api.uploadSpatialAsset(propertyId, {
+        fileName: 'scene.glb',
+        contentType: 'model/gltf-binary',
+        base64: modelBase64,
+      }),
+      api.uploadSpatialAsset(propertyId, {
+        fileName: 'spatial_manifest.json',
+        contentType: 'application/json',
+        base64: manifestBase64,
+      }),
+    ]);
+    const saved = await api.saveVirtualTour(propertyId, {
+      propertyType: synced.tour.propertyType,
+      engine: 'spatial_3d',
+      captureMethod: 'handheld_studio',
+      startSceneId: 'front_door',
+      status: 'draft',
+      marketplaceVisible: true,
+      sceneFadeDurationMs: synced.tour.sceneFadeDurationMs,
+      scenes: synced.tour.scenes,
+      spatial3d: {
+        enabled: true,
+        status: 'ready',
+        endpointConfigured: false,
+        format: 'glb',
+        modelUrl: modelAsset.url,
+        assetUrl: modelAsset.url,
+        manifestUrl: manifestAsset.url,
+        registeredImages: project.spaces.reduce((sum, space) => sum + space.nodes.length, 0),
+        sparsePointsCount: spatialPackage.pointCount,
+        message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',
+      },
+    });
+    setTour(saved.tour);
+    onTourChange?.(saved.tour);
+    setActiveSceneId(saved.tour.startSceneId || MANDATORY_START_SCENE_ID);
     setActiveOneTakeStudio(false);
-    return `برداشت جدید با موفقیت به سرور منتقل شد؛ ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. وضعیت انتشار: پیش‌نویس؛ برای انتشار، کنترل انتشار را بررسی کنید.`;
+    return `مدل سه‌بعدی ابرنقاط با ${spatialPackage.pointCount.toLocaleString('fa-IR')} نقطه و ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. مدل قابل چرخش و جابه‌جایی بین اتاق‌هاست؛ مقیاس فعلاً نسبی است. تور در حالت پیش‌نویس باقی ماند.`;
   };
 
   const handleTriggerStitch = async (session: TourCaptureSession, isRetry = false) => {
