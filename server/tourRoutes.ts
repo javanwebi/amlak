@@ -909,7 +909,7 @@ export function registerVirtualTourRoutes(app: Express): void {
       const modelUrl = typeof spatial.modelUrl === 'string' ? spatial.modelUrl.trim() : '';
       const manifestUrl = typeof spatial.manifestUrl === 'string' ? spatial.manifestUrl.trim() : '';
       const validCloudAsset = (url: string, suffix: string) =>
-        /^\\/api\\/uploads\\/public\\/[a-f0-9-]+\\.(glb|json)$/i.test(url) && url.endsWith(suffix);
+        /^\/api\/uploads\/public\/[a-f0-9-]+\.(glb|json)$/i.test(url) && url.endsWith(suffix);
       const validLocalAsset = (url: string, suffix: string) =>
         url.startsWith(`/api/tours/media/${encodeURIComponent(propertyId)}/spatial/`) && url.endsWith(suffix);
       if (spatial.status === 'ready' && spatial.format === 'glb' &&
