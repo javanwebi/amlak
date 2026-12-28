@@ -22,6 +22,10 @@ import { api } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { toPersianDigits } from '../utils/propertyLogic';
 import { HandheldCameraEngine } from './HandheldCameraEngine';
+import type { VisionProject } from '../vision360/types';
+import { syncVisionProjectToCloud } from '../vision360/storage/cloudSync';
+import { buildMultiRoomPointCloudGlb } from '../vision360/spatial3d/buildPointCloudGlb';
+import type { LocalCloud } from '../vision360/cv/localSpatialPreview';
 import {
   CAPTURE_CHECKLIST_STEPS,
   MANDATORY_INTERIOR_SCENE_ID,
@@ -38,6 +42,9 @@ import type {
   VirtualTourRecord,
 } from './types';
 
+const OneTakeTourStudio = lazy(() =>
+  import('../vision360/components/OneTakeTourStudio').then((m) => ({ default: m.OneTakeTourStudio }))
+);
 const HotspotEditorCanvas = lazy(() =>
   import('./HotspotEditorCanvas').then((m) => ({ default: m.HotspotEditorCanvas }))
 );
@@ -66,6 +73,19 @@ const DEFAULT_MAP_COORDS: Record<string, { x: number; y: number }> = {
   balcony: { x: 60, y: 14 },
   other_space: { x: 86, y: 68 },
 };
+
+const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      const comma = value.indexOf(',');
+      if (comma < 0) reject(new Error('تبدیل فایل سه‌بعدی ناموفق بود.'));
+      else resolve(value.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error('خواندن فایل سه‌بعدی ناموفق بود.'));
+    reader.readAsDataURL(blob);
+  });
 
 const STITCH_STATUS_LABELS: Record<TourCaptureSession['stitchingStatus'], string> = {
   capturing: 'در حال تصویربرداری',
@@ -96,6 +116,7 @@ export function VirtualTourBuilderSection({
   const [publishing, setPublishing] = useState(false);
   const [creatingSessionForRoom, setCreatingSessionForRoom] = useState<string | null>(null);
   const [activeCameraSession, setActiveCameraSession] = useState<TourCaptureSession | null>(null);
+  const [activeOneTakeStudio, setActiveOneTakeStudio] = useState(false);
 
   const [activeSceneId, setActiveSceneId] = useState<string>(MANDATORY_START_SCENE_ID);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -193,30 +214,76 @@ export function VirtualTourBuilderSection({
     }
   };
 
+  // All new captures enter the photo-only One-Take studio. The legacy frame uploader
+  // remains available for existing sessions, but is no longer the default customer flow.
   const handleOpenHandheldCapture = async (params: {
     roomId: string;
     roomType: TourSceneType;
     roomName: string;
   }) => {
-    setCreatingSessionForRoom(params.roomId);
-    try {
-      const res = await api.createOrResumeCaptureSession(propertyId, {
-        roomId: params.roomId,
-        roomType: params.roomType,
-        roomName: params.roomName,
-        hfovDeg: 62,
-        vfovDeg: 50,
-      });
-      setSessions((prev) => {
-        const filtered = prev.filter((s) => s.sessionId !== res.session.sessionId);
-        return [res.session, ...filtered];
-      });
-      setActiveCameraSession(res.session);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'خطا در شروع استودیوی دوربین.', 'error');
-    } finally {
-      setCreatingSessionForRoom(null);
+    void params;
+    setActiveOneTakeStudio(true);
+  };
+
+  const handleOneTakeTourApproved = async (
+    project: VisionProject,
+    spatial?: {
+      cloud: LocalCloud | null;
+      rooms: Array<{ id: string; name: string }>;
+      doors: Array<{ id: string; sourceId: string; targetId: string; x: number; y: number; yaw: number | null; pitch: number | null; arrivalTime?: number }>;
+      registeredImages: number;
     }
+  ): Promise<string> => {
+    const synced = await syncVisionProjectToCloud({
+      project,
+      targetPropertyId: propertyId,
+      publishIfValid: false,
+      onProgress: (message) => notify(message, 'info'),
+    });
+    if (!spatial?.cloud) {
+      throw new Error('تور تصویری ذخیره شد، اما بازسازی ابرنقاط سه‌بعدی کامل نشده است. تصاویر حفظ شده‌اند؛ بازسازی فضایی را دوباره اجرا کنید و سپس تأیید کنید.');
+    }
+    const spatialPackage = buildMultiRoomPointCloudGlb({
+      cloud: spatial.cloud,
+      rooms: spatial.rooms,
+      doors: spatial.doors,
+    });
+    if (spatialPackage.model.size > 2_500_000 || spatialPackage.manifest.size > 2_500_000) {
+      throw new Error('مدل فضایی از سقف ذخیره‌سازی مجاز بزرگ‌تر است؛ تعداد نقاط را کاهش دهید و دوباره بسازید.');
+    }
+    notify('در حال ذخیره مدل سه‌بعدی و نقشه اتاق‌ها...', 'info');
+    const [modelBase64, manifestBase64] = await Promise.all([
+      blobToBase64(spatialPackage.model),
+      blobToBase64(spatialPackage.manifest),
+    ]);
+    const assets = await api.uploadSpatialAsset(propertyId, { modelBase64, manifestBase64 });
+    const saved = await api.saveVirtualTour(propertyId, {
+      propertyType: synced.tour.propertyType,
+      engine: 'spatial_3d',
+      captureMethod: 'handheld_studio',
+      startSceneId: 'front_door',
+      status: 'draft',
+      marketplaceVisible: true,
+      sceneFadeDurationMs: synced.tour.sceneFadeDurationMs,
+      scenes: synced.tour.scenes,
+      spatial3d: {
+        enabled: true,
+        status: 'ready',
+        endpointConfigured: false,
+        format: 'glb',
+        modelUrl: assets.model.url,
+        assetUrl: assets.model.url,
+        manifestUrl: assets.manifest.url,
+        registeredImages: spatial.registeredImages,
+        sparsePointsCount: spatialPackage.pointCount,
+        message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',
+      },
+    });
+    setTour(saved.tour);
+    onTourChange?.(saved.tour);
+    setActiveSceneId(saved.tour.startSceneId || MANDATORY_START_SCENE_ID);
+    setActiveOneTakeStudio(false);
+    return `مدل سه‌بعدی ابرنقاط با ${spatialPackage.pointCount.toLocaleString('fa-IR')} نقطه و ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. مدل قابل چرخش و جابه‌جایی بین اتاق‌هاست؛ مقیاس فعلاً نسبی است. تور در حالت پیش‌نویس باقی ماند.`;
   };
 
   const handleTriggerStitch = async (session: TourCaptureSession, isRetry = false) => {
@@ -882,7 +949,19 @@ export function VirtualTourBuilderSection({
         </div>
       )}
 
-      {/* Fullscreen In-Browser Handheld Camera Engine Modal */}
+      {/* Active photo-only capture and local spatial reconstruction studio */}
+      {activeOneTakeStudio && (
+        <Suspense fallback={<div className="fixed inset-0 z-[9998] bg-[#090D12] text-white flex items-center justify-center">در حال آماده‌سازی دوربین و استودیوی ثبت هوشمند...</div>}>
+          <OneTakeTourStudio
+            projectId={propertyId}
+            title={propertyTitle}
+            onClose={() => setActiveOneTakeStudio(false)}
+            onTourApproved={handleOneTakeTourApproved}
+          />
+        </Suspense>
+      )}
+
+      {/* Legacy session viewer retained only for resumable sessions created before this migration. */}
       {activeCameraSession && (
         <HandheldCameraEngine
           propertyId={propertyId}

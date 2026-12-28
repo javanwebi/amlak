@@ -24,7 +24,7 @@ const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTou
 const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'هال ورودی / راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
 function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
-type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject)=>Promise<string>};
+type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject,spatial?:{cloud:LocalCloud|null;rooms:Room[];doors:Door[];registeredImages:number})=>Promise<string>};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -566,7 +566,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       if(p.spaces.some(sp=>sp.nodes.some(n=>!visited.has(n.id))))throw new Error('تمام ایستگاه‌ها باید از ورودی قابل دسترسی باشند.');
       if(!window.confirm('کیفیت همه صحنه‌ها را بررسی کرده‌اید؟ تور این ملک برای ذخیره و در صورت اعتبارسنجی، انتشار عمومی ارسال می‌شود.'))return;
       const accepted:VisionProject={...p,ownerPublishApproved:true,status:'ready',spaces:p.spaces.map(sp=>({...sp,confirmed:true,nodes:sp.nodes.map(n=>({...n,confirmed:true}))}))};
-      const message=await onTourApproved(accepted);await visionDb.saveProject(accepted);setViewProject(accepted);setStatus(message);
+      const draft=manifestRef.current;const message=await onTourApproved(accepted,draft?{cloud:draft.cloud||null,rooms:draft.rooms||[ROOT_ROOM],doors:draft.doors||[],registeredImages:draft.frames.length}:undefined);await visionDb.saveProject(accepted);setViewProject(accepted);setStatus(message);
     }catch(e){setError(e instanceof Error?e.message:'ذخیره تور ناموفق بود.');}finally{setBusy(false);}
   };
   const exportZip=async()=>{

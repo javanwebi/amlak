@@ -89,6 +89,21 @@ export async function writeImage(params:{id:string; key:string; ownerId:string; 
   if(Number(rows[0].n)>=60||Number(rows[0].total)+params.content.length>30*1024*1024)throw new Error('سقف فضای تصاویر حساب شما پر شده است.');
   await c.client.query(`insert into ${c.schema}.upload_records(id,object_key,owner_id,private,mime_type,content) values($1,$2,$3,$4,$5,$6)`,[params.id,params.key,params.ownerId,params.private,params.mime,params.content]);
 }
+
+export async function writeSpatialAsset(params:{id:string; key:string; ownerId:string; mime:string; content:Buffer}) {
+  const c=context.getStore();if(!c?.write)throw new Error('missing write scope');
+  const expectedMime = params.key.endsWith('.glb') ? 'model/gltf-binary' : params.key.endsWith('.json') ? 'application/json' : '';
+  if (!expectedMime || params.mime !== expectedMime || !params.content.length || params.content.length > 2_500_000) {
+    throw new Error('invalid spatial asset payload');
+  }
+  // Spatial model keys are deterministic per property, so a rescan replaces only
+  // that property's previous model/manifest instead of consuming more user quota.
+  await c.client.query(`delete from ${c.schema}.upload_records where object_key=$1 and private=false`,[params.key]);
+  const { rows }=await c.client.query(`select count(*)::int as n,coalesce(sum(octet_length(content)),0)::bigint as total from ${c.schema}.upload_records where owner_id=$1`,[params.ownerId]);
+  if(Number(rows[0].n)>=63||Number(rows[0].total)+params.content.length>35*1024*1024)throw new Error('سقف فضای مدل‌های فضایی حساب شما پر شده است.');
+  await c.client.query(`insert into ${c.schema}.upload_records(id,object_key,owner_id,private,mime_type,content) values($1,$2,$3,false,$4,$5)`,[params.id,params.key,params.ownerId,params.mime,params.content]);
+}
+
 export async function readImage(key:string, privateImage:boolean) {
   const c=context.getStore();if(!c)throw new Error('missing request scope');
   const {rows}=await c.client.query(`select mime_type,content from ${c.schema}.upload_records where object_key=$1 and private=$2`,[key,privateImage]);
@@ -97,7 +112,7 @@ export async function readImage(key:string, privateImage:boolean) {
 export async function ownsImages(userId:string, urls:string[], privateImage:boolean) {
   if(!urls.length)return true;const c=context.getStore();if(!c)throw new Error('missing request scope');
   const prefix=privateImage?'/api/uploads/private/':'/api/uploads/public/';
-  if(urls.some(u=>!u.startsWith(prefix)||!/^[-a-f0-9]+\.(jpg|png|webp)$/.test(u.slice(prefix.length))))return false;
+  if(urls.some(u=>!u.startsWith(prefix)||!/^[-a-f0-9]+\.(jpg|png|webp|glb|json)$/.test(u.slice(prefix.length))))return false;
   const keys=[...new Set(urls.map(u=>u.slice(prefix.length)))];
   const {rows}=await c.client.query(`select count(*)::int as n from ${c.schema}.upload_records where owner_id=$1 and private=$2 and object_key=any($3::text[])`,[userId,privateImage,keys]);
   return rows[0].n===keys.length;

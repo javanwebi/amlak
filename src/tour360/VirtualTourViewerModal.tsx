@@ -153,6 +153,13 @@ export function VirtualTourViewerModal({
       .finally(() => {
         if (!cancelled) setLoadingTourData(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, initialTour]);
+
+  useEffect(() => {
+    let cancelled = false;
     fetchSpatial3DStatus(propertyId).then((st) => {
       if (!cancelled) {
         setSpatialStatus(st);
@@ -161,10 +168,8 @@ export function VirtualTourViewerModal({
         }
       }
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [propertyId, initialTour]);
+    return () => { cancelled = true; };
+  }, [propertyId]);
 
   const effectivePropertyType = propertyType ?? tour?.propertyType;
   const needInteriorHall = requiresResidentialEntryHall(effectivePropertyType);
@@ -680,7 +685,7 @@ export function VirtualTourViewerModal({
                 onClick={() => setViewEngine((v) => (v === 'panorama' ? 'spatial3d' : 'panorama'))}
                 className="min-h-[44px] px-3 rounded-2xl bg-[#090D12]/78 hover:bg-[#E56B1E] text-white border border-white/15 shadow-xl backdrop-blur-2xl text-xs font-extrabold"
               >
-                {viewEngine === 'panorama' ? 'نمای سه‌بعدی (3DGS)' : 'پانوراما (جایگزین)'}
+                {viewEngine === 'panorama' ? 'نمای سه‌بعدی (ابرنقاط)' : 'پانوراما (جایگزین)'}
               </button>
             )}
             <button

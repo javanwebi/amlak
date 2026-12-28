@@ -128,6 +128,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  uploadSpatialAsset: (propertyId: string, payload: { modelBase64: string; manifestBase64: string }) =>
+    request<{
+      model: { id: string; url: string; size: number; mime: string };
+      manifest: { id: string; url: string; size: number; mime: string };
+    }>(`/api/tours/${encodeURIComponent(propertyId)}/spatial-assets`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   submitViewing: (payload: Record<string, unknown>) =>
     request<{ request: ViewingRequestRecord; message: string }>('/api/viewings', {
       method: 'POST',
