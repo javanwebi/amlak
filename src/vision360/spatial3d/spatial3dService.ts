@@ -2,7 +2,7 @@ import { api } from '../../api/client';
 import type { Spatial3DMeta, TourEngineKind } from '../../tour360/types';
 
 export interface Spatial3DPipelineStage {
-  id: 'multi_view_capture' | 'colmap_sfm' | 'gaussian_splatting' | 'webgl_delivery';
+  id: 'multi_view_capture' | 'local_feature_matching' | 'local_point_cloud' | 'webgl_delivery';
   titleFa: string;
   runtimeLocation: 'browser_client' | 'external_gpu_worker' | 'cdn_webgl';
   tools: string[];
@@ -22,49 +22,43 @@ export interface Spatial3DPipelineArchitecture {
 }
 
 export const SPATIAL_3D_PIPELINE_ARCHITECTURE: Spatial3DPipelineArchitecture = {
-  engineName: 'COLMAP + 3D Gaussian Splatting (Independent GPU Engine)',
-  minimumRecommendedFramesPerRoom: 45,
-  minimumParallaxBaselineMeters: 0.35,
-  outputFormats: ['splat', 'ply', 'glb'],
+  engineName: 'BamYazd Browser Multi-view Point Cloud',
+  minimumRecommendedFramesPerRoom: 12,
+  minimumParallaxBaselineMeters: 0.1,
+  outputFormats: ['glb'],
   stages: [
     {
       id: 'multi_view_capture',
-      titleFa: '۱. برداشت چندزاویه‌ای با اختلاف منظر (Parallax)',
+      titleFa: '۱. ثبت خودکار عکس‌های واضح با هم‌پوشانی',
       runtimeLocation: 'browser_client',
-      tools: ['MediaDevices Video Stream', 'Calibrated Intrinsics (K, k1, k2)'],
-      descriptionFa:
-        'ثبت حداقل ۴۵ فریم هم‌پوشان با حرکت آرام در محیط (نقطه عکاسی یک‌جا برای سه‌بعدی واقعی کافی نیست).',
+      tools: ['MediaDevices', 'DeviceOrientation', 'Sharpness + Stability CV'],
+      descriptionFa: 'دوربین گوشی پس از تشخیص وضوح، ثبات و زاویه مناسب عکس را خودکار ذخیره می‌کند.',
     },
     {
-      id: 'colmap_sfm',
-      titleFa: '۲. بازسازی هندسی دوربین‌ها و ابر نقاط (COLMAP SfM)',
-      runtimeLocation: 'external_gpu_worker',
-      tools: ['colmap feature_extractor', 'colmap exhaustive_matcher', 'colmap mapper', 'colmap image_undistorter'],
-      descriptionFa:
-        'محاسبه دقیق ماتریس دوربین‌ها (Extrinsics/Intrinsics) و تولید ابر نقاط تنک سه‌بعدی با هم‌ترازی متریک.',
+      id: 'local_feature_matching',
+      titleFa: '۲. تطبیق ویژگی‌ها و تخمین اختلاف منظر',
+      runtimeLocation: 'browser_client',
+      tools: ['Local CV Feature Matching', 'Camera Pose', 'Web Worker'],
+      descriptionFa: 'ویژگی‌های مشترک تصاویر در مرورگر تطبیق داده می‌شوند؛ فریم‌های نامطمئن از بازسازی کنار گذاشته می‌شوند.',
     },
     {
-      id: 'gaussian_splatting',
-      titleFa: '۳. آموزش صحنه سه‌بعدی 3D Gaussian Splatting',
-      runtimeLocation: 'external_gpu_worker',
-      tools: ['CUDA GPU (RTX 3090 / A10G / T4)', 'gsplat / OpenSplat', 'Splat Compressor'],
-      descriptionFa:
-        'بهینه‌سازی میلیون‌ها بیضی‌گون سه‌بعدی بر پایه خروجی COLMAP و فشرده‌سازی به فرمت .splat یا .glb.',
+      id: 'local_point_cloud',
+      titleFa: '۳. ساخت ابرنقاط چنداتاقه و اتصال درگاه‌ها',
+      runtimeLocation: 'browser_client',
+      tools: ['Relative Triangulation', 'GLB Export', 'Doorway Graph'],
+      descriptionFa: 'ابرنقاط هر اتاق به مدل GLB سبک تبدیل می‌شود و گراف درگاه‌ها برای جابه‌جایی بین اتاق‌ها ذخیره می‌شود.',
     },
     {
       id: 'webgl_delivery',
-      titleFa: '۴. نمایش تعاملی ۶-درجه-آزادی در مرورگر',
+      titleFa: '۴. نمایش سه‌بعدی سبک در مرورگر',
       runtimeLocation: 'cdn_webgl',
-      tools: ['Three.js WebGL2 / Splat Shader'],
-      descriptionFa:
-        'بارگذاری پیش‌رونده فایل .splat یا .glb فقط پس از تکمیل واقعی مدل روی GPU (هرگز مدل جعلی از عکس دوبعدی ساخته نمی‌شود).',
+      tools: ['Three.js GLTFLoader', 'WebGL2', 'OrbitControls'],
+      descriptionFa: 'مدل GLB و مانیفست اتاق‌ها از فضای ذخیره‌سازی موجود بارگذاری می‌شوند؛ بدون سرور GPU پولی.',
     },
   ],
   limitations: {
-    vercelServerlessFa:
-      'توابع Serverless روی Vercel فاقد GPU و CUDA هستند و محدودیت حافظه (~1GB) و زمان اجرا (~10 تا 60 ثانیه) دارند؛ بنابراین اجرای COLMAP و آموزش Gaussian Splatting روی Vercel ممکن نیست.',
-    smartphoneCpuFa:
-      'گوشی معمولی فاقد قدرت محاسباتی و حافظه VRAM کافی برای بازسازی هم‌زمان SfM + 3DGS است و اجرای آن روی گوشی مرورگر را متوقف می‌کند؛ در گوشی تور کروی ۳۶۰° واقعی با دوخت درون‌مرورگری اجرا می‌شود.',
+    vercelServerlessFa: 'بازسازی ابرنقاط در خود مرورگر انجام می‌شود و برای خروجی فعلی به پردازشگر سرور یا GPU پولی وابسته نیست.',
+    smartphoneCpuFa: 'خروجی فعلی ابرنقاط تنک با مختصات و مقیاس نسبی است؛ مش متراکم، اندازه‌گیری متریک و کیفیت Matterport در این موتور ارائه نمی‌شود.',
   },
 };
 
@@ -87,7 +81,7 @@ export async function fetchSpatial3DStatus(
       engine: 'smart_panorama',
       architecture: SPATIAL_3D_PIPELINE_ARCHITECTURE,
       message:
-        'موتور بازسازی سه‌بعدی واقعی (COLMAP + 3D Gaussian Splatting) نیازمند سرور GPU مجزا است و روی Vercel یا گوشی عادی اجرا نمی‌شود؛ تور کروی ۳۶۰° فعال است.',
+        'مدل ابرنقاط سه‌بعدی این ملک هنوز ساخته و ذخیره نشده است؛ برداشت عکس و بازسازی محلی را از استودیوی ثبت اجرا کنید.',
     };
   }
   try {
@@ -130,7 +124,7 @@ export async function fetchSpatial3DStatus(
       engine: 'smart_panorama',
       architecture: SPATIAL_3D_PIPELINE_ARCHITECTURE,
       message:
-        'سرویس GPU خارجی (COLMAP + Gaussian Splatting) پیکربندی نشده یا در دسترس نیست؛ نمایشگر کروی ۳۶۰° به‌صورت کامل فعال است.',
+        'مدل فضایی سه‌بعدی هنوز در سرور ذخیره نشده است؛ تور تصویری فعلی حفظ شده و می‌توانید بازسازی محلی را دوباره اجرا کنید.',
     };
   }
 }
