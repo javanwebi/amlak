@@ -173,6 +173,7 @@ export function Spatial3DViewer({
         scene.add(dir);
 
         let needsRender = true;
+        let handleDoorClick: ((event: MouseEvent) => void) | null = null;
         const requestRender = () => {
           needsRender = true;
         };
@@ -219,6 +220,22 @@ export function Spatial3DViewer({
               camera.position.set(target.x + 2.2, target.y + 1.5, target.z + 2.2);
               controls.update();
               focusRoomRef.current(selectedRoomIdRef.current);
+            const raycaster = new THREE.Raycaster();
+            raycaster.params.Points = { threshold: 0.18 };
+            const pointer = new THREE.Vector2();
+            handleDoorClick = (event: MouseEvent) => {
+              const rect = renderer.domElement.getBoundingClientRect();
+              pointer.x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+              pointer.y = -(((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+              raycaster.setFromCamera(pointer, camera);
+              const doorway = raycaster.intersectObject(root, true).find((hit) => hit.object.userData?.isDoorway);
+              const targetId = doorway?.object.userData?.targetId;
+              if (typeof targetId === 'string') {
+                setSelectedRoomId(targetId);
+                focusRoomRef.current?.(targetId);
+              }
+            };
+            renderer.domElement.addEventListener('click', handleDoorClick);
             requestRender();
             };
             requestRender();
@@ -256,6 +273,7 @@ export function Spatial3DViewer({
           window.cancelAnimationFrame(rafId);
           resizeObserver.disconnect();
           controls.removeEventListener('change', requestRender);
+          if (handleDoorClick) renderer.domElement.removeEventListener('click', handleDoorClick);
           controls.dispose();
           scene.traverse((obj) => {
             const mesh = obj as {
