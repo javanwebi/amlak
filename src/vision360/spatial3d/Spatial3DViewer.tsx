@@ -470,7 +470,7 @@ export function Spatial3DViewer({
       )}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
         <span className="px-3 py-1.5 rounded-xl bg-[#1B1B1F]/90 border border-[#ECB122]/40 text-xs font-bold text-white">
-          Spatial 3D ({(status?.spatial3d?.format || 'glb').toUpperCase()})
+          تور سه‌بعدی ابرنقاط ({(status?.spatial3d?.format || 'glb').toUpperCase()})
         </span>
         <button
           type="button"
