@@ -540,12 +540,10 @@ export function w3cOrientationToCameraPose(params: {
   const a = degToRad(params.alphaDeg);
   const b = degToRad(params.betaDeg);
   const g = degToRad(params.gammaDeg);
-  const s = degToRad(-(params.screenAngleDeg ?? 0));
 
   const ca = Math.cos(a), sa = Math.sin(a);
   const cb = Math.cos(b), sb = Math.sin(b);
   const cg = Math.cos(g), sg = Math.sin(g);
-  const cs = Math.cos(s), ss = Math.sin(s);
 
   // R_dev = Rz(a) * Rx(b) * Ry(g) (W3C DeviceOrientation intrinsic Z-X'-Y'')
   const r00 = ca * cg - sa * sb * sg;
@@ -560,6 +558,21 @@ export function w3cOrientationToCameraPose(params: {
   const r21 = sb;
   const r22 = cb * cg;
 
+  return deviceMatrixToCameraPose([r00,r01,r02,r10,r11,r12,r20,r21,r22],params.screenAngleDeg,params.yawZeroWorldDeg);
+}
+export function quaternionOrientationToCameraPose(q:readonly number[],screenAngleDeg=0,yawZeroWorldDeg?:number){
+  if(q.length!==4||!q.every(Number.isFinite))return null;
+  const length=Math.hypot(...q);if(length<1e-6)return null;
+  const [x,y,z,w]=q.map(v=>v/length);
+  return deviceMatrixToCameraPose([
+    1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),
+    2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),
+    2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)
+  ],screenAngleDeg,yawZeroWorldDeg);
+}
+function deviceMatrixToCameraPose(matrix:Mat3,screenAngleDeg=0,yawZeroWorldDeg?:number){
+  const [r00,r01,r02,r10,r11,r12,r20,r21,r22]=matrix;
+  const angle=degToRad(-screenAngleDeg),cs=Math.cos(angle),ss=Math.sin(angle);
   // Apply screen orientation around device Z: M = R_dev * Rz(-screenAngle)
   const rightEnu: Vec3 = [
     r00 * cs + r01 * ss,
@@ -582,7 +595,7 @@ export function w3cOrientationToCameraPose(params: {
 
   // Continuous horizontal heading for zeroing frame 0 without touching gravity pitch/roll
   const worldYawDeg = wrapDeg180(radToDeg(Math.atan2(rawWorld[2], rawWorld[8])));
-  const yawZero = params.yawZeroWorldDeg ?? worldYawDeg;
+  const yawZero = yawZeroWorldDeg ?? worldYawDeg;
 
   const yz = degToRad(-yawZero);
   const cy = Math.cos(yz);

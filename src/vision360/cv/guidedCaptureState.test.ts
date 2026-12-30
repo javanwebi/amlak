@@ -29,3 +29,14 @@ test('explicit anchor gates capture and horizon sweeps left',()=>{
  assert.equal(canCaptureGuided(null,false),false);assert.equal(canCaptureGuided(0,false),true);assert.equal(canCaptureGuided(null,true),true);
  assert.equal(screenGuideMarker(-40,0).x,7);assert.deepEqual(screenGuideMarker(0,0),{x:50,y:50});
 });
+
+test('generic quaternion sensor matches W3C screen orientation and rejects invalid values',async()=>{
+ const {quaternionOrientationToCameraPose,w3cOrientationToCameraPose,rotationGeodesicAngleDeg}=await import('./captureMath.ts');
+ const q=[Math.SQRT1_2,0,0,Math.SQRT1_2];
+ for(const screen of [0,90,180,270]){
+   const a=quaternionOrientationToCameraPose(q,screen,0);
+   const b=w3cOrientationToCameraPose({alphaDeg:0,betaDeg:90,gammaDeg:0,screenAngleDeg:screen,yawZeroWorldDeg:0});
+   assert.ok(a);assert.ok(rotationGeodesicAngleDeg(a.rotCamToWorld,b.rotCamToWorld)<.001);
+ }
+ assert.equal(quaternionOrientationToCameraPose([0,0,0,0]),null);
+});
