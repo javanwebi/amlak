@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:station-linking": "tsx --test src/vision360/cv/stationLinking.test.ts",
-    "test:spatial-export": "tsx --test src/vision360/spatial3d/buildPointCloudGlb.test.ts src/vision360/cv/guidedCaptureState.test.ts"
+    "test:spatial-export": "tsx --test src/vision360/spatial3d/buildPointCloudGlb.test.ts src/vision360/cv/guidedCaptureState.test.ts src/vision360/cv/stereoGeometry.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

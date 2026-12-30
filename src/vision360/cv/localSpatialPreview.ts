@@ -1,11 +1,12 @@
 import { analyzeFrameQuality, matchFeatureSets, type FeatureSet } from './featureVision';
 import { normalizeVec3, rotateVec3, type Mat3, type Vec3 } from './captureMath';
+import type { RoomRegistration, SpatialTrack } from './stereoGeometry';
 
 export type SpatialFrame = { key: string; timestampMs: number; width: number; height: number; hfov: number; vfov: number; rotation: Mat3 | null; pitch: number | null; yaw: number | null; sharpness: number; roomId?: string; transition?: boolean; breakBefore?: boolean; doorway?: { x: number; y: number; width: number; height: number; score: number } };
 export type CloudPoint = { x: number; y: number; z: number; color: string };
 export type RoomCloud = { roomId: string; points: CloudPoint[]; firstKey: string; lastKey: string; pairCount: number; inliers: number; scale: 'relative'; frameLinks?: FrameLinkRecord[] };
 export type FrameLinkRecord = { fromKey: string; toKey: string; fromRoomId: string; toRoomId: string; boundary: boolean; decision: 'connected' | 'uncertain' | 'disconnected'; confidence: number; matchedFeatures: number; inliers: number; meanAngularErrorDeg: number; parallaxScore: number; spatialCoverage: number; reason: string };
-export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[]; frameLinks?: FrameLinkRecord[]; translationDirection?: Vec3 };
+export type LocalCloud = { points: CloudPoint[]; firstKey: string; secondKey: string; inliers: number; scale: 'relative'; roomClouds?: RoomCloud[]; frameLinks?: FrameLinkRecord[]; translationDirection?: Vec3; tracks?: SpatialTrack[]; registration?: RoomRegistration };
 
 /**
  * Select temporally distributed, orientation-calibrated frames without mixing
@@ -101,18 +102,18 @@ function worldRay(x:number,y:number,width:number,height:number,frame:SpatialFram
   const local:Vec3=[(2*x/width-1)*Math.tan(frame.hfov*Math.PI/360),(1-2*y/height)*Math.tan(frame.vfov*Math.PI/360),1];
   return normalizeVec3(rotateVec3(frame.rotation!,normalizeVec3(local)));
 }
-export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:FeatureSet,rgba:Uint8ClampedArray):LocalCloud|null {
+export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:FeatureSet,rgba:Uint8ClampedArray,fixedTranslation?:Vec3):LocalCloud|null {
   if (!a.rotation || !b.rotation) return null;
   const pairs=matchFeatureSets(fa,fb,56,0.82).map(m=>{
     const p=fa.keypoints[m.idxA],q=fb.keypoints[m.idxB];
     const u=worldRay(p.x,p.y,fa.width,fa.height,a),v=worldRay(q.x,q.y,fb.width,fb.height,b);
     const n=cross(u,v),length=norm(n);
-    return {p,u,v,n:length>0?mul(n,1/length):n,length};
+    return {p,u,v,n:length>0?mul(n,1/length):n,length,idxA:m.idxA,idxB:m.idxB};
   }).filter(p=>p.length>0.025 && p.length<0.7);
   if(pairs.length<16)return null;
-  let best:Vec3|null=null,bestInliers:typeof pairs=[];
+  let best:Vec3|null=fixedTranslation?normalizeVec3(fixedTranslation):null,bestInliers:typeof pairs=best?pairs.filter(p=>Math.abs(dot(p.n,best!))<0.065):[];
   // Calibrated two-view epipolar geometry; choose a consensus translation direction.
-  for(let i=0;i<Math.min(pairs.length,48);i++){
+  if(!fixedTranslation)for(let i=0;i<Math.min(pairs.length,48);i++){
     for(let j=i+1;j<Math.min(pairs.length,48);j+=3){
       const t=cross(pairs[i].n,pairs[j].n);
       if(norm(t)<0.15)continue;
@@ -123,8 +124,8 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
   }
   if(!best||bestInliers.length<14||bestInliers.length/pairs.length<0.52)return null;
   const triangulate=(t:Vec3)=>{
-    const points:CloudPoint[]=[];
-    for(const {p,u,v} of bestInliers){
+    const points:CloudPoint[]=[],tracks:SpatialTrack[]=[];
+    for(const {p,u,v,idxA,idxB} of bestInliers){
       const c=dot(u,v),den=1-c*c;
       if(den<0.0007)continue;
       const s=(dot(u,t)-c*dot(v,t))/den,d=(c*dot(u,t)-dot(v,t))/den;
@@ -133,14 +134,17 @@ export function reconstructPair(a:SpatialFrame,b:SpatialFrame,fa:FeatureSet,fb:F
       if(norm(sub(pa,pb))>0.12*Math.min(s,d))continue;
       const ix=Math.max(0,Math.min(fa.width-1,Math.round(p.x))),iy=Math.max(0,Math.min(fa.height-1,Math.round(p.y)));
       const k=(iy*fa.width+ix)*4;
-      points.push({x:pa[0],y:pa[1],z:pa[2],color:'rgb('+rgba[k]+','+rgba[k+1]+','+rgba[k+2]+')'});
+      const point={x:(pa[0]+pb[0])/2,y:(pa[1]+pb[1])/2,z:(pa[2]+pb[2])/2,color:'rgb('+rgba[k]+','+rgba[k+1]+','+rgba[k+2]+')'};
+      points.push(point);tracks.push({frameKey:a.key,featureIndex:idxA,point},{frameKey:b.key,featureIndex:idxB,point});
     }
-    return points;
+    return {points,tracks};
   };
-  const pos=triangulate(best),neg=triangulate(mul(best,-1)),points=pos.length>=neg.length?pos:neg;
-  if(points.length<12||points.length/bestInliers.length<0.55)return null;
-  const translationDirection = pos.length >= neg.length ? best : mul(best, -1);
-  return {points,firstKey:a.key,secondKey:b.key,inliers:points.length,scale:'relative',translationDirection};
+  const pos=triangulate(best),neg=fixedTranslation?null:triangulate(mul(best,-1));
+  const positive=!neg||pos.points.length>=neg.points.length;
+  const result=positive?pos:neg!;
+  if(result.points.length<12||result.points.length/bestInliers.length<0.55)return null;
+  const translationDirection=positive?best:mul(best,-1);
+  return {...result,firstKey:a.key,secondKey:b.key,inliers:result.points.length,scale:'relative',translationDirection};
 }
 
 /** Fuse consecutive two-view reconstructions into the longest connected room-local sequence.
