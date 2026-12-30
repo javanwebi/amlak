@@ -40,3 +40,13 @@ test('generic quaternion sensor matches W3C screen orientation and rejects inval
  }
  assert.equal(quaternionOrientationToCameraPose([0,0,0,0]),null);
 });
+
+test('camera fallback automatically starts after a short sensor grace period',async()=>{
+ const {shouldStartVisualFallback}=await import('./guidedCaptureState.ts');
+ assert.equal(shouldStartVisualFallback(1299,false,false,false),false);
+ assert.equal(shouldStartVisualFallback(1300,false,false,false),true);
+ assert.equal(shouldStartVisualFallback(4999,false,false,true),false);
+ assert.equal(shouldStartVisualFallback(5000,false,false,true),true);
+ assert.equal(shouldStartVisualFallback(10000,true,false,false),false);
+ assert.equal(shouldStartVisualFallback(10000,false,true,false),false);
+});
