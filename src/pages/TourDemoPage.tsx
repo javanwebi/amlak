@@ -29,7 +29,8 @@ export function TourDemoPage(){
   const [tour,setTour]=useState<VirtualTourRecord|null>(null);
   const [opening,setOpening]=useState(false);
   const [viewer,setViewer]=useState(false);
-  const [camera,setCamera]=useState(false);
+  const directCapture=new URLSearchParams(window.location.search).get('capture')==='new';
+  const [camera,setCamera]=useState(directCapture);
   const [running,setRunning]=useState(false);
   const [progress,setProgress]=useState<StitchProgressEvent|null>(null);
   const [result,setResult]=useState<{url:string;coverage:number;verified:boolean;frames:number;issues:string[];size:number;stored:boolean;milliseconds:number}|null>(null);
@@ -89,7 +90,7 @@ export function TourDemoPage(){
       <header className="rounded-3xl bg-[#2b2924] p-6 sm:p-8 text-white">
         <p className="text-[#e7c56e] text-sm font-bold flex items-center gap-2"><ShieldCheck size={18}/> محیط مستقل آزمایش</p>
         <h1 className="mt-3 text-2xl sm:text-4xl font-black">آزمایش بازدید مجازی ۳۶۰ درجه</h1>
-        <p className="mt-3 text-sm leading-7 text-white/85">نمونه فضاها شبیه‌سازی‌شده‌اند، نه عکس ملک واقعی. می‌توانید حرکت بین فضاها را امتحان کنید، پردازشگر اصلی را تست کنید یا با دوربین گوشی تور شخصی بسازید. به آگهی‌های مشتری منتشر نمی‌شود.</p>
+        <a href="/tour-demo?capture=new" className="mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#eab941] text-[#29241e] font-black"><Camera size={20}/> شروع مستقیم ثبت جدید با دوربین</a><p className="mt-3 text-sm leading-7 text-white/85">نمونه فضاها شبیه‌سازی‌شده‌اند، نه عکس ملک واقعی. می‌توانید حرکت بین فضاها را امتحان کنید، پردازشگر اصلی را تست کنید یا با دوربین گوشی تور شخصی بسازید. به آگهی‌های مشتری منتشر نمی‌شود.</p>
       </header>
       <section className="rounded-2xl bg-white border border-[#e5ded2] p-5 space-y-4">
         <h2 className="text-xl font-black">بازدید از تور نمونه</h2>
@@ -118,7 +119,7 @@ export function TourDemoPage(){
       <section className="rounded-2xl bg-white border border-[#e5ded2] p-5 space-y-4">
         <h2 className="text-xl font-black">ساخت تور با دوربین گوشی</h2>
         <p className="text-sm leading-7 text-[#6a6356]">این بخش همان استودیوی واقعی بام یزد است؛ تصویربرداری هدایت‌شده، پردازش محلی، پیش‌نمایش، و خروجی پشتیبان. پروژه آزمایشی فقط در همین مرورگر ذخیره می‌شود.</p>
-        {!camera?<button type="button" onClick={()=>setCamera(true)} className={btn+' bg-[#eab941] text-[#29241e]'}><Camera size={18}/> ورود به استودیو واقعی</button>:<Suspense fallback={<p>در حال باز کردن استودیو...</p>}><Studio propertyDraftKey={PROJECT+':camera'} propertyType="apartment" propertyTitle="تور شخصی آزمایشی" isAuthenticated={false}/></Suspense>}
+        {!camera?<button type="button" onClick={()=>setCamera(true)} className={btn+' bg-[#eab941] text-[#29241e]'}><Camera size={18}/> ورود به استودیو واقعی</button>:<Suspense fallback={<p>در حال باز کردن استودیو...</p>}><Studio autoOpenCapture={directCapture} propertyDraftKey={PROJECT+':camera'} propertyType="apartment" propertyTitle="تور شخصی آزمایشی" isAuthenticated={false}/></Suspense>}
       </section>
       {error&&<div role="alert" className="bg-white border border-red-300 text-red-800 rounded-xl p-4 text-sm">{error}</div>}
     </div>

@@ -91,6 +91,7 @@ export interface VisionStudioSummary {
 
 export interface BamYazdVisionStudioProps {
   propertyDraftKey: string;
+  autoOpenCapture?: boolean;
   propertyType?: PropertyType;
   propertyTitle?: string;
   neighborhood?: string;
@@ -112,6 +113,7 @@ const LINEAR_STAGES = [
 
 export function BamYazdVisionStudio({
   propertyDraftKey,
+  autoOpenCapture=false,
   propertyType,
   propertyTitle,
   neighborhood,
@@ -157,10 +159,11 @@ export function BamYazdVisionStudio({
     nextDestinationLabel?: string;
   } | null>(null);
 
-  const [oneTakeOpen,setOneTakeOpen]=useState(false);
+  const [oneTakeOpen,setOneTakeOpen]=useState(autoOpenCapture);
+  const [oneTakeMode,setOneTakeMode]=useState<'new'|'saved'>('new');
   const [localWalkthrough,setLocalWalkthrough]=useState<{rooms:number;frames:number}|undefined>();
   const localWalkthroughRef=useRef<{rooms:number;frames:number}|undefined>(undefined);
-  const [legacyOpen,setLegacyOpen]=useState(false);
+  const legacyOpen=false; // Legacy authoring is retired; saved tours remain viewable.
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerEditable, setViewerEditable] = useState(false);
   const [viewerInitialNodeId, setViewerInitialNodeId] = useState<string | undefined>(undefined);
@@ -1074,9 +1077,10 @@ export function BamYazdVisionStudio({
         <section className="rounded-3xl bg-[#141416] text-white p-5 space-y-4" data-testid="one-take-tour-entry">
           <div className="flex items-center gap-3"><div className="w-12 h-12 bg-[#ECB122]/15 rounded-2xl flex items-center justify-center"><Camera className="w-6 h-6 text-[#ECB122]"/></div><div><h3 className="text-lg font-black">ثبت هوشمند تور ملک</h3><p className="text-xs text-stone-400 mt-1">عکس‌برداری خودکار · راهنمای مرحله‌به‌مرحله</p></div></div>
           <div className="grid grid-cols-3 gap-2 text-xs text-center"><div className="rounded-xl bg-white/5 p-3"><Camera className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>دنبال کردن نشانگر</div><div className="rounded-xl bg-white/5 p-3"><Footprints className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ثبت کامل فضا</div><div className="rounded-xl bg-white/5 p-3"><CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-[#ECB122]"/>ورود به اتاق بعد</div></div>
-          <button type="button" data-testid="one-take-start-tour" onClick={()=>setOneTakeOpen(true)} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>{localWalkthrough?'ادامه / نمایش تور ذخیره‌شده':'شروع ثبت تور مجازی'}</button>
+          <button type="button" data-testid="one-take-start-tour" onClick={()=>{setOneTakeMode('new');setOneTakeOpen(true);}} className="w-full min-h-[56px] bg-[#ECB122] text-[#141416] rounded-2xl font-black flex items-center justify-center gap-2"><Camera className="w-5 h-5"/>شروع ثبت جدید نقطه‌به‌نقطه</button>
+          {localWalkthrough&&<button type="button" data-testid="one-take-open-saved" onClick={()=>{setOneTakeMode('saved');setOneTakeOpen(true);}} className="w-full rounded-xl border border-white/20 p-3 text-sm font-bold">مشاهده برداشت ذخیره‌شده</button>}
           {localWalkthrough&&<p className="text-xs text-stone-300 text-center">{localWalkthrough.rooms} فضا · {localWalkthrough.frames} تصویر روی این دستگاه؛ هنوز انتشار عمومی نشده.</p>}
-          <button type="button" className="w-full text-xs text-stone-400 py-2" onClick={()=>setLegacyOpen(v=>!v)}>{legacyOpen?'بستن':'نمایش'} اسکن ۳۶۰ و تورهای قبلی</button>
+          {readyNodes.length>0&&<button type="button" className="w-full text-xs text-stone-300 py-2" onClick={()=>{setViewerEditable(false);setViewerInitialNodeId(readyNodes[0]?.node.id);setViewerOpen(true);}}>مشاهده تور ۳۶۰ ذخیره‌شده قبلی</button>}
         </section>
       )}
       {/* Existing panorama authoring flow is preserved as an optional fallback. */}
@@ -1549,7 +1553,7 @@ export function BamYazdVisionStudio({
         </div>
       )}
 
-      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
+      {oneTakeOpen && project && <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] flex items-center justify-center text-white">در حال آماده‌سازی دوربین...</div>}><OneTakeTourStudio initialMode={oneTakeMode} projectId={project.id} title={project.title || propertyTitle || 'تور ملک'} onClose={()=>setOneTakeOpen(false)} onLocalDraftSaved={info=>{if(info.frames>0){localWalkthroughRef.current=info;setLocalWalkthrough(info);emitSummary(project,tourEnabled);}}}/></Suspense>}
 
       {/* Fullscreen Smart Walk 6-Sector Camera Portal */}
       {cameraTarget && project && activeCameraSpace && activeCameraNode && (
