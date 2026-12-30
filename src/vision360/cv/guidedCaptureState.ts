@@ -34,3 +34,8 @@ export function screenGuideMarker(yawDelta:number,pitchDelta:number){
  const scale=Math.max(1.25,18/Math.max(Math.abs(yawDelta),Math.abs(pitchDelta)));
  return {x:Math.max(7,Math.min(93,50+yawDelta*scale)),y:Math.max(20,Math.min(70,50-pitchDelta*scale))};
 }
+
+/** Never require repeated permission clicks: choose camera tracking once the camera is ready. */
+export function shouldStartVisualFallback(cameraReadyMs:number,hasFreshPose:boolean,hasAnchor:boolean,permissionPending:boolean){
+  return !hasFreshPose&&!hasAnchor&&cameraReadyMs>=(permissionPending?5000:1300);
+}

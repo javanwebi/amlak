@@ -11,7 +11,7 @@ import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameReco
 import { analyzeFrameQuality, dHashHammingDistance, extractFeaturesFromRgba, matchFeatureSets, estimateRotationRansac, type FeatureSet } from '../cv/featureVision';
 import { rotationGeodesicAngleDeg,generateTargetSlots,w3cOrientationToCameraPose, quaternionOrientationToCameraPose, multiplyMat3, transposeMat3, orthonormalizeMat3, rotMatrixToEuler, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
-import { updateCaptureHold, countTransitionFrames, canConfirmArrival, targetAligned, screenGuideMarker, leftwardTargetPlan, canCaptureGuided, type CaptureHold } from '../cv/guidedCaptureState';
+import { updateCaptureHold, countTransitionFrames, canConfirmArrival, targetAligned, screenGuideMarker, leftwardTargetPlan, canCaptureGuided, shouldStartVisualFallback, type CaptureHold } from '../cv/guidedCaptureState';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
 import { selectStereoPairs, transformPoint, cloudVec, type StereoFrame } from '../cv/stereoGeometry';
 import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
@@ -332,23 +332,29 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
     try{
       const orient=window.DeviceOrientationEvent as unknown as {requestPermission?:()=>Promise<string>}|undefined;
       if(!window.isSecureContext){setSensorState('unavailable');return;}
-      if(typeof orient?.requestPermission==='function'&&await orient.requestPermission()!=='granted'){setSensorState('denied');return;}
+      if(typeof orient?.requestPermission==='function'&&await orient.requestPermission()!=='granted'){if(!visualModeRef.current)setSensorState('denied');return;}
+      if(visualModeRef.current)return;
       genericStart.current();
       if(pose.current&&performance.now()-pose.current.time<2200){setSensorState('ready');setPoseAvailable(true);return;}
       setSensorState('waiting');
       sensorTimer.current=window.setTimeout(()=>{if(mounted.current&&(!pose.current||performance.now()-pose.current.time>=2200)){setSensorState('unavailable');setPoseAvailable(false);}},5500);
-    }catch{setSensorState('denied');}finally{sensorRequesting.current=false;}
+    }catch{if(!visualModeRef.current)setSensorState('denied');}finally{sensorRequesting.current=false;}
   }
-  const sensorHint=sensorState==='denied'?'دسترسی رد شد؛ در تنظیمات سایت حسگر حرکت و جهت را مجاز کنید و دوباره امتحان کنید.':sensorState==='unavailable'?'داده حسگر دریافت نشد. در Chrome تنظیمات سایت ← حسگرهای حرکت (Motion sensors) ← مجاز را بررسی کنید یا حالت دوربین بدون حسگر را انتخاب کنید.':sensorState==='waiting'?'گوشی را کمی حرکت دهید. در بعضی گوشی‌ها پنجره اجازه ظاهر نمی‌شود.':'برای راهنمای حرکت گوشی، حسگر جهت را فعال کنید.';
-  function enableVisualMode(){
-    if(guideOrigin.current!==null)return;
+  function enableVisualMode(preserveReference=false){
+    if(guideOrigin.current!==null&&!preserveReference)return;
     visualModeRef.current=true;setVisualMode(true);setVisualTrackingLost(false);
-    window.clearTimeout(sensorTimer.current);orientationSource.current=null;pose.current=null;visualPrevious.current=null;setPoseAvailable(false);stableTarget.current=null;
-    setStatus('گوشی را عمودی بگیرید؛ دوربین باید جزئیات ثابت و واضحی برای تشخیص حرکت ببیند.');
+    window.clearTimeout(sensorTimer.current);orientationSource.current='visual';pose.current=null;
+    if(!preserveReference)visualPrevious.current=null;
+    setPoseAvailable(false);stableTarget.current=null;
+    setStatus('ردیابی حرکت از تصویر دوربین؛ گوشی را عمودی بگیرید و روی جزئیات ثابت و واضح تمرکز کنید.');
   }
   async function begin(){
     if(busy||running.current)return;
     setBusy(true);setError('');setStatus('در حال باز کردن دوربین...');
+    // Ask only as part of the Start gesture; camera capture never waits for sensor permission.
+    visualModeRef.current=false;setVisualMode(false);setVisualTrackingLost(false);
+    if(orientationSource.current==='visual'){orientationSource.current=null;pose.current=null;yawZero.current=undefined;}
+    void requestOrientation();
     try{
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('دوربین فقط در مرورگر سازگار و HTTPS در دسترس است.');
       const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:false});
@@ -364,7 +370,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
       activeRoomRef.current=ROOT_ROOM.id;pendingRef.current=null;setPendingEntry(null);setSelectedRoom(ROOT_ROOM.id);setViewProject(null);setRoomViewOpen(false);
       await visionDb.saveBlobAssets([record(projectId,manifestKey(m.id),textBlob(m)),record(projectId,pointerKey(projectId),textBlob({id:m.id}))]);
       publish(m);setSelected(0);setMode('route');setStage('capture');
-      elapsedStart.current=performance.now();running.current=true;setRecording(true);stableTarget.current=null;setStatus('گوشی را عمودی بگیرید و روی نقطه شروع در تصویر دوربین لمس کنید.');
+      elapsedStart.current=performance.now();running.current=true;setRecording(true);stableTarget.current=null;setStatus('گوشی را عمودی بگیرید؛ آماده‌سازی خودکار راهنمای حرکت...');
     }catch(err){
       stream.current?.getTracks().forEach(t=>t.stop());running.current=false;setRecording(false);setError(err instanceof Error?err.message:'دسترسی به دوربین ممکن نشد.');
     }finally{if(mounted.current)setBusy(false);}
@@ -374,33 +380,55 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
     video.current.srcObject=stream.current;
     void video.current.play().catch(()=>setError('نمایش دوربین ممکن نشد.'));
   },[stage]);
+  // Sensor-first tracking, with a continuously refreshed image reference for safe failover.
   useEffect(()=>{
-    if(stage!=='capture'||!visualMode)return;
+    if(stage!=='capture')return;
+    let cameraReadyAt:number|null=null,lastReferenceAt=0;
     const timer=window.setInterval(()=>{
       const v=video.current;if(!running.current||!v||v.readyState<2||!v.videoWidth||!v.videoHeight||document.hidden)return;
+      const now=performance.now();cameraReadyAt??=now;
+      const livePose=pose.current&&now-pose.current.time<2200?pose.current:null;
+      const sensorLive=!visualModeRef.current&&!!livePose;
+      const hasAnchor=guideOrigin.current!==null;
+      const hasPriorFrames=(manifestRef.current?.frames.length||0)>0;
+      // Before the very first anchor we can safely pick an image-based coordinate origin.
+      if(!visualModeRef.current&&shouldStartVisualFallback(now-cameraReadyAt,!!livePose,hasAnchor||hasPriorFrames,sensorRequesting.current)){
+        enableVisualMode();
+      }
+      if(!visualModeRef.current&&sensorLive&&now-lastReferenceAt<450)return;
+      if(!visualModeRef.current&&!sensorLive&&!hasAnchor&&!hasPriorFrames)return;
       const c=visualCanvas.current||document.createElement('canvas');visualCanvas.current=c;
       const scale=Math.min(1,360/Math.max(v.videoWidth,v.videoHeight));
       c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
       const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return;
       ctx.drawImage(v,0,0,c.width,c.height);
       const features=extractFeaturesFromRgba(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height,320,180);
+      // Do not process a matching job or perturb sensor pose when the hardware is available.
+      if(sensorLive&&livePose){lastReferenceAt=now;if(features.keypoints.length>=28)visualPrevious.current={features,rotation:livePose.rotation};return;}
       const previous=visualPrevious.current;
-      if(features.keypoints.length<28){pose.current=null;stableTarget.current=null;setPoseAvailable(false);setVisualTrackingLost(true);return;}
+      const lost=()=>{
+        pose.current=null;stableTarget.current=null;setPoseAvailable(false);setVisualTrackingLost(true);
+        if(visualModeRef.current&&!hasAnchor&&!hasPriorFrames)visualPrevious.current=null;
+      };
+      if(features.keypoints.length<28){lost();return;}
       let rotation:Mat3=[1,0,0,0,1,0,0,0,1];
       if(previous){
         const matches=matchFeatureSets(previous.features,features,68,.85);
         const estimate=estimateRotationRansac(previous.features,features,matches,lens.current.hfovDeg,lens.current.hfovDeg,0,0,80,2.2);
-        if(estimate.inlierCount<14||estimate.inlierCount/matches.length<.55||estimate.confidence<.45||estimate.meanErrorDeg>1.5||rotationGeodesicAngleDeg([1,0,0,0,1,0,0,0,1],estimate.rotAtoB)>24){
-          pose.current=null;stableTarget.current=null;setPoseAvailable(false);setVisualTrackingLost(true);return;
-        }
+        if(estimate.inlierCount<14||estimate.inlierCount/matches.length<.55||estimate.confidence<.45||estimate.meanErrorDeg>1.5||rotationGeodesicAngleDeg([1,0,0,0,1,0,0,0,1],estimate.rotAtoB)>24){lost();return;}
         rotation=orthonormalizeMat3(multiplyMat3(previous.rotation,transposeMat3(estimate.rotAtoB)));
+      }else if(hasAnchor||hasPriorFrames){lost();return;}
+      if(!visualModeRef.current){
+        // A matched reference carries the last hardware pose into the same coordinate system.
+        if(!previous)return;
+        enableVisualMode(true);
       }
       visualPrevious.current={features,rotation};
       const angles=rotMatrixToEuler(rotation);
       acceptPose({...angles,worldYawDeg:0,rotCamToWorld:rotation},'visual');
     },200);
     return()=>window.clearInterval(timer);
-  },[stage,visualMode]);
+  },[stage]);
   const startOffset=()=>{
     if(!running.current||frameTask.current||pendingRef.current||viewpointRef.current!=='primary'||capturedTargetsRef.current.size<slotsRef.current.length)return;
     viewpointRef.current='offset';setViewpoint('offset');
@@ -412,7 +440,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
   const discardDoor=()=>{if(doorDraft)URL.revokeObjectURL(doorDraft.url);setDoorDraft(null);doorBusyRef.current=false;};
   const chooseStart=(e?:MouseEvent<HTMLVideoElement>)=>{
     if(!running.current||guideOrigin.current!==null||pendingRef.current||!video.current||video.current.readyState<2)return;
-    const p=pose.current;if(!p||performance.now()-p.time>=2200){void requestOrientation();return;}
+    const p=pose.current;if(!p||performance.now()-p.time>=2200){setStatus('چند لحظه گوشی را ثابت نگه دارید تا ردیابی حرکت آماده شود.');return;}
     const v=video.current,rect=v.getBoundingClientRect();
     const scale=Math.max(rect.width/v.videoWidth,rect.height/v.videoHeight),width=v.videoWidth*scale,height=v.videoHeight*scale;
     const point=imagePoint(e?.clientX??rect.left+rect.width/2,e?.clientY??rect.top+rect.height/2,{left:rect.left+(rect.width-width)/2,top:rect.top+(rect.height-height)/2,width,height},v.videoWidth,v.videoHeight);
@@ -725,7 +753,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
   const enterDoor=(d:Door)=>{if(d.arrivalTime===undefined)return;goRoom(d.targetId);};
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
   return createPortal(
-    <div dir="rtl" data-testid="one-take-tour-studio" data-capture-version="guided-left-v3" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
+    <div dir="rtl" data-testid="one-take-tour-studio" data-capture-version="guided-left-v4" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
       {stage!=='capture'&&(
         <header className="relative z-20 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#0D1014] px-4 sm:px-7">
           <div className="flex items-center gap-3">
@@ -752,15 +780,10 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
                 <input id="entry-room-name" value={entryName} onChange={e=>setEntryName(e.target.value)} maxLength={48} className="w-full rounded-xl border border-[#E6E3DD] bg-[#FAFAF8] px-4 py-4 text-sm outline-none transition focus:border-[#E56B1E] focus:ring-4 focus:ring-[#E56B1E]/10" placeholder="مثلاً درب ورودی اصلی"/>
                 <p className="mt-2 text-[11px] leading-5 text-[#858990]">این نام در نقشه فضاها و نمایش تور استفاده می‌شود.</p>
                 {error&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-                <div className="mt-4 rounded-xl border border-black/10 bg-[#FAFAF8] p-3">
-                   <button type="button" onClick={()=>void requestOrientation()} disabled={sensorState==='requesting'} className="w-full rounded-lg bg-[#171B20] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{visualMode?'✓ حالت دوربین بدون حسگر':poseAvailable?'✓ حسگر جهت فعال است':sensorState==='requesting'?'در حال درخواست اجازه...':'فعال‌سازی دسترسی حسگر'}</button>
-                   {!poseAvailable&&!visualMode&&<p className="mt-2 text-xs leading-6 text-[#62666D]">{sensorHint}</p>}
-                   {!poseAvailable&&!visualMode&&<button type="button" className="mt-2 w-full rounded-lg border border-black/15 bg-white p-3 text-xs font-bold" onClick={enableVisualMode}>ادامه با دوربین بدون حسگر</button>}
-                   {visualMode&&<div className="mt-2 text-xs leading-6 text-[#62666D]">حرکت از جزئیات تصویر تخمین زده می‌شود؛ گوشی را عمودی بگیرید و آرام بچرخانید.<button type="button" className="mt-2 block w-full rounded-lg border border-black/15 bg-white p-2 font-bold" onClick={()=>{visualModeRef.current=false;setVisualMode(false);orientationSource.current=null;pose.current=null;yawZero.current=undefined;void requestOrientation();}}>بازگشت به حسگر جهت</button></div>}
-                 </div>
+                <p className="mt-4 rounded-xl bg-[#FAFAF8] p-3 text-xs leading-6 text-[#62666D]">راهنمای حرکت به‌صورت خودکار با حسگر گوشی یا تصویر دوربین آماده می‌شود. فقط دسترسی دوربین را بدهید.</p>
                  <button disabled={busy||stage==='loading'||!entryName.trim()} onClick={()=>void begin()} className="mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#E56B1E] px-5 text-sm font-black text-white shadow-lg shadow-[#E56B1E]/20 transition hover:bg-[#CF5C17] disabled:opacity-45"><Play size={18}/>{busy?'در حال آماده‌سازی دوربین...':'شروع ثبت ورودی'}</button>
               </div>
-              <p className="text-center text-[10px] leading-6 text-[#888C92]">گوشی را عمودی نگه دار، وسط ورودی بایست و دسترسی دوربین و حسگر جهت را فعال کن. تصاویر روی دستگاه ذخیره می‌شوند.</p>
+              <p className="text-center text-[10px] leading-6 text-[#888C92]">گوشی را عمودی نگه دار و وسط ورودی بایست. تصاویر روی دستگاه ذخیره می‌شوند.</p>
             </section>
             <section className="order-1 lg:order-2">
               <div className="relative mx-auto aspect-[4/4.5] max-h-[440px] w-full max-w-md overflow-hidden rounded-[32px] bg-[#171B20] p-5 text-white shadow-2xl sm:p-7">
@@ -788,8 +811,8 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
             {nextTarget!==undefined&&<div className="absolute left-1/2 top-1/2 flex h-[84px] w-[84px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 shadow-[0_0_0_4px_rgba(0,0,0,.22)]"><span className="h-1.5 w-1.5 rounded-full bg-white/80"/></div>}
             {poseAvailable&&anchorSelected&&nextTarget!==undefined&&<span data-testid="active-guide-target" className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-black bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.28),0_0_22px_rgba(250,204,21,.9)]" style={{left:marker.x+'%',top:marker.y+'%'}}/>}
             <div className="absolute inset-x-4 top-[max(88px,calc(env(safe-area-inset-top)+70px))] mx-auto max-w-md rounded-xl bg-black/60 px-4 py-3 text-center backdrop-blur-md">
-              <div className="text-sm font-black">{!poseAvailable?(visualMode?'در حال تشخیص جهت از تصویر':'ابتدا حسگر جهت را فعال کنید'):!anchorSelected?'نقطه شروع را روی تصویر انتخاب کنید':waitingForOffset?'به موقعیت دوم بروید':nextTarget===undefined?'ثبت دو موقعیت کامل شد':'نقطه زرد را به حلقه وسط بیاورید'}</div>
-              <div className="mt-1 text-[11px] leading-5 text-white/75">{!poseAvailable?(visualMode?'گوشی را ثابت نگه دارید یا به آخرین کادر واضح برگردید.':'دکمه فعال‌سازی حسگر یا حالت دوربین را بزنید.'):!anchorSelected?'روی یک بخش ثابت روبه‌رو و نزدیک ارتفاع چشم لمس کنید.':waitingForOffset?'یک یا دو قدم به کنار بروید؛ سپس رسیدن را تأیید کنید.':nextTarget===undefined?'برای ثبت درگاه، روی درب بزنید.':nextLabel+' · نقطه بعدی پس از ثبت عکس ظاهر می‌شود.'}</div>
+              <div className="text-sm font-black">{!poseAvailable?(visualTrackingLost?'ردیابی موقتاً متوقف شد':'در حال آماده‌سازی راهنمای حرکت'):!anchorSelected?'نقطه شروع را روی تصویر انتخاب کنید':waitingForOffset?'به موقعیت دوم بروید':nextTarget===undefined?'ثبت دو موقعیت کامل شد':'نقطه زرد را به حلقه وسط بیاورید'}</div>
+              <div className="mt-1 text-[11px] leading-5 text-white/75">{!poseAvailable?(visualTrackingLost?(anchorSelected?'به آخرین کادر واضح برگردید.':'گوشی را به سمت در، پنجره یا بخشی با جزئیات واضح بگیرید.'):'گوشی را عمودی و ثابت نگه دارید؛ روش ردیابی خودکار انتخاب می‌شود.'):!anchorSelected?'روی یک بخش ثابت روبه‌رو و نزدیک ارتفاع چشم لمس کنید.':waitingForOffset?'یک یا دو قدم به کنار بروید؛ سپس رسیدن را تأیید کنید.':nextTarget===undefined?'برای ثبت درگاه، روی درب بزنید.':nextLabel+' · نقطه بعدی پس از ثبت عکس ظاهر می‌شود.'}</div>
               {anchorSelected&&<div className="mt-2 flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-[#FACC15] transition-all" style={{width:(100*capturedTargets.length/Math.max(1,slots.length))+'%'}}/></div><span className="text-[10px] text-white/80">{capturedTargets.length}/{slots.length}</span></div>}
             </div>
           </div>}
@@ -799,8 +822,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
             <span className={'mt-2 h-2.5 w-2.5 rounded-full '+(recording?'animate-pulse bg-emerald-400':'bg-white/35')}/>
           </div>
           <div className="absolute inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-30 space-y-2">
-            {!poseAvailable&&!visualMode&&<div className="mx-auto max-w-md rounded-xl bg-black/85 p-3 text-center"><button type="button" disabled={sensorState==='requesting'} onClick={()=>void requestOrientation()} className="w-full rounded-xl bg-[#FACC15] px-4 py-3 text-sm font-black text-black disabled:opacity-50">{sensorState==='requesting'?'در حال درخواست...':'فعال‌سازی / بررسی حسگر جهت'}</button><p className="mt-2 text-[11px] leading-5 text-white/80">{sensorHint}</p>{!anchorSelected&&<button type="button" onClick={enableVisualMode} className="mt-2 w-full rounded-xl border border-white/40 p-3 text-xs font-bold text-white">ادامه با دوربین بدون حسگر</button>}</div>}
-             {visualMode&&<div className="rounded-xl bg-black/75 p-2 text-center text-xs text-white/85">{visualTrackingLost?'ردیابی تصویر متوقف شد؛ به آخرین کادر واضح برگردید.':'حالت دوربین بدون حسگر · حرکت آهسته'}</div>}
+            <div className="rounded-xl bg-black/65 p-2 text-center text-xs text-white/85" role="status">{visualTrackingLost?'در حال بازیابی ردیابی تصویر':visualMode?'ردیابی دوربین · حرکت آهسته':poseAvailable?'ردیابی حسگر فعال':sensorState==='requesting'?'در حال آماده‌سازی راهنمای حرکت...':'انتخاب خودکار روش ردیابی...'}</div>
              {poseAvailable&&!anchorSelected&&!pendingEntry&&<button type="button" onClick={()=>chooseStart()} className="mx-auto block w-full max-w-md rounded-xl bg-[#FACC15] p-3 text-sm font-black text-black">انتخاب مرکز تصویر به‌عنوان شروع</button>}
              <div className="mx-auto max-w-md rounded-xl border border-white/10 bg-black/65 px-4 py-3 text-center text-xs backdrop-blur-xl">{error||status}<div className="mt-1 text-[10px] text-white/55">{scanDir==='floor'?'پوشش کف':scanDir==='ceiling'?'پوشش سقف':viewpoint==='offset'?'در نقطه دوم ثابت بمانید':'در نقطه اول ثابت بمانید'}</div></div>
             <div className="mx-auto grid max-w-md grid-cols-3 gap-2">
