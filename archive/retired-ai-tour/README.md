@@ -1,0 +1,3 @@
+# Retired AI tour prototype
+
+These four source files are preserved verbatim as text, not executable modules. The corresponding engine `src/utils/tour3dLogic.ts`, public types and API endpoints were removed by commit `1f4915b63fcaf8af8241c3434ad058714184116c` when the active tour architecture changed. All 93 executable source files in the production branch were checked for references; only the retired modules themselves referenced this prototype. The current guided photo, panorama and spatial workflows are unchanged. Historical complete code can be recovered from parent commit `9ee19629966d2f8994c865a055cb26d81bb3c04a`; restoring the old engine requires a separate integration and tests. Do not mount these components in the live application as-is.
