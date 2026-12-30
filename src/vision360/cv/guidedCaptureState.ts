@@ -1,4 +1,4 @@
-import { sphericalDirection, rotateVec3, transposeMat3, type Mat3 } from './captureMath';
+import { sphericalDirection, rotateVec3, transposeMat3, eulerToRotMatrix, multiplyMat3, type Mat3 } from './captureMath';
 // Pure capture-state rules shared by the camera and regression tests.
 export type CaptureHold = { id: string; since: number; lastSample: number };
 export function updateCaptureHold(previous: CaptureHold | null, id: string, now: number, duration: number) {
@@ -63,4 +63,21 @@ export function projectGuidedPoint(yaw:number,pitch:number,rotation:Mat3,v:Guide
  const radius=Math.min(34,w*.09,h*.055);
  const bound=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
  return {x:bound(50+100*dx/w,6,94),y:bound(50+100*dy/h,18,77),aligned:forward&&distance<=radius,distance};
+}
+
+/** A tap defines a camera-relative guide, even if the absolute phone pitch is unknown. */
+export function createGuideFrame(rotation:Mat3,x:number,y:number,hfov:number,vfov:number):Mat3{
+ const rx=(2*x-1)*Math.tan(hfov*Math.PI/360),ry=(1-2*y)*Math.tan(vfov*Math.PI/360);
+ const yaw=Math.atan2(rx,1)*180/Math.PI;
+ const pitch=Math.atan2(ry,Math.hypot(rx,1))*180/Math.PI;
+ return multiplyMat3(rotation,eulerToRotMatrix(yaw,pitch,0));
+}
+export function projectGuideFramePoint(frame:Mat3,yaw:number,pitch:number,rotation:Mat3,v:GuideViewport){
+ const ray=rotateVec3(frame,sphericalDirection(yaw,pitch));
+ return projectGuidedPoint(Math.atan2(ray[0],ray[2])*180/Math.PI,Math.atan2(ray[1],Math.hypot(ray[0],ray[2]))*180/Math.PI,rotation,v);
+}
+/** Mean pixel difference against the user-selected camera image; not a pose estimate. */
+export function startFrameDifference(a:Uint8Array,b:Uint8Array):number{
+ if(!a.length||a.length!==b.length)return Infinity;
+ let sum=0;for(let i=0;i<a.length;i++)sum+=Math.abs(a[i]-b[i]);return sum/a.length;
 }
