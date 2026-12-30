@@ -18,7 +18,7 @@ function search(a:GuideFlowFrame,b:GuideFlowFrame,x:number,y:number,range:number
    return 1-cross/Math.sqrt(variance*p.variance*49);
  };
  const candidates:{x:number;y:number;c:number}[]=[];
- for(let dy=-range;dy<=range;dy+=2)for(let dx=-range;dx<=range;dx+=2){
+ for(let dy=-range;dy<=range;dy++)for(let dx=-range;dx<=range;dx++){
    const xx=x+dx,yy=y+dy;if(xx<4||yy<4||xx>=b.width-4||yy>=b.height-4)continue;
    const c=cost(xx,yy);candidates.push({x:xx,y:yy,c});if(c<best){best=c;bx=xx;by=yy;}
  }
