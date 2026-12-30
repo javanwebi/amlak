@@ -26,7 +26,7 @@ const Viewer=lazy(()=>import('./VisionTourViewer').then(m=>({default:m.VisionTou
 const ROOM_CHOICES: Array<{preset:VisionSpacePreset;name:string}> = [{preset:'living_room',name:'پذیرایی'},{preset:'bedroom',name:'اتاق خواب'},{preset:'kitchen',name:'آشپزخانه'},{preset:'bathroom',name:'سرویس بهداشتی'},{preset:'hallway',name:'هال ورودی / راهرو'},{preset:'balcony',name:'بالکن'},{preset:'parking',name:'پارکینگ'},{preset:'other_space',name:'فضای دیگر'}];
 const ROOT_ROOM:Room={id:'entry',name:'ورودی ملک',preset:'front_door',enteredAt:0};
 function normalizeDraft(m:Manifest):Manifest{return {...m,rooms:m.rooms?.length?m.rooms:[ROOT_ROOM],doors:m.doors||[],activeRoomId:m.activeRoomId||ROOT_ROOM.id};}
-type Props={projectId:string; title:string; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject,spatial?:{cloud:LocalCloud|null;rooms:Room[];doors:Door[];registeredImages:number})=>Promise<string>};
+type Props={projectId:string; title:string; initialMode?:'new'|'saved'; onClose:()=>void;onLocalDraftSaved?:(info:{rooms:number;frames:number})=>void;onTourApproved?:(tour:VisionProject,spatial?:{cloud:LocalCloud|null;rooms:Room[];doors:Door[];registeredImages:number})=>Promise<string>};
 const now=()=>new Date().toISOString();
 const manifestKey=(id:string)=>'one-take:'+id+':manifest';
 const pointerKey=(id:string)=>'one-take:'+id+':latest';
@@ -160,7 +160,7 @@ function CloudView({cloud,rooms}:{cloud:LocalCloud;rooms?:Room[]}){
     {selectedRoom!=='__registered'&&activeRoom&&<p className="text-[11px] text-stone-500">{activeRoom.pairCount} جفت فریم ادغام‌شده · {activeRoom.inliers.toLocaleString('fa-IR')} نقطه بازسازی‌شده</p>}
   </div>;
 }
-export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onTourApproved}:Props){
+export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,onLocalDraftSaved,onTourApproved}:Props){
   const [stage,setStage]=useState<'loading'|'start'|'capture'|'review'>('loading');
   const [manifest,setManifest]=useState<Manifest|null>(null);
   const [status,setStatus]=useState('در حال بررسی اسکن قبلی...');
@@ -244,9 +244,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         const p=pointer?JSON.parse(await pointer.blob.text()) as {id:string}:null;
         const saved=p?await visionDb.getBlobAsset(manifestKey(p.id)):null;
         if(cancelled)return;
-        if(saved){
+        if(initialMode==='saved'&&saved){
           const m=JSON.parse(await saved.blob.text()) as Manifest;
-          if(m.version===1&&m.projectId===projectId&&Array.isArray(m.frames)&&Array.isArray(m.chunks)){
+          if(m.version===1&&m.projectId===projectId&&Array.isArray(m.frames)&&m.frames.length>0&&Array.isArray(m.chunks)){
             const restored=normalizeDraft(m);activeRoomRef.current=restored.activeRoomId!;publish(restored);setSelectedRoom(restored.rooms![0].id);onLocalDraftSaved?.({rooms:restored.rooms!.length,frames:restored.frames.length});setStage('review');setStatus(m.stopped?'اسکن ذخیره‌شده آماده است.':'اسکن ناتمام بازیابی شد؛ فریم‌های ثبت‌شده حفظ شده‌اند.');return;
           }
         }
@@ -277,7 +277,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       stream.current?.getTracks().forEach(t=>t.stop());
       worker.current?.terminate();stitchRef.current?.cancel();
     };
-  },[projectId]);
+  },[projectId,initialMode]);
 
   useEffect(()=>{
     let cancelled=false,url='';
@@ -655,12 +655,12 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const enterDoor=(d:Door)=>{if(d.arrivalTime===undefined)return;goRoom(d.targetId);};
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
   return createPortal(
-    <div dir="rtl" data-testid="one-take-tour-studio" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
+    <div dir="rtl" data-testid="one-take-tour-studio" data-capture-version="guided-left-v2" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
       {stage!=='capture'&&(
         <header className="relative z-20 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#0D1014] px-4 sm:px-7">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E56B1E] text-white"><Camera size={19}/></div>
-            <div><div className="text-sm font-black tracking-wide">BAM YAZD <span className="text-[#E56B1E]">/ SPACE</span></div><div className="text-[10px] text-white/45">{title}</div></div>
+            <div><div className="text-sm font-black tracking-wide">بام یزد <span className="text-[#E56B1E]">/ ثبت نقطه‌به‌نقطه</span></div><div className="text-[10px] text-white/45">{title}</div></div>
           </div>
           <div className="flex items-center gap-2"><span className="hidden rounded-full border border-white/10 px-3 py-1.5 text-[10px] text-white/55 sm:inline">ثبت محلی روی گوشی</span><button disabled={busy} onClick={onClose} className="rounded-full border border-white/10 p-2.5 text-white/65 transition hover:bg-white/10 hover:text-white" aria-label="بستن"><X size={18}/></button></div>
         </header>
@@ -754,7 +754,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       ):(
         <main className="flex-1 overflow-y-auto bg-[#F4F2ED] text-[#17191C]">
           <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-7 sm:py-7">
-            <div className="flex flex-wrap items-end justify-between gap-3"><div><div className="text-[10px] font-black tracking-[.18em] text-[#E56B1E]">YOUR PROPERTY / SPACES</div><h1 className="mt-1 text-2xl font-black sm:text-3xl">پیش‌نمایش برداشت</h1><p className="mt-1 text-xs text-[#73777E]">{rooms.length} فضا · {frames.length} عکس تأییدشده · {status}</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.'))void begin();}} className="rounded-xl border border-black/10 bg-white px-3 py-2.5 text-xs font-bold">برداشت جدید</button><button disabled={busy} onClick={onClose} className="rounded-xl bg-[#17191C] px-4 py-2.5 text-xs font-bold text-white">بستن</button></div></div>
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><div className="text-[10px] font-black tracking-[.18em] text-[#E56B1E]">YOUR PROPERTY / SPACES</div><h1 className="mt-1 text-2xl font-black sm:text-3xl">پیش‌نمایش برداشت</h1><p className="mt-1 text-xs text-[#73777E]">{rooms.length} فضا · {frames.length} عکس تأییدشده · {status}</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>{if(window.confirm('برداشت جدید آغاز شود؟ فایل‌های برداشت قبلی حذف نمی‌شوند.')){setStage('start');setError('');setStatus('از ورودی خانه شروع کنید.');}}} className="rounded-xl border border-black/10 bg-white px-3 py-2.5 text-xs font-bold">برداشت جدید</button><button disabled={busy} onClick={onClose} className="rounded-xl bg-[#17191C] px-4 py-2.5 text-xs font-bold text-white">بستن</button></div></div>
             {error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
             <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
               <section className="min-w-0 space-y-3">
