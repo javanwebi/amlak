@@ -77,3 +77,15 @@ test('center click is an aligned first ray at any absolute phone pitch',async()=
  assert.equal(startFrameDifference(new Uint8Array([10,20]),new Uint8Array([12,24])),3);
  assert.equal(startFrameDifference(new Uint8Array([10]),new Uint8Array([10,20])),Infinity);
 });
+
+test('image tracking follows actual shifted textured pixels and rejects a blank image',async()=>{
+ const {matchGuideFlow}=await import('./guideOpticalFlow.ts');
+ const w=160,h=120,a=new Uint8Array(w*h),b=new Uint8Array(w*h);
+ let seed=123;
+ for(let i=0;i<a.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;a[i]=seed>>>24;}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)b[y*w+x]=x>=6?a[y*w+x-6]:0;
+ const {source,target,matches}=matchGuideFlow({gray:a,width:w,height:h},{gray:b,width:w,height:h});
+ assert.ok(matches.length>=7);
+ assert.ok(matches.every(m=>Math.abs(target.keypoints[m.idxB].x-source.keypoints[m.idxA].x-6)<=1));
+ assert.equal(matchGuideFlow({gray:new Uint8Array(w*h),width:w,height:h},{gray:new Uint8Array(w*h),width:w,height:h}).matches.length,0);
+});

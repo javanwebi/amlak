@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Camera, CheckCircle2, ChevronDown, ChevronUp, Download, Footprints, Play, Square, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Download, X } from 'lucide-react';
 import JSZip from 'jszip';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -8,11 +8,12 @@ import { visionDb, createDefaultVisionProject, createSpaceWithDefaultNode } from
 import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/navigationGraph';
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
-import { analyzeFrameQuality, dHashHammingDistance, extractFeaturesFromRgba, matchFeatureSets, estimateRotationRansac, type FeatureSet } from '../cv/featureVision';
+import { analyzeFrameQuality, dHashHammingDistance, extractFeaturesFromRgba, rgbaToGrayscaleDownsampled, matchFeatureSets, estimateRotationRansac, type FeatureSet } from '../cv/featureVision';
 import { rotationGeodesicAngleDeg,generateTargetSlots,w3cOrientationToCameraPose, quaternionOrientationToCameraPose, multiplyMat3, transposeMat3, orthonormalizeMat3, rotMatrixToEuler, eulerToRotMatrix, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
 import { updateCaptureHold, countTransitionFrames, canConfirmArrival, projectGuideFramePoint, createGuideFrame, startFrameDifference, leftwardTargetPlan, canCaptureGuided, shouldStartVisualFallback, type CaptureHold } from '../cv/guidedCaptureState';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
+import { estimateGuideFlow, type GuideFlowFrame } from '../cv/guideOpticalFlow';
 import { selectStereoPairs, transformPoint, cloudVec, type StereoFrame } from '../cv/stereoGeometry';
 import { findOpeningCandidate, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
@@ -181,12 +182,14 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
   const [visualTrackingLost,setVisualTrackingLost]=useState(false);
   const genericStart=useRef<()=>void>(()=>{});
   const visualCanvas=useRef<HTMLCanvasElement|null>(null);
-  const visualPrevious=useRef<{features:FeatureSet;rotation:Mat3}|null>(null);
-  const [scanDir,setScanDir]=useState<'middle'|'floor'|'ceiling'>('middle');
+  const visualPrevious=useRef<{features:FeatureSet;flow:GuideFlowFrame;rotation:Mat3}|null>(null);
+  
   const [capturedTargets,setCapturedTargets]=useState<string[]>([]);
   const [guidePose,setGuidePose]=useState({yaw:0,pitch:0,roll:0});
   const [videoReady,setVideoReady]=useState(false);
   const [holdProgress,setHoldProgress]=useState(0);
+  const [captureFlash,setCaptureFlash]=useState(false);
+  useEffect(()=>{if(!capturedTargets.length)return;setCaptureFlash(true);const timer=window.setTimeout(()=>setCaptureFlash(false),220);return()=>window.clearTimeout(timer);},[capturedTargets.length]);
   const guideOrigin=useRef<number|null>(null);
   const guideFrame=useRef<Mat3|null>(null);
   const queuedStart=useRef<{x:number;y:number}|null>(null);
@@ -207,7 +210,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
   const [doorSaving,setDoorSaving]=useState(false);
   const [pendingEntry,setPendingEntry]=useState<Door|null>(null);
   const [selectedRoom,setSelectedRoom]=useState('entry');
-  const [entryName,setEntryName]=useState('درب ورودی');
+  const entryName='درب ورودی';
   const [targetRoomName,setTargetRoomName]=useState('اتاق خواب');
   const [viewProject,setViewProject]=useState<VisionProject|null>(null);
   const [roomViewOpen,setRoomViewOpen]=useState(false);
@@ -258,7 +261,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
     if(mounted.current){
       window.clearTimeout(sensorTimer.current);setSensorState('ready');setPoseAvailable(true);setVisualTrackingLost(false);
       if(running.current){const yaw=Math.round(p.yawDeg*2)/2,pitch=Math.round(p.pitchDeg*2)/2,roll=Math.round(p.rollDeg*2)/2;setGuidePose(old=>old.yaw===yaw&&old.pitch===pitch&&old.roll===roll?old:{yaw,pitch,roll});}
-      setScanDir(p.pitchDeg>40?'ceiling':p.pitchDeg< -40?'floor':'middle');
+      
     }
   }
   useEffect(()=>{
@@ -393,7 +396,8 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
     c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
     const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return null;
     ctx.drawImage(v,0,0,c.width,c.height);
-    return extractFeaturesFromRgba(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height,400,240);
+    const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+    return {features:extractFeaturesFromRgba(rgba,c.width,c.height,400,240),flow:rgbaToGrayscaleDownsampled(rgba,c.width,c.height,180)};
   }
   function readFingerprint(v:HTMLVideoElement){
     if(!v.videoWidth||!v.videoHeight||v.readyState<2)return null;
@@ -425,20 +429,20 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
       }
       if(!visualModeRef.current&&sensorLive&&now-lastReferenceAt<450)return;
       if(!visualModeRef.current&&!sensorLive&&!hasAnchor&&!hasPriorFrames)return;
-      const features=readVisualFeatures(v);if(!features)return;
+      const sample=readVisualFeatures(v);if(!sample)return;const {features,flow}=sample;
       // Do not process a matching job or perturb sensor pose when the hardware is available.
-      if(sensorLive&&livePose){lastReferenceAt=now;if(features.keypoints.length>=28)visualPrevious.current={features,rotation:livePose.rotation};return;}
+      if(sensorLive&&livePose){lastReferenceAt=now;visualPrevious.current={features,flow,rotation:livePose.rotation};return;}
       const previous=visualPrevious.current;
       const lost=()=>{
         pose.current=null;if(!firstReference.current)stableTarget.current=null;setPoseAvailable(false);setVisualTrackingLost(true);
         if(visualModeRef.current&&!hasAnchor&&!hasPriorFrames)visualPrevious.current=null;
       };
-      if(features.keypoints.length<12){lost();return;}
       let rotation:Mat3=[1,0,0,0,1,0,0,0,1];
       if(previous){
         const matches=matchFeatureSets(previous.features,features,68,.85);
-        const estimate=estimateRotationRansac(previous.features,features,matches,lens.current.hfovDeg,lens.current.hfovDeg,0,0,80,2.2);
-        if(estimate.inlierCount<8||estimate.inlierCount/matches.length<.62||estimate.confidence<.36||estimate.meanErrorDeg>1.7||rotationGeodesicAngleDeg([1,0,0,0,1,0,0,0,1],estimate.rotAtoB)>24){lost();return;}
+        const featureEstimate=estimateRotationRansac(previous.features,features,matches,lens.current.hfovDeg,lens.current.hfovDeg,0,0,80,2.2);
+        const estimate=featureEstimate.inlierCount>=8&&featureEstimate.inlierCount/matches.length>=.62&&featureEstimate.confidence>=.36&&featureEstimate.meanErrorDeg<=1.7?featureEstimate:estimateGuideFlow(previous.flow,flow,lens.current.hfovDeg);
+        if(!estimate||rotationGeodesicAngleDeg([1,0,0,0,1,0,0,0,1],estimate.rotAtoB)>24){lost();return;}
         rotation=orthonormalizeMat3(multiplyMat3(previous.rotation,transposeMat3(estimate.rotAtoB)));
       }else if(hasAnchor||hasPriorFrames){lost();return;}
       if(!visualModeRef.current){
@@ -446,7 +450,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
         if(!previous)return;
         enableVisualMode(true);
       }
-      visualPrevious.current={features,rotation};
+      visualPrevious.current={features,flow,rotation};
       const angles=rotMatrixToEuler(rotation);
       acceptPose({...angles,worldYawDeg:0,rotCamToWorld:rotation},'visual');
     },200);
@@ -475,7 +479,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
       if(!firstCapture){queuedStart.current=tap;setStatus('نقطه انتخاب شد؛ منتظر بازیابی جهت فضا...');return;}
       // The first real camera image is the relative coordinate origin, not a fictional sensor reading.
       enableVisualMode();const rotation:Mat3=[1,0,0,0,1,0,0,0,1];
-      try{const features=readVisualFeatures(v);if(features)visualPrevious.current={features,rotation};}catch{}
+      try{const sample=readVisualFeatures(v);if(sample)visualPrevious.current={...sample,rotation};}catch{}
       p={rotation,yaw:0,pitch:0,roll:0,velocity:0,time:performance.now()};
       pose.current=p;orientationSource.current='visual';
       // Center selection needs no movement; capture the reference only after the actual image is steady.
@@ -786,7 +790,7 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
   const enterDoor=(d:Door)=>{if(d.arrivalTime===undefined)return;goRoom(d.targetId);};
   if(roomViewOpen&&viewProject)return <Suspense fallback={<div className="fixed inset-0 z-[9995] bg-[#141416] text-white flex items-center justify-center">در حال آماده‌سازی تور...</div>}><Viewer project={viewProject} editable={false} onClose={()=>setRoomViewOpen(false)} fullscreenPortal/></Suspense>;
   return createPortal(
-    <div dir="rtl" data-testid="one-take-tour-studio" data-capture-version="guided-left-v6" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
+    <div dir="rtl" data-testid="one-take-tour-studio" data-capture-version="guided-left-v7" className="fixed inset-0 z-[9995] flex flex-col overflow-hidden bg-[#090B0E] text-white">
       {stage!=='capture'&&(
         <header className="relative z-20 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-[#0D1014] px-4 sm:px-7">
           <div className="flex items-center gap-3">
@@ -797,77 +801,57 @@ export function OneTakeTourStudio({projectId,title,initialMode='saved',onClose,o
         </header>
       )}
       {stage==='loading'||stage==='start'?(
-        <main className="relative flex-1 overflow-y-auto bg-[#F4F2ED] text-[#17191C]">
-          <div className="mx-auto grid min-h-full w-full max-w-6xl items-center gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1.05fr_.95fr] lg:gap-14">
-            <section className="order-2 space-y-6 lg:order-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#E56B1E]/20 bg-white px-3 py-1.5 text-[11px] font-bold text-[#B65316]"><span className="h-1.5 w-1.5 rounded-full bg-[#E56B1E]"/> استودیوی ساخت تور ملک</div>
-              <div><h1 className="max-w-xl text-4xl font-black leading-[1.2] tracking-tight sm:text-5xl">خانه را ثبت کن.<br/><span className="text-[#E56B1E]">فضایش را نشان بده.</span></h1><p className="mt-4 max-w-lg text-sm leading-7 text-[#62666D]">با دوربین گوشی از ورودی شروع کن، نقطه‌های راهنما را دنبال کن و اجازه بده عکس‌های واضح به‌صورت خودکار ثبت شوند. در هر فضا دو موقعیت متفاوت ثبت می‌شود تا عمق از اختلاف منظر به دست آید؛ سپس می‌توانی درگاه اتاق بعدی را اضافه کنی.</p></div>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><Camera size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">عکس خودکار</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">بدون ضبط ویدیو</div></div>
-                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><Footprints size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">ایستگاه‌به‌ایستگاه</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">دو موقعیت در هر فضا</div></div>
-                <div className="rounded-2xl border border-black/5 bg-white p-3 sm:p-4"><CheckCircle2 size={19} className="text-[#E56B1E]"/><div className="mt-3 text-xs font-black">پیش‌نمایش</div><div className="mt-1 text-[10px] leading-5 text-[#777B82]">بررسی فضای ثبت‌شده</div></div>
-              </div>
-              <div className="rounded-[26px] border border-black/5 bg-white p-5 shadow-[0_20px_70px_rgba(20,25,30,.07)] sm:p-7">
-                <div className="mb-5 flex items-center justify-between"><div><div className="text-xs font-black text-[#E56B1E]">مرحله ۰۱ / شروع</div><h2 className="mt-1 text-lg font-black">مشخصات اولین ایستگاه</h2></div><span className="rounded-full bg-[#FFF1E7] px-3 py-1.5 text-[10px] font-bold text-[#B65316]">ورودی ملک</span></div>
-                <label className="mb-2 block text-xs font-bold text-[#555A61]" htmlFor="entry-room-name">نام نقطه شروع</label>
-                <input id="entry-room-name" value={entryName} onChange={e=>setEntryName(e.target.value)} maxLength={48} className="w-full rounded-xl border border-[#E6E3DD] bg-[#FAFAF8] px-4 py-4 text-sm outline-none transition focus:border-[#E56B1E] focus:ring-4 focus:ring-[#E56B1E]/10" placeholder="مثلاً درب ورودی اصلی"/>
-                <p className="mt-2 text-[11px] leading-5 text-[#858990]">این نام در نقشه فضاها و نمایش تور استفاده می‌شود.</p>
-                {error&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-                <p className="mt-4 rounded-xl bg-[#FAFAF8] p-3 text-xs leading-6 text-[#62666D]">راهنمای حرکت به‌صورت خودکار با حسگر گوشی یا تصویر دوربین آماده می‌شود. فقط دسترسی دوربین را بدهید.</p>
-                 <button disabled={busy||stage==='loading'||!entryName.trim()} onClick={()=>void begin()} className="mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#E56B1E] px-5 text-sm font-black text-white shadow-lg shadow-[#E56B1E]/20 transition hover:bg-[#CF5C17] disabled:opacity-45"><Play size={18}/>{busy?'در حال آماده‌سازی دوربین...':'شروع ثبت ورودی'}</button>
-              </div>
-              <p className="text-center text-[10px] leading-6 text-[#888C92]">گوشی را عمودی نگه دار و وسط ورودی بایست. تصاویر روی دستگاه ذخیره می‌شوند.</p>
-            </section>
-            <section className="order-1 lg:order-2">
-              <div className="relative mx-auto aspect-[4/4.5] max-h-[440px] w-full max-w-md overflow-hidden rounded-[32px] bg-[#171B20] p-5 text-white shadow-2xl sm:p-7">
-                <div className="absolute inset-0 opacity-30" style={{backgroundImage:'linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px)',backgroundSize:'28px 28px'}}/>
-                <div className="relative flex h-full flex-col justify-between">
-                  <div className="flex items-center justify-between"><span className="text-[10px] font-bold tracking-[.2em] text-white/45">SPATIAL CAPTURE</span><span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[10px] text-emerald-200">MOBILE FIRST</span></div>
-                  <div className="relative mx-auto flex aspect-square w-[78%] items-center justify-center">
-                    <div className="absolute inset-0 rounded-full border border-dashed border-white/20"/>
-                    <div className="absolute inset-[13%] rounded-full border border-white/15"/>
-                    <div className="absolute inset-[27%] rounded-full border border-[#E56B1E]/55"/>
-                    <div className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FACC15] shadow-[0_0_30px_8px_rgba(250,204,21,.25)]"/>
-                    <span className="absolute left-[14%] top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-[#FACC15] shadow-[0_0_18px_rgba(250,204,21,.7)]"/>
-                    <div className="absolute bottom-[2%] rounded-full border border-white/10 bg-black/50 px-4 py-2 text-[10px] text-white/70">هدف بعدی را به مرکز نزدیک کن</div>
-                  </div>
-                  <div><div className="text-2xl font-black">از یک نقطه شروع کن.</div><div className="mt-2 text-xs leading-6 text-white/55">هر فریم واضح، یک قدم به ساخت فضای قابل بازدید نزدیک‌تر است.</div></div>
-                </div>
-              </div>
-            </section>
+        <main className="flex-1 overflow-y-auto bg-[#131613] text-white">
+          <div className="mx-auto flex min-h-full w-full max-w-md flex-col px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-8">
+            <h1 className="text-3xl font-black leading-tight">ثبت فضای ملک</h1>
+            <p className="mt-3 text-sm leading-7 text-white/65">در مرکز ورودی بایستید. گوشی را عمودی بگیرید و بدون جابه‌جایی، دور تا دور بچرخید.</p>
+            <div className="relative my-6 flex h-52 items-center justify-center overflow-hidden rounded-3xl bg-[#232823]">
+              <div className="absolute inset-5 rounded-2xl border border-white/15"/>
+              <div className="absolute inset-y-5 left-[30%] w-px bg-white/10"/><div className="absolute inset-y-5 right-[30%] w-px bg-white/10"/>
+              <div className="relative h-20 w-20 rounded-full border-2 border-white/80"><div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"/></div>
+              <span className="absolute left-[22%] top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-[#FACC15] shadow-[0_0_24px_rgba(250,204,21,.6)]"/>
+              <ArrowLeft size={24} className="absolute left-[10%] top-1/2 -translate-y-1/2 text-white/70"/>
+              <p className="absolute bottom-8 text-[11px] text-white/70">نقطه زرد را به مرکز بیاورید</p>
+            </div>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">۱</span><p className="text-sm font-bold">یک نقطه ثابت روی تصویر انتخاب کنید.</p></div>
+              <div className="flex items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">۲</span><p className="text-sm font-bold">گوشی را به سمت نقطه زرد بچرخانید.</p></div>
+              <div className="flex items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 font-bold">۳</span><p className="text-sm font-bold">ثابت بمانید؛ عکس و نقطه بعدی خودکار هستند.</p></div>
+            </div>
+            {error&&<p role="alert" className="mt-4 rounded-xl bg-red-950 p-3 text-xs text-red-100">{error}</p>}
+            <button disabled={busy||stage==='loading'} onClick={()=>void begin()} className="mt-7 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 text-sm font-black text-black disabled:opacity-45"><Camera size={20}/>{busy?'در حال باز کردن دوربین...':'باز کردن دوربین'}</button>
           </div>
         </main>
       ):stage==='capture'?(
         <main className="absolute inset-0 bg-black">
           <video ref={video} onLoadedData={()=>setVideoReady(true)} onCanPlay={()=>setVideoReady(true)} onClick={e=>{if(!anchorSelected)chooseStart(e);else if(nextTarget===undefined&&!waitingForOffset)void markDoor(e);}} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover" aria-label="نمای زنده دوربین؛ برای شروع، نقطه‌ای روی تصویر لمس کنید"/>
+          {captureFlash&&<div className="pointer-events-none absolute inset-0 bg-white/35" />}
           {!pendingEntry&&!doorDraft&&<div className="pointer-events-none absolute inset-0">
-            {anchorSelected&&nextTarget!==undefined&&<div className={'absolute left-1/2 top-1/2 flex h-[84px] w-[84px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 shadow-[0_0_0_4px_rgba(0,0,0,.22)] '+(marker.aligned&&(poseAvailable||firstReference.current)?'border-emerald-400':'border-white/90')}><span className="h-1.5 w-1.5 rounded-full bg-white/90"/>{marker.aligned&&holdProgress>0&&<div className="absolute -bottom-3 h-1.5 w-16 overflow-hidden rounded-full bg-white/30"><div className="h-full rounded-full bg-emerald-400" style={{width:(holdProgress*100)+'%'}}/></div>}</div>}
-            {anchorSelected&&nextTarget!==undefined&&<span data-testid="active-guide-target" className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-black bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.28),0_0_22px_rgba(250,204,21,.9)]" style={{left:marker.x+'%',top:marker.y+'%'}}/>}
-            <div className="absolute inset-x-4 top-[max(88px,calc(env(safe-area-inset-top)+70px))] mx-auto max-w-md rounded-xl bg-black/60 px-4 py-3 text-center backdrop-blur-md">
-              <div className="text-sm font-black">{!videoReady?'در حال باز کردن دوربین':!anchorSelected?'یک نقطه شروع انتخاب کنید':!poseAvailable&&!firstReference.current?'لحظه‌ای ثابت بمانید':waitingForOffset?'به موقعیت دوم بروید':nextTarget===undefined?'ثبت دو موقعیت کامل شد':marker.aligned?'ثابت بمانید؛ عکس خودکار ثبت می‌شود':'نقطه زرد را به مرکز بیاورید'}</div>
-              <div className="mt-1 text-[11px] leading-5 text-white/75">{!anchorSelected?'گوشی را عمودی بگیرید و روی لبه در یا یک نقطه ثابت در ارتفاع چشم لمس کنید.':!poseAvailable&&!firstReference.current?(visualTrackingLost?'به آخرین کادر واضح برگردید.':'در حال بازیابی جهت...'):waitingForOffset?'یک یا دو قدم به کنار بروید؛ سپس رسیدن را تأیید کنید.':nextTarget===undefined?'برای ثبت درگاه، روی درب بزنید.':nextLabel+' · نقطه بعدی پس از ثبت عکس ظاهر می‌شود.'}</div>
-              {anchorSelected&&<div className="mt-2 flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-[#FACC15] transition-all" style={{width:(100*capturedTargets.length/Math.max(1,slots.length))+'%'}}/></div><span className="text-[10px] text-white/80">{capturedTargets.length}/{slots.length}</span></div>}
-            </div>
+            {nextTarget!==undefined&&<div className={'absolute left-1/2 top-1/2 flex h-[82px] w-[82px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-[3px] shadow-[0_0_0_4px_rgba(0,0,0,.2)] '+(anchorSelected&&marker.aligned&&poseAvailable?'border-emerald-400':'border-white/85')}>
+              {!anchorSelected&&<span className="h-2 w-2 rounded-full bg-white"/>}
+              {anchorSelected&&holdProgress>0&&<div className="absolute -bottom-4 h-1.5 w-16 overflow-hidden rounded-full bg-white/40"><div className="h-full rounded-full bg-emerald-400 transition-all" style={{width:holdProgress*100+'%'}}/></div>}
+            </div>}
+            {anchorSelected&&nextTarget!==undefined&&<span data-testid="active-guide-target" className="absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-black/60 bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.25),0_0_22px_rgba(250,204,21,.9)]" style={{left:marker.x+'%',top:marker.y+'%'}}/>}
           </div>}
-          <div className="absolute inset-x-3 top-[max(14px,env(safe-area-inset-top))] z-30 flex items-start justify-between gap-3">
-            <button disabled={busy} onClick={()=>void finish()} className="rounded-full border border-white/15 bg-black/60 p-3 backdrop-blur-xl" aria-label="پایان ثبت"><X size={18}/></button>
-            <div className="rounded-2xl border border-white/10 bg-black/60 px-4 py-2 text-center backdrop-blur-xl"><div className="text-xs font-black">{currentRoom.name}</div><div className="mt-0.5 text-[10px] text-white/55">{frames.length.toLocaleString('fa-IR')} عکس · {rooms.length} فضا · {viewpoint==='primary'?'موقعیت اول':'موقعیت دوم'}</div></div>
-            <span className={'mt-2 h-2.5 w-2.5 rounded-full '+(recording?'animate-pulse bg-emerald-400':'bg-white/35')}/>
-          </div>
-          <div className="absolute inset-x-3 bottom-[max(14px,env(safe-area-inset-bottom))] z-30 space-y-2">
-            <div className="rounded-xl bg-black/65 p-2 text-center text-xs text-white/85" role="status">{visualTrackingLost?'در حال بازیابی ردیابی تصویر':visualMode?'ردیابی دوربین · حرکت آهسته':poseAvailable?'ردیابی حسگر فعال':sensorState==='requesting'?'در حال آماده‌سازی راهنمای حرکت...':'انتخاب خودکار روش ردیابی...'}</div>
-             {anchorSelected&&capturedTargets.length===0&&viewpoint==='primary'&&!pendingEntry&&<button type="button" onClick={()=>{guideOrigin.current=null;guideFrame.current=null;firstReference.current=null;queuedStart.current=null;stableTarget.current=null;setHoldProgress(0);setAnchorSelected(false);setStatus('نقطه شروع دیگری انتخاب کنید.');}} className="mx-auto block rounded-lg bg-black/70 px-4 py-2 text-xs text-white">انتخاب دوباره نقطه شروع</button>}
-             {videoReady&&!anchorSelected&&!pendingEntry&&<button type="button" onClick={()=>chooseStart()} className="mx-auto block w-full max-w-md rounded-xl bg-[#FACC15] p-3 text-sm font-black text-black">انتخاب مرکز تصویر به‌عنوان شروع</button>}
-             <div className="mx-auto max-w-md rounded-xl border border-white/10 bg-black/65 px-4 py-3 text-center text-xs backdrop-blur-xl">{error||status}<div className="mt-1 text-[10px] text-white/55">{scanDir==='floor'?'پوشش کف':scanDir==='ceiling'?'پوشش سقف':viewpoint==='offset'?'در نقطه دوم ثابت بمانید':'در نقطه اول ثابت بمانید'}</div></div>
-            <div className="mx-auto grid max-w-md grid-cols-3 gap-2">
-              <div className={'rounded-xl border p-2 text-center text-[10px] '+(floor?'border-emerald-400/30 bg-emerald-400/10 text-emerald-200':'border-white/10 bg-black/55 text-white/65')}>کف {floor?'✓':'...'}</div>
-              <div className="rounded-xl border border-white/10 bg-black/55 p-2 text-center text-[10px] text-white/65">ایستگاه {rooms.length}</div>
-              <div className={'rounded-xl border p-2 text-center text-[10px] '+(ceiling?'border-emerald-400/30 bg-emerald-400/10 text-emerald-200':'border-white/10 bg-black/55 text-white/65')}>سقف {ceiling?'✓':'...'}</div>
+          <div className="absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/85 to-transparent px-4 pb-8 pt-[max(14px,env(safe-area-inset-top))]">
+            <div className="mx-auto flex max-w-md items-center justify-between gap-3">
+              <button disabled={busy} onClick={()=>void finish()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/55" aria-label="پایان ثبت"><X size={20}/></button>
+              <div className="flex-1 text-center"><div className="text-sm font-black">{currentRoom.name}</div><div className="mt-1 text-xs text-white/65">{capturedTargets.length} از {slots.length} عکس · {viewpoint==='primary'?'ثبت فضا':'ثبت عمق'}</div></div>
+              <span className={'h-2.5 w-2.5 rounded-full '+(recording?'bg-emerald-400':'bg-white/35')}/>
             </div>
-            {!pendingEntry&&!doorDraft&&waitingForOffset&&<button type="button" onClick={startOffset} className="w-full rounded-xl bg-[#FACC15] p-3 text-sm font-black text-[#17191C]">به موقعیت دوم رسیدم</button>}
-            {!pendingEntry&&!doorDraft&&nextTarget===undefined&&!waitingForOffset&&<button type="button" onClick={()=>void markDoor()} className="w-full rounded-xl border border-[#FACC15]/30 bg-[#FACC15] p-3 text-sm font-black text-[#17191C]">افزودن درگاه اتاق بعدی</button>}
-            {pendingEntry&&(()=>{const transitionCount=countTransitionFrames(frames,pendingEntry);return <div className="space-y-2 rounded-xl border border-white/10 bg-black/70 p-3 text-center text-xs"><div>{transitionCount} عکس واضح مسیر ثبت شده · {transitionCount>=2?'به مرکز فضای بعدی بروید و ورود را تأیید کنید':'آرام حرکت کنید و در مسیر مکث کنید (حداقل ۲ عکس)'}</div><button type="button" disabled={transitionCount<2||busy} onClick={()=>void arrive()} className="w-full rounded-xl bg-[#FACC15] p-3 text-sm font-black text-[#17191C] disabled:opacity-40">به فضای بعدی رسیدم</button></div>})()}
-            <button disabled={busy} onClick={()=>void finish()} className="w-full rounded-xl border border-white/15 bg-white/10 p-3 text-xs font-bold backdrop-blur-xl">پایان و رفتن به پیش‌نمایش</button>
+            <div className="mx-auto mt-3 h-1 max-w-md overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-[#FACC15] transition-all" style={{width:100*capturedTargets.length/Math.max(1,slots.length)+'%'}}/></div>
+          </div>
+          <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/80 to-transparent px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-16">
+            <div className="mx-auto max-w-md space-y-3 text-center">
+              <div role="status" className="text-lg font-black leading-7">{!videoReady?'در حال باز کردن دوربین':pendingEntry?'به فضای بعدی حرکت کنید':waitingForOffset?'برای ثبت عمق یک قدم به کنار بروید':nextTarget===undefined?'ثبت این فضا کامل شد':!anchorSelected?'نقطه شروع را انتخاب کنید':captureFlash?'عکس ثبت شد ✓':!poseAvailable&&!firstReference.current?'به آخرین کادر واضح برگردید':marker.aligned?'ثابت بمانید':nextSlot?.ring==='horizon'?'به سمت نقطه زرد بچرخید':nextLabel}</div>
+              <p className="text-xs leading-5 text-white/75">{error||(!anchorSelected?'روی تصویر لمس کنید یا از مرکز شروع کنید.':!poseAvailable&&!firstReference.current?(visualTrackingLost?'آرام حرکت کنید تا جزئیات تصویر دوباره قابل تشخیص باشند.':sensorState==='requesting'?'در حال آماده‌سازی جهت...':'در حال بازیابی جهت...'):waitingForOffset?'در موقعیت جدید بایستید و همان مسیر را تکرار کنید.':nextTarget===undefined?'روی درب فضای بعدی لمس کنید یا پیش‌نمایش بگیرید.':marker.aligned?status:visualMode?'گوشی را آرام بچرخانید؛ نقطه بعدی پس از ثبت ظاهر می‌شود.':'نقطه زرد را داخل حلقه سفید بیاورید.')}</p>
+              {videoReady&&!anchorSelected&&!pendingEntry&&<button type="button" onClick={()=>chooseStart()} className="w-full rounded-2xl bg-[#FACC15] py-3.5 text-sm font-black text-black">شروع از مرکز تصویر</button>}
+              {anchorSelected&&!capturedTargets.length&&viewpoint==='primary'&&!pendingEntry&&<button type="button" onClick={()=>{guideOrigin.current=null;guideFrame.current=null;firstReference.current=null;queuedStart.current=null;stableTarget.current=null;setHoldProgress(0);setAnchorSelected(false);setStatus('نقطه شروع دیگری انتخاب کنید.');}} className="text-xs text-white/70 underline">انتخاب دوباره نقطه شروع</button>}
+              {!pendingEntry&&!doorDraft&&waitingForOffset&&<button type="button" onClick={startOffset} className="w-full rounded-2xl bg-[#FACC15] p-3 text-sm font-black text-black">به موقعیت دوم رسیدم</button>}
+              {!pendingEntry&&!doorDraft&&nextTarget===undefined&&!waitingForOffset&&<button type="button" onClick={()=>void markDoor()} className="w-full rounded-2xl bg-[#FACC15] p-3 text-sm font-black text-black">افزودن اتاق بعدی</button>}
+              {pendingEntry&&(()=>{const n=countTransitionFrames(frames,pendingEntry);return <button type="button" disabled={n<2||busy} onClick={()=>void arrive()} className="w-full rounded-2xl bg-[#FACC15] p-3 text-sm font-black text-black disabled:opacity-40">به فضای بعدی رسیدم ({n}/۲)</button>})()}
+              <button disabled={busy} onClick={()=>void finish()} className="text-xs font-bold text-white/80">پایان و پیش‌نمایش</button>
+            </div>
           </div>
           {doorDraft&&<div className="absolute inset-0 z-50 flex flex-col justify-center gap-3 overflow-y-auto bg-[#101318]/95 p-4 backdrop-blur-xl">
             <div className="mx-auto w-full max-w-lg space-y-4 rounded-3xl border border-white/10 bg-[#171B20] p-5">
