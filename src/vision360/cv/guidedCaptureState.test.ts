@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateCaptureHold, countTransitionFrames, canConfirmArrival, targetAligned, targetMarker } from './guidedCaptureState.ts';
+import { updateCaptureHold, countTransitionFrames, canConfirmArrival, targetAligned, targetMarker, leftwardTargetPlan, canCaptureGuided, screenGuideMarker } from './guidedCaptureState.ts';
 test('capture requires uninterrupted stable samples',()=>{
   let h=updateCaptureHold(null,'a',1000,900);
   h=updateCaptureHold(h.hold,'a',1480,900);assert.equal(h.ready,false);
@@ -21,4 +21,11 @@ test('misaligned guide stays visibly outside the reticle',()=>{
  assert.ok(targetMarker(0,20).y<0);
  assert.deepEqual(targetMarker(0,0),{x:50,y:50});
  assert.equal(targetAligned(-9,9),true);
+});
+
+test('explicit anchor gates capture and horizon sweeps left',()=>{
+ const plan=leftwardTargetPlan([{id:'h_0',ring:'horizon',yawDeg:0,pitchDeg:0,labelFa:''},{id:'h_1',ring:'horizon',yawDeg:40,pitchDeg:0,labelFa:''},{id:'u_0',ring:'upper',yawDeg:20,pitchDeg:40,labelFa:''},{id:'l_0',ring:'lower',yawDeg:20,pitchDeg:-40,labelFa:''}]);
+ assert.deepEqual(plan.map(s=>s.id),['h_0','h_1','l_0','u_0']);assert.equal(plan[1].yawDeg,-40);
+ assert.equal(canCaptureGuided(null,false),false);assert.equal(canCaptureGuided(0,false),true);assert.equal(canCaptureGuided(null,true),true);
+ assert.equal(screenGuideMarker(-40,0).x,7);assert.deepEqual(screenGuideMarker(0,0),{x:50,y:50});
 });
