@@ -23,3 +23,14 @@ export function targetMarker(yawDelta: number, pitchDelta: number) {
   const magnitude = Math.max(Math.abs(yawDelta), Math.abs(pitchDelta), 10);
   return {x:50 + 86*yawDelta/magnitude, y:50 - 86*pitchDelta/magnitude};
 }
+
+export function leftwardTargetPlan<T extends {id:string;ring:string;yawDeg:number;pitchDeg:number;labelFa:string}>(slots:readonly T[]):T[]{
+ const order=['horizon','lower','nadir','upper','zenith'];
+ return slots.map(slot=>({...slot,yawDeg:-slot.yawDeg,labelFa:slot.ring==='horizon'?(slot.id==='h_0'?'نقطه شروع':'چرخش به چپ'):slot.ring==='lower'||slot.ring==='nadir'?'پوشش کف':'پوشش سقف'})).sort((a,b)=>order.indexOf(a.ring)-order.indexOf(b.ring));
+}
+export function canCaptureGuided(origin:number|null,transition:boolean){return transition||origin!==null;}
+export function screenGuideMarker(yawDelta:number,pitchDelta:number){
+ if(targetAligned(yawDelta,pitchDelta))return {x:50+yawDelta*.52,y:50-pitchDelta*.42};
+ const scale=Math.max(1.25,18/Math.max(Math.abs(yawDelta),Math.abs(pitchDelta)));
+ return {x:Math.max(7,Math.min(93,50+yawDelta*scale)),y:Math.max(20,Math.min(70,50-pitchDelta*scale))};
+}
