@@ -9,8 +9,9 @@ import { attachBidirectionalWalkEdge, findNearestDirectionForPose } from '../cv/
 import { runPanoramaStitchJob, type RunningStitchJob } from '../workers/stitchClient';
 import type { BlobAssetRecord, VisionProject, VisionSpacePreset, VisionFrameRecord, VisionFrameMetrics } from '../types';
 import { analyzeFrameQuality, dHashHammingDistance } from '../cv/featureVision';
-import { angularDistanceSphericalDeg,generateTargetSlots,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
+import { rotationGeodesicAngleDeg,generateTargetSlots,w3cOrientationToCameraPose, type Mat3 } from '../cv/captureMath';
 import { calibrateCameraFov, classifyCameraLens } from '../capabilities';
+import { updateCaptureHold, countTransitionFrames, canConfirmArrival, targetAligned, targetMarker, type CaptureHold } from '../cv/guidedCaptureState';
 import { imagePoint, doorDirection } from '../cv/doorCaptureMath';
 import { findOpeningCandidate, selectSpatialPreviewFrames, type LocalCloud, type SpatialFrame } from '../cv/localSpatialPreview';
 
@@ -202,7 +203,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const yawZero=useRef<number|undefined>(undefined);
   const lastHash=useRef('');
   const lastCaptured=useRef(0);
-  const stableTarget=useRef<{id:string;since:number}|null>(null);
+  const stableTarget=useRef<CaptureHold|null>(null);
   const lens=useRef({hfovDeg:65,vfovDeg:50});
   const captureCanvas=useRef<HTMLCanvasElement|null>(null);
   const sampleCanvas=useRef<HTMLCanvasElement|null>(null);
@@ -242,7 +243,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       const p=w3cOrientationToCameraPose({alphaDeg:e.alpha,betaDeg:e.beta,gammaDeg:e.gamma,screenAngleDeg:window.screen.orientation?.angle||0,yawZeroWorldDeg:yawZero.current});
       if(yawZero.current===undefined)yawZero.current=p.worldYawDeg;
       const t=performance.now(),previous=pose.current;
-      const velocity=previous?angularDistanceSphericalDeg(previous.yaw,previous.pitch,p.yawDeg,p.pitchDeg)/Math.max(0.016,(t-previous.time)/1000):0;
+      const velocity=previous?rotationGeodesicAngleDeg(previous.rotation,p.rotCamToWorld)/Math.max(0.016,(t-previous.time)/1000):0;
       pose.current={rotation:p.rotCamToWorld,yaw:p.yawDeg,pitch:p.pitchDeg,roll:p.rollDeg,velocity:previous?previous.velocity*0.65+velocity*0.35:0,time:t};
       if(mounted.current){setPoseAvailable(true);if(running.current){if(guideOrigin.current===null)guideOrigin.current=p.yawDeg;const yaw=Math.round(signedAngle(p.yawDeg-guideOrigin.current)/3)*3,pitch=Math.round(p.pitchDeg/3)*3;setGuidePose(old=>old.yaw===yaw&&old.pitch===pitch?old:{yaw,pitch});}setScanDir(p.pitchDeg>40?'ceiling':p.pitchDeg< -40?'floor':'middle');}
     };
@@ -337,8 +338,11 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   };
   const arrive=async()=>{
     const door=pendingRef.current;
-    if(!door||storageFailed.current||arrivingRef.current)return;
+    if(!door||storageFailed.current||arrivingRef.current||!running.current||!canConfirmArrival(manifestRef.current?.frames||[],door))return;
     arrivingRef.current=true;
+    stableTarget.current=null;
+    await frameTask.current?.catch(()=>{});
+    if(!running.current||pendingRef.current!==door){arrivingRef.current=false;return;}
     const time=Math.round(performance.now()-elapsedStart.current);
     try{
       await enqueue(old=>({...old,activeRoomId:door.targetId,rooms:(old.rooms||[]).map(r=>r.id===door.targetId&&r.enteredAt===door.time?{...r,enteredAt:time}:r),doors:(old.doors||[]).map(d=>d.id===door.id?{...d,arrivalTime:time}:d)}));
@@ -369,12 +373,13 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
       if((manifestRef.current?.frames.length||0)>=480||time>12*60*1000){running.current=false;setStatus('حد ثبت این برداشت رسید؛ در حال ذخیره...');void finishRef.current();return;}
       const run=async()=>{
         const v=video.current;if(!v||!running.current)return;
-        const currentPose=pose.current&&nowMs-pose.current.time<1200?pose.current:null;
+        const currentPose=pose.current&&nowMs-pose.current.time<400?pose.current:null;
         if(!currentPose){stableTarget.current=null;setPoseAvailable(false);setStatus('حسگر جهت در دسترس نیست؛ اجازه حسگر را فعال کنید.');return;}
         setPoseAvailable(true);
         const transitionPending=Boolean(pendingRef.current&&!doorBusyRef.current&&!arrivingRef.current);
         const roomId=activeRoomRef.current,transition=transitionPending,targetSet=capturedTargetsRef.current;
-        if(doorBusyRef.current||arrivingRef.current)return;
+        if(doorBusyRef.current||arrivingRef.current){stableTarget.current=null;return;}
+        if(transition&&pendingRef.current&&countTransitionFrames(manifestRef.current?.frames||[],pendingRef.current)>=8)return;
         const maxVelocity=transition?10:9;
         if(currentPose.velocity>maxVelocity){
           stableTarget.current=null;
@@ -411,26 +416,24 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         if(currentPose&&guideOrigin.current===null&&!transition)guideOrigin.current=currentPose.yaw;
         const localYaw=currentPose?signedAngle(currentPose.yaw-(guideOrigin.current??currentPose.yaw)):0;
         const target=slotsRef.current.find(slot=>!targetSet.has(slot.id));
-        const directionKey=!transition&&currentPose&&target&&Math.abs(signedAngle(localYaw-target.yawDeg))<=9&&Math.abs(currentPose.pitch-target.pitchDeg)<=9?target.id:'unknown';
+        const directionKey=!transition&&currentPose&&target&&targetAligned(signedAngle(localYaw-target.yawDeg),currentPose.pitch-target.pitchDeg)?target.id:'unknown';
         const newTarget=directionKey!=='unknown'&&!targetSet.has(directionKey);
         const changed=!lastHash.current||dHashHammingDistance(lastHash.current,metrics.dHash||'')>4;
         if(transition){
           const stableId='transition:'+roomId;
-          if(!stableTarget.current||stableTarget.current.id!==stableId){
-            stableTarget.current={id:stableId,since:nowMs};
-            setStatus('در مسیر درگاه مکث کنید؛ پس از ثابت‌شدن گوشی یک عکس از مسیر ذخیره می‌شود.');
-            return;
-          }
-          if(nowMs-stableTarget.current.since<650||time-lastCaptured.current<900||!changed)return;
+          const hold=updateCaptureHold(stableTarget.current,stableId,nowMs,900);
+          stableTarget.current=hold.hold;
+          if(!hold.ready){setStatus('در مسیر درگاه مکث کنید؛ پس از ثابت‌شدن گوشی یک عکس از مسیر ذخیره می‌شود.');return;}
+          if(time-lastCaptured.current<900||!changed)return;
           const m=manifestRef.current;if(!m)return;
           const image=await jpeg(c);
-          if(!running.current)return;
+          if(!running.current||!pendingRef.current||arrivingRef.current||activeRoomRef.current!==roomId)return;
           const key='one-take:'+m.id+':transition:'+freshId();
           const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,roomId,transition:true,metrics};
           await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
           lastHash.current=metrics.dHash||'';lastCaptured.current=time;stableTarget.current=null;
-          const transitionFrames=(manifestRef.current?.frames||[]).filter(frame=>frame.transition&&frame.roomId===roomId&&frame.timestampMs>=((pendingRef.current?.time)||0)).length;
-          if(transitionFrames>=2){setStatus('دو تصویر واضح از مسیر ذخیره شد؛ ورود به ایستگاه بعدی...');await arrive();}
+          const door=pendingRef.current;
+          if(door&&canConfirmArrival(manifestRef.current?.frames||[],door))setStatus('تصاویر مسیر ثبت شد؛ فقط پس از رسیدن به مرکز فضای بعدی، ورود را تأیید کنید.');
           else setStatus('عکس واضح مسیر ذخیره شد؛ آرام جلو بروید و در نقطه بعد مکث کنید.');
           return;
         }
@@ -439,12 +442,9 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
           setStatus(target?'نقطه زرد را به حلقه مرکزی نزدیک کنید؛ عکس‌برداری خودکار بعد از ثابت‌شدن انجام می‌شود.':'پوشش این فضا کامل شد؛ برای افزودن اتاق بعدی روی درگاه بزنید.');
           return;
         }
-        if(!stableTarget.current||stableTarget.current.id!==directionKey){
-          stableTarget.current={id:directionKey,since:nowMs};
-          setStatus('هدف در مرکز قرار گرفت؛ گوشی را ثابت نگه دارید تا عکس واضح خودکار ثبت شود.');
-          return;
-        }
-        if(nowMs-stableTarget.current.since<900)return;
+        const hold=updateCaptureHold(stableTarget.current,directionKey,nowMs,900);
+        stableTarget.current=hold.hold;
+        if(!hold.ready){setStatus('هدف در مرکز قرار گرفت؛ گوشی را ثابت نگه دارید تا عکس واضح خودکار ثبت شود.');return;}
         if(time-lastCaptured.current<500)return;
         if(!changed){
           stableTarget.current=null;
@@ -453,7 +453,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
         }
         const m=manifestRef.current;if(!m)return;
         const image=await jpeg(c);
-        if(!running.current||targetSet.has(directionKey))return;
+        if(!running.current||targetSet!==capturedTargetsRef.current||targetSet.has(directionKey)||activeRoomRef.current!==roomId||pendingRef.current||doorBusyRef.current)return;
         const key='one-take:'+m.id+':frame:'+freshId();
         const meta:RoomFrame={key,timestampMs:time,width:c.width,height:c.height,hfov:lens.current.hfovDeg,vfov:lens.current.vfovDeg,rotation:currentPose.rotation,pitch:currentPose.pitch,yaw:currentPose.yaw,roll:currentPose.roll,sharpness:metrics.sharpnessScore,doorway:findOpeningCandidate(rgba,b.width,b.height),roomId,transition:false,slotId:directionKey,metrics};
         await enqueue(old=>({...old,frames:[...old.frames,meta],durationMs:time}),record(projectId,key,image));
@@ -590,6 +590,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
   const nextTarget=nextSlot?.id;
   const yawDelta=signedAngle((nextSlot?.yawDeg??guidePose.yaw)-guidePose.yaw),pitchDelta=(nextSlot?.pitchDeg??guidePose.pitch)-guidePose.pitch;
   const nextLabel=nextSlot?.labelFa||'';
+  const marker=targetMarker(yawDelta,pitchDelta);
   const confirmedDoors=(manifest?.doors||[]).filter(d=>d.arrivalTime!==undefined);
   const go=(i:number)=>{const index=Math.min(frames.length-1,Math.max(0,i));if(index<0)return;setSelected(index);setSelectedRoom(frames[index].roomId||ROOT_ROOM.id);};
   const goRoom=(id:string)=>{const i=frames.findIndex(f=>(f.roomId||ROOT_ROOM.id)===id&&!f.transition);if(i>=0)go(i);setSelectedRoom(id);};
@@ -655,7 +656,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
               <div className="relative mx-auto flex h-32 w-32 items-center justify-center rounded-full border border-[#FACC15]/80 shadow-[0_0_0_999px_rgba(0,0,0,.12)]">
                 <div className="absolute inset-3 rounded-full border border-dashed border-white/35"/>
                 <div className="h-2.5 w-2.5 rounded-full bg-[#FACC15] shadow-[0_0_0_8px_rgba(250,204,21,.16)]"/>
-                {poseAvailable&&nextTarget!==undefined&&<span className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-black bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.28),0_0_28px_rgba(250,204,21,.9)]" style={{left:(50+Math.max(-18,Math.min(18,yawDelta*.28)))+'%',top:(50-Math.max(-14,Math.min(14,pitchDelta*.24)))+'%'}}/>}
+                {poseAvailable&&nextTarget!==undefined&&<span className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-black bg-[#FACC15] shadow-[0_0_0_5px_rgba(250,204,21,.28),0_0_28px_rgba(250,204,21,.9)]" style={{left:marker.x+'%',top:marker.y+'%'}}/>}
               </div>
             </div>
             <div className="absolute bottom-[29%] left-1/2 w-[min(74vw,390px)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#0A0D11]/80 p-3 text-center shadow-2xl backdrop-blur-xl">
@@ -681,7 +682,7 @@ export function OneTakeTourStudio({projectId,title,onClose,onLocalDraftSaved,onT
               <div className={'rounded-xl border p-2 text-center text-[10px] '+(ceiling?'border-emerald-400/30 bg-emerald-400/10 text-emerald-200':'border-white/10 bg-black/55 text-white/65')}>سقف {ceiling?'✓':'...'}</div>
             </div>
             {!pendingEntry&&!doorDraft&&nextTarget===undefined&&<button type="button" onClick={()=>void markDoor()} className="w-full rounded-xl border border-[#FACC15]/30 bg-[#FACC15] p-3 text-sm font-black text-[#17191C]">افزودن درگاه اتاق بعدی</button>}
-            {pendingEntry&&(()=>{const transitionCount=frames.filter(frame=>frame.transition&&frame.roomId===pendingEntry.sourceId&&frame.timestampMs>=pendingEntry.time).length;return <div className="rounded-xl border border-white/10 bg-black/60 p-3 text-center text-xs">{transitionCount} از ۲ عکس واضح مسیر ثبت شده · {transitionCount>=2?'اتصال در حال تکمیل است':'آرام به سمت اتاق بعد برو'}</div>})()}
+            {pendingEntry&&(()=>{const transitionCount=countTransitionFrames(frames,pendingEntry);return <div className="space-y-2 rounded-xl border border-white/10 bg-black/70 p-3 text-center text-xs"><div>{transitionCount} عکس واضح مسیر ثبت شده · {transitionCount>=2?'به مرکز فضای بعدی بروید و ورود را تأیید کنید':'آرام حرکت کنید و در مسیر مکث کنید (حداقل ۲ عکس)'}</div><button type="button" disabled={transitionCount<2||busy} onClick={()=>void arrive()} className="w-full rounded-xl bg-[#FACC15] p-3 text-sm font-black text-[#17191C] disabled:opacity-40">به فضای بعدی رسیدم</button></div>})()}
             <button disabled={busy} onClick={()=>void finish()} className="w-full rounded-xl border border-white/15 bg-white/10 p-3 text-xs font-bold backdrop-blur-xl">پایان و رفتن به پیش‌نمایش</button>
           </div>
           {doorDraft&&<div className="absolute inset-0 z-50 flex flex-col justify-center gap-3 overflow-y-auto bg-[#101318]/95 p-4 backdrop-blur-xl">
