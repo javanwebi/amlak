@@ -1,3 +1,4 @@
+import { sphericalDirection, rotateVec3, transposeMat3, type Mat3 } from './captureMath';
 // Pure capture-state rules shared by the camera and regression tests.
 export type CaptureHold = { id: string; since: number; lastSample: number };
 export function updateCaptureHold(previous: CaptureHold | null, id: string, now: number, duration: number) {
@@ -38,4 +39,28 @@ export function screenGuideMarker(yawDelta:number,pitchDelta:number){
 /** Never require repeated permission clicks: choose camera tracking once the camera is ready. */
 export function shouldStartVisualFallback(cameraReadyMs:number,hasFreshPose:boolean,hasAnchor:boolean,permissionPending:boolean){
   return !hasFreshPose&&!hasAnchor&&cameraReadyMs>=(permissionPending?5000:1300);
+}
+
+export type GuideViewport={width:number;height:number;imageWidth:number;imageHeight:number;hfov:number;vfov:number};
+/** Project a world direction through the actual cover-cropped camera preview.
+ * Off-screen directions remain at the corresponding screen edge. Only the same
+ * projected center test is used to trigger capture. */
+export function projectGuidedPoint(yaw:number,pitch:number,rotation:Mat3,v:GuideViewport){
+ const {width:w,height:h,imageWidth:iw,imageHeight:ih,hfov,vfov}=v;
+ if(!(w>0&&h>0&&iw>0&&ih>0&&hfov>0&&vfov>0))return {x:50,y:50,aligned:false,distance:Infinity};
+ const ray=rotateVec3(transposeMat3(rotation),sphericalDirection(yaw,pitch));
+ const scale=Math.max(w/iw,h/ih),hw=iw*scale/2,hh=ih*scale/2;
+ const forward=ray[2]>.01;
+ const tx=Math.tan(hfov*Math.PI/360),ty=Math.tan(vfov*Math.PI/360);
+ let dx:number,dy:number;
+ if(forward){dx=ray[0]/ray[2]*hw/tx;dy=-ray[1]/ray[2]*hh/ty;}
+ else{
+   const horizontal=Math.abs(ray[0])<.001?-1:Math.sign(ray[0]);
+   dx=Math.abs(ray[0])>=Math.abs(ray[1])?horizontal*w:ray[0]*w;
+   dy=Math.abs(ray[1])>Math.abs(ray[0])?-Math.sign(ray[1])*h:-ray[1]*h;
+ }
+ const distance=forward?Math.hypot(dx,dy):Infinity;
+ const radius=Math.min(34,w*.09,h*.055);
+ const bound=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
+ return {x:bound(50+100*dx/w,6,94),y:bound(50+100*dy/h,18,77),aligned:forward&&distance<=radius,distance};
 }

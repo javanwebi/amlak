@@ -50,3 +50,16 @@ test('camera fallback automatically starts after a short sensor grace period',as
  assert.equal(shouldStartVisualFallback(10000,true,false,false),false);
  assert.equal(shouldStartVisualFallback(10000,false,true,false),false);
 });
+
+test('camera projection starts at tapped ray and next horizon target appears left',async()=>{
+ const {projectGuidedPoint}=await import('./guidedCaptureState.ts');
+ const {eulerToRotMatrix}=await import('./captureMath.ts');
+ const v={width:390,height:844,imageWidth:1080,imageHeight:1920,hfov:48,vfov:74};
+ const origin=eulerToRotMatrix(0,0,0);
+ const start=projectGuidedPoint(0,0,origin,v);
+ assert.equal(start.x,50);assert.equal(start.y,50);assert.equal(start.aligned,true);
+ const left=projectGuidedPoint(-36,0,origin,v);assert.ok(left.x<20);assert.equal(left.aligned,false);
+ const moved=projectGuidedPoint(-36,0,eulerToRotMatrix(-36,0,0),v);assert.equal(moved.aligned,true);
+ const high=projectGuidedPoint(0,30,origin,v);assert.ok(high.y<50);assert.equal(high.aligned,false);
+ const behind=projectGuidedPoint(180,0,origin,v);assert.equal(behind.aligned,false);
+});
