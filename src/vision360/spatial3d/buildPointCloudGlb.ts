@@ -1,4 +1,5 @@
 import type { LocalCloud, CloudPoint } from '../cv/localSpatialPreview';
+import { cloudVec, transformPoint } from '../cv/stereoGeometry';
 
 export interface PointCloudRoomInput {
   id: string;
@@ -18,6 +19,7 @@ export interface MultiRoomPointCloudManifest {
   version: 1;
   engine: 'client-multiview-sparse-point-cloud';
   coordinateScale: 'relative';
+  layout: 'registered-relative' | 'partial-registration' | 'separate-previews';
   pointCount: number;
   rooms: Array<{ id: string; name: string; center: [number, number, number]; pointCount: number; pairCount: number; inliers: number }>;
   doors: Array<{ id: string; sourceId: string; targetId: string; label: string; connected: boolean }>;
@@ -28,6 +30,8 @@ const MAX_POINTS_PER_ROOM = 12000;
 const MAX_TOTAL_POINTS = 48000;
 
 function colorBytes(value: string): [number, number, number] {
+  const rgb=/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(value||'');
+  if(rgb)return [Number(rgb[1]),Number(rgb[2]),Number(rgb[3])].map(v=>Math.max(0,Math.min(255,v))) as [number,number,number];
   const match = /^#?([0-9a-f]{6})$/i.exec(value || '');
   if (!match) return [220, 220, 220];
   const n = Number.parseInt(match[1], 16);
@@ -52,18 +56,29 @@ export function buildMultiRoomPointCloudGlb(input: {
 }): { model: Blob; manifest: Blob; pointCount: number } {
   const roomClouds = input.cloud.roomClouds || [];
   const rooms = input.rooms.length ? input.rooms : [{ id: 'entry', name: 'ورودی ملک' }];
-  const roomData = rooms.map((room, index) => {
-    const cloud = roomClouds.find((item) => item.roomId === room.id);
-    const points = (cloud?.points || (index === 0 ? input.cloud.points : [])).slice(0, MAX_POINTS_PER_ROOM);
-    const normalized = centerAndNormalize(points);
-    const column = index % 3;
-    const row = Math.floor(index / 3);
-    return {
-      room, points, normalized,
-      offset: [column * 4.2, 0, row * 4.2] as [number, number, number],
-      pairCount: cloud?.pairCount || 0,
-      inliers: cloud?.inliers || input.cloud.inliers || 0,
-    };
+  const registration=input.cloud.registration;
+  const transforms=new Map((registration?.rooms||[]).filter(t=>Number.isFinite(t.scale)&&t.scale>0&&t.translation.every(Number.isFinite)).map(t=>[t.roomId,t]));
+  const reconstructed=rooms.map((room,index)=>{
+    const cloud=roomClouds.find(c=>c.roomId===room.id);
+    const local=(cloud?.points||(!roomClouds.length&&index===0?input.cloud.points:[])).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)).slice(0,MAX_POINTS_PER_ROOM);
+    const transform=transforms.get(room.id);
+    const points=transform?local.map(p=>{const [x,y,z]=transformPoint(cloudVec(p),transform);return {...p,x,y,z};}):local;
+    return {room,points,registered:Boolean(transform),pairCount:cloud?.pairCount||0,inliers:cloud?.inliers||(!roomClouds.length?input.cloud.inliers:0)};
+  });
+  const registeredPoints=reconstructed.filter(item=>item.registered).flatMap(item=>item.points);
+  const global=registeredPoints.length?centerAndNormalize(registeredPoints):null;
+  let separateIndex=0;
+  const roomData=reconstructed.map(item=>{
+    const normalized=centerAndNormalize(item.points);
+    let offset:[number,number,number];
+    if(item.registered&&global&&item.points.length){
+      normalized.scale=global.scale;
+      offset=normalized.mean.map((v,i)=>(v-global.mean[i])*global.scale) as [number,number,number];
+    }else{
+      // Isolated display islands only. Do not infer positions or draw links.
+      offset=[(global?4.5:0)+separateIndex++*4.2,0,0];
+    }
+    return {...item,normalized,offset};
   });
   let remaining = MAX_TOTAL_POINTS;
   const filtered = roomData.map((item) => {
@@ -130,45 +145,12 @@ export function buildMultiRoomPointCloudGlb(input: {
   if (!totalPoints || !nodes.length) throw new Error('ابرنقاط سه‌بعدی قابل انتشار برای اتاق‌ها ساخته نشد.');
 
   const includedRoomIds = new Set(filtered.filter((item) => item.points.length).map((item) => item.room.id));
-  const connectedDoors = input.doors.filter((door) =>
-    door.arrivalTime !== undefined && includedRoomIds.has(door.sourceId) && includedRoomIds.has(door.targetId)
-  );
-  for (const door of connectedDoors) {
-    const source = filtered.find((item) => item.room.id === door.sourceId);
-    const target = filtered.find((item) => item.room.id === door.targetId);
-    if (!source || !target) continue;
-    const label = rooms.find((room) => room.id === door.targetId)?.name || 'اتاق بعدی';
-    const center = [
-      (source.offset[0] + target.offset[0]) / 2,
-      1.0,
-      (source.offset[2] + target.offset[2]) / 2,
-    ];
-    const positions = new Float32Array(27);
-    const colors = new Uint8Array(27);
-    let pointIndex = 0;
-    for (const dx of [-0.08, 0, 0.08]) {
-      for (const dz of [-0.08, 0, 0.08]) {
-        positions[pointIndex * 3] = center[0] + dx;
-        positions[pointIndex * 3 + 1] = center[1];
-        positions[pointIndex * 3 + 2] = center[2] + dz;
-        colors.set([229, 107, 30], pointIndex * 3);
-        pointIndex++;
-      }
-    }
-    const posView = pushBuffer(new Uint8Array(positions.buffer), 34962);
-    const colorView = pushBuffer(colors, 34962);
-    const posAccessor = accessors.length;
-    accessors.push({ bufferView: posView, componentType: 5126, count: 9, type: 'VEC3', min: [center[0] - 0.08, center[1], center[2] - 0.08], max: [center[0] + 0.08, center[1], center[2] + 0.08] });
-    const colorAccessor = accessors.length;
-    accessors.push({ bufferView: colorView, componentType: 5121, normalized: true, count: 9, type: 'VEC3' });
-    meshes.push({ name: `درگاه ${label}`, primitives: [{ attributes: { POSITION: posAccessor, COLOR_0: colorAccessor }, mode: 0 }] });
-    nodes.push({
-      name: `درگاه ${label}`,
-      mesh: meshes.length - 1,
-      extras: { isDoorway: true, doorId: door.id, targetId: door.targetId, label },
-    });
-  }
-
+  // A user-confirmed doorway is a navigation link in the panorama, not proof
+  // that the independent room clouds share a geometric coordinate system.
+  const verifiedDoors=input.doors.filter(door=>door.arrivalTime!==undefined&&includedRoomIds.has(door.sourceId)&&includedRoomIds.has(door.targetId));
+  const geometricLinks=new Set((registration?.links||[]).map(link=>link.sourceId+'→'+link.targetId));
+  const connected=(door:PointCloudDoorInput)=>transforms.has(door.sourceId)&&transforms.has(door.targetId)&&geometricLinks.has(door.sourceId+'→'+door.targetId);
+  const registeredCount=filtered.filter(item=>item.points.length&&item.registered).length;
   const binaryLength = align4(byteOffset);
   const binary = new Uint8Array(binaryLength);
   let cursor = 0;
@@ -201,6 +183,7 @@ export function buildMultiRoomPointCloudGlb(input: {
     version: 1,
     engine: 'client-multiview-sparse-point-cloud',
     coordinateScale: 'relative',
+    layout: registeredCount>1?(registeredCount===includedRoomIds.size?'registered-relative':'partial-registration'):'separate-previews',
     pointCount: totalPoints,
     rooms: filtered.filter((item) => item.points.length).map((item) => ({
       id: item.room.id,
@@ -210,16 +193,16 @@ export function buildMultiRoomPointCloudGlb(input: {
       pairCount: item.pairCount,
       inliers: item.inliers,
     })),
-    doors: connectedDoors.map((door) => ({
+    doors: verifiedDoors.map((door) => ({
       id: door.id,
       sourceId: door.sourceId,
       targetId: door.targetId,
       label: rooms.find((room) => room.id === door.targetId)?.name || 'اتاق بعدی',
-      connected: true,
+      connected: connected(door),
     })),
     limitations: [
       'ابرنقاط از تطبیق چندنمایی تصاویر در مرورگر ساخته شده و مش متراکم یا اندازه‌گیری متریک نیست.',
-      'مختصات اتاق‌ها نسبی است؛ فاصله و ابعاد واقعی ملک کالیبره نشده‌اند.',
+      'فقط اتاق‌های دارای تطبیق هندسی معتبر در مختصات مشترک قرار گرفتند. فضاهای مستقل جداگانه برای مرور نمایش داده می‌شوند؛ فاصله و ابعاد واقعی ملک کالیبره نشده‌اند.',
       'برای جزئیات بیشتر، پوشش تصویری و هم‌پوشانی بهتر لازم است.',
     ],
   };

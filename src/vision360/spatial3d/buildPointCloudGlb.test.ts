@@ -28,9 +28,9 @@ test('exports a valid GLB with a separate point primitive for each room', async 
   assert.equal(view.getUint32(8, true), bytes.byteLength);
   const jsonLength = view.getUint32(12, true);
   const gltf = JSON.parse(new TextDecoder().decode(bytes.slice(20, 20 + jsonLength)).trim());
-  assert.equal(gltf.meshes.length, 3);
+  assert.equal(gltf.meshes.length, 2);
   assert.equal(gltf.meshes[0].primitives[0].mode, 0);
-  assert.equal(gltf.nodes.some((node: { extras?: { isDoorway?: boolean } }) => node.extras?.isDoorway), true);
+  assert.equal(gltf.nodes.some((node: { extras?: { isDoorway?: boolean } }) => node.extras?.isDoorway), false);
   assert.equal(result.pointCount, 3);
 
   const manifest = JSON.parse(await result.manifest.text());
@@ -38,4 +38,15 @@ test('exports a valid GLB with a separate point primitive for each room', async 
   assert.equal(manifest.coordinateScale, 'relative');
   assert.equal(manifest.rooms.length, 2);
   assert.equal(manifest.doors[0].targetId, 'bedroom');
+  assert.equal(manifest.doors[0].connected,false);
+  assert.equal(manifest.layout,'separate-previews');
+});
+
+test('registered room export preserves the measured relative transform without fabricated door geometry',async()=>{
+ const registered:LocalCloud={...cloud,registration:{referenceRoomId:'entry',rooms:[{roomId:'entry',scale:1,translation:[0,0,0]},{roomId:'bedroom',scale:2,translation:[3,0,0]}],links:[{sourceId:'entry',targetId:'bedroom',inliers:10,residual:.04}]}};
+ const result=buildMultiRoomPointCloudGlb({cloud:registered,rooms:[{id:'entry',name:'ورودی'},{id:'bedroom',name:'اتاق'}],doors:[{id:'door-1',sourceId:'entry',targetId:'bedroom',x:.5,y:.5,yaw:0,pitch:0,arrivalTime:100}]});
+ const m=JSON.parse(await result.manifest.text());
+ assert.equal(m.layout,'registered-relative');assert.equal(m.doors[0].connected,true);
+ const d=m.rooms[1].center.map((v:number,i:number)=>v-m.rooms[0].center[i]);
+ assert.ok(Math.abs(d[0]/d[2]-1.25)<.001);
 });

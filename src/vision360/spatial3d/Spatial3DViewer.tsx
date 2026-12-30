@@ -11,6 +11,7 @@ interface RemotePointCloudManifest {
   version: 1;
   engine: 'client-multiview-sparse-point-cloud';
   coordinateScale: 'relative';
+  layout?: 'registered-relative' | 'partial-registration' | 'separate-previews';
   pointCount: number;
   rooms: Array<{ id: string; name: string; center: [number, number, number]; pointCount: number }>;
   doors: Array<{ id: string; sourceId: string; targetId: string; label: string; connected: boolean }>;
@@ -461,7 +462,7 @@ export function Spatial3DViewer({
             <span className="text-[11px] font-bold text-white">فضاهای بازسازی‌شده</span>
             <span className="text-[10px] text-[#C4C4CE]">{remoteManifest.pointCount.toLocaleString('fa-IR')} نقطه · مقیاس نسبی</span>
           </div>
-          <div className="text-[10px] text-[#F5B58D]">با یک انگشت بچرخانید و با دو انگشت جابه‌جا یا بزرگ‌نمایی کنید؛ نقطه‌های نارنجی درگاه‌های قابل کلیک اتاق‌ها هستند.</div>
+          <div className="text-[10px] text-[#F5B58D]">با یک انگشت بچرخانید و با دو انگشت جابه‌جا یا بزرگ‌نمایی کنید؛ نام فضا را برای تمرکز انتخاب کنید.</div>
           <div className="flex gap-2 overflow-x-auto pb-1">
             {remoteManifest.rooms.map((room) => (
               <button
@@ -474,7 +475,8 @@ export function Spatial3DViewer({
               </button>
             ))}
           </div>
-          {remoteManifest.doors.length > 0 && (
+          {remoteManifest.layout!=='registered-relative'&&remoteManifest.rooms.length>1&&<p className="mt-2 text-[10px] leading-5 text-amber-200">فضاهای بدون تطبیق هندسی، مستقل نمایش داده می‌شوند؛ فاصله بین آن‌ها اندازه‌گیری نشده است.</p>}
+          {remoteManifest.layout&&remoteManifest.doors.some(door=>door.connected) && (
             <div className="flex gap-2 overflow-x-auto">
               {remoteManifest.doors.filter((door) => door.connected).map((door) => (
                 <button

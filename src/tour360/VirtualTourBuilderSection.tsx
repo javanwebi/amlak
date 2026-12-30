@@ -276,14 +276,14 @@ export function VirtualTourBuilderSection({
         manifestUrl: assets.manifest.url,
         registeredImages: spatial.registeredImages,
         sparsePointsCount: spatialPackage.pointCount,
-        message: 'ابرنقاط چنداتاقه در مرورگر بازسازی شده است؛ مختصات و مقیاس نسبی هستند.',
+        message: 'ابرنقاط با هندسه چندنما بازسازی شده‌اند؛ فقط فضاهای ثبت‌شده هندسی مشترک‌اند و مقیاس نسبی است.',
       },
     });
     setTour(saved.tour);
     onTourChange?.(saved.tour);
     setActiveSceneId(saved.tour.startSceneId || MANDATORY_START_SCENE_ID);
     setActiveOneTakeStudio(false);
-    return `مدل سه‌بعدی ابرنقاط با ${spatialPackage.pointCount.toLocaleString('fa-IR')} نقطه و ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. مدل قابل چرخش و جابه‌جایی بین اتاق‌هاست؛ مقیاس فعلاً نسبی است. تور در حالت پیش‌نویس باقی ماند.`;
+    return `مدل سه‌بعدی ابرنقاط با ${spatialPackage.pointCount.toLocaleString('fa-IR')} نقطه و ${synced.uploadedSceneCount} فضای تصویری ذخیره شد. فقط پیوندهای هندسی تأییدشده در دستگاه مختصات مشترک‌اند؛ مقیاس فعلاً نسبی است. تور در حالت پیش‌نویس باقی ماند.`;
   };
 
   const handleTriggerStitch = async (session: TourCaptureSession, isRetry = false) => {
