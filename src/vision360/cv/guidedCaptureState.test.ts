@@ -63,3 +63,17 @@ test('camera projection starts at tapped ray and next horizon target appears lef
  const high=projectGuidedPoint(0,30,origin,v);assert.ok(high.y<50);assert.equal(high.aligned,false);
  const behind=projectGuidedPoint(180,0,origin,v);assert.equal(behind.aligned,false);
 });
+
+test('center click is an aligned first ray at any absolute phone pitch',async()=>{
+ const {createGuideFrame,projectGuideFramePoint,startFrameDifference}=await import('./guidedCaptureState.ts');
+ const {eulerToRotMatrix}=await import('./captureMath.ts');
+ const v={width:390,height:844,imageWidth:1080,imageHeight:1920,hfov:48,vfov:74};
+ for(const pitch of [0,45,75,-70]){
+   const camera=eulerToRotMatrix(26,pitch,13);
+   const frame=createGuideFrame(camera,.5,.5,v.hfov,v.vfov);
+   assert.equal(projectGuideFramePoint(frame,0,0,camera,v).aligned,true);
+   assert.ok(projectGuideFramePoint(frame,-36,0,camera,v).x<20);
+ }
+ assert.equal(startFrameDifference(new Uint8Array([10,20]),new Uint8Array([12,24])),3);
+ assert.equal(startFrameDifference(new Uint8Array([10]),new Uint8Array([10,20])),Infinity);
+});
